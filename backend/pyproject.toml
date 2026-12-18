@@ -24,7 +24,15 @@ dev = [
 ]
 
 [tool.ruff.lint]
-extend-select = ["I", "B", "UP"]
+extend-select = [
+    "I", "B", "UP",
+    "ANN", "T20", "ERA", "BLE", "TRY", "PGH", "RUF", "ARG", "C90", "PL", "SIM", "RET", "C4",
+    "DTZ", "ASYNC", "FAST", "S",
+    "PT", "N", "PTH", "PERF", "LOG", "G",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
