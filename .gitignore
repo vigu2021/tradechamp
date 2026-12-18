@@ -13,3 +13,7 @@ dist/
 
 # Candle cache (re-downloadable)
 data/
+
+# Local specs and plans (not committed)
+docs/specs/
+docs/plans/
