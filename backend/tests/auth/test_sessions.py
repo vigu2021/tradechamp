@@ -73,11 +73,10 @@ async def test_a_new_session_prunes_expired_entries_from_the_index(valkey_client
 
 
 async def test_a_login_past_the_cap_logs_out_the_oldest_session(valkey_client: Redis) -> None:
-    """Logins land a few milliseconds apart: sessions created in the same millisecond tie, and either may go first."""
-    session_tokens: list[str] = []
-    for _ in range(MAX_SESSIONS_PER_USER + 1):
-        session_tokens.append(await create_session(valkey_client, USER_ID))
-        await anyio.sleep(0.002)
+    """The first login lands a few milliseconds earlier: sessions created in the same millisecond tie."""
+    session_tokens = [await create_session(valkey_client, USER_ID)]
+    await anyio.sleep(0.002)
+    session_tokens += [await create_session(valkey_client, USER_ID) for _ in range(MAX_SESSIONS_PER_USER)]
 
     assert await find_session_user_id(valkey_client, session_tokens[0]) is None
     assert [await find_session_user_id(valkey_client, session_token) for session_token in session_tokens[1:]] == [
@@ -85,6 +84,19 @@ async def test_a_login_past_the_cap_logs_out_the_oldest_session(valkey_client: R
     ] * MAX_SESSIONS_PER_USER
     assert await valkey_client.zcard(INDEX_KEY) == MAX_SESSIONS_PER_USER
     assert len(await _keys_matching(valkey_client, "session:*")) == MAX_SESSIONS_PER_USER
+
+
+async def test_a_login_past_the_cap_keeps_the_new_session_when_older_ones_outlive_it(valkey_client: Redis) -> None:
+    """Sessions from before a lifetime change, or a clock step back, can expire after the new one: it must still stay."""
+    later_than_any_new_session_ms = int((time.time() + SESSION_LIFETIME_SECONDS + 3600) * 1000)
+    await valkey_client.zadd(
+        INDEX_KEY, {f"outliving-session-{number}": later_than_any_new_session_ms for number in range(MAX_SESSIONS_PER_USER)}
+    )
+
+    session_token = await create_session(valkey_client, USER_ID)
+
+    assert await find_session_user_id(valkey_client, session_token) == USER_ID
+    assert await valkey_client.zcard(INDEX_KEY) == MAX_SESSIONS_PER_USER
 
 
 async def test_a_new_session_never_shortens_the_index_expiry(valkey_client: Redis) -> None:

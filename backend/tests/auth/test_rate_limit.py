@@ -40,6 +40,15 @@ async def test_an_ip_over_its_limit_no_longer_counts_against_emails(valkey_clien
     assert await valkey_client.exists(EMAIL_KEY) == 0
 
 
+async def test_attempts_blocked_by_the_email_limit_still_count_against_the_ip(valkey_client: Redis) -> None:
+    for _ in range(MAX_ATTEMPTS_PER_IP):
+        await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
+
+    login_attempt = await reserve_login_attempt(valkey_client, email="someone-else@example.com", ip=IP)
+
+    assert not login_attempt.allowed
+
+
 async def test_parallel_attempts_cannot_exceed_the_limit(valkey_client: Redis) -> None:
     outcomes: list[bool] = []
 
