@@ -5,6 +5,7 @@ from typing import Any, Protocol
 import httpx2
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import make_url
 
 from app.core.config import Settings
 
@@ -40,8 +41,15 @@ class StoreUrlsForTests(BaseSettings):
 
 
 def make_test_settings() -> Settings:
-    """Settings for tests: the `TEST_` store URLs, never the dev ones from `backend/.env`."""
+    """Settings for tests: the `TEST_` store URLs, never the dev ones from `backend/.env`.
+
+    Raises `ValueError` unless `TEST_DATABASE_URL` names a database ending in `_test`, since tests drop its tables.
+    """
     store_urls = StoreUrlsForTests()
+    database_name = make_url(store_urls.database_url.get_secret_value()).database or ""
+    if not database_name.endswith("_test"):
+        message = f"TEST_DATABASE_URL must name a database ending in _test, got {database_name!r}"
+        raise ValueError(message)
     return Settings(_env_file=None, web_origin=WEB_ORIGIN, database_url=store_urls.database_url, valkey_url=store_urls.valkey_url)
 
 
