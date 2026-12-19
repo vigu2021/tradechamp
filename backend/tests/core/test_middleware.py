@@ -30,10 +30,13 @@ async def test_request_id_is_generated_and_doubles_as_correlation_id(
     assert response.headers["X-Correlation-ID"] == request_id
 
 
-async def test_valid_correlation_id_is_reused(client: httpx2.AsyncClient) -> None:
-    response = await client.get("/health", headers={"X-Correlation-ID": "action-123"})
+@pytest.mark.parametrize("good_id", ["action-123", "x" * 64])
+async def test_valid_correlation_id_is_reused(
+    client: httpx2.AsyncClient, good_id: str
+) -> None:
+    response = await client.get("/health", headers={"X-Correlation-ID": good_id})
 
-    assert response.headers["X-Correlation-ID"] == "action-123"
+    assert response.headers["X-Correlation-ID"] == good_id
 
 
 @pytest.mark.parametrize("bad_id", ["has spaces", "semi;colon", "x" * 65])
@@ -108,10 +111,22 @@ async def test_post_from_other_origins_is_rejected(
     assert_error(response, 403, "origin_not_allowed")
 
 
-async def test_get_without_origin_is_allowed(client: httpx2.AsyncClient) -> None:
-    response = await client.get("/health")
+@pytest.mark.parametrize("method", ["PUT", "PATCH", "DELETE"])
+async def test_other_state_changing_methods_from_no_origin_are_rejected(
+    client: httpx2.AsyncClient, method: str
+) -> None:
+    response = await client.request(method, "/_test/echo")
 
-    assert response.status_code == 200
+    assert_error(response, 403, "origin_not_allowed")
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD", "OPTIONS"])
+async def test_safe_methods_skip_the_origin_check(
+    client: httpx2.AsyncClient, method: str
+) -> None:
+    response = await client.request(method, "/health")
+
+    assert response.status_code != 403
 
 
 @pytest.mark.parametrize("method", ["GET", "POST"])

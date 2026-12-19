@@ -1,10 +1,11 @@
 import logging
 from collections.abc import AsyncIterator
+from typing import Annotated
 
 import anyio
 import httpx2
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
@@ -86,6 +87,14 @@ def _add_test_routes(api: FastAPI) -> None:
     async def echo(credentials: _Credentials) -> dict[str, bool]:
         return {"ok": bool(credentials.email)}
 
+    @api.post("/_test/order")
+    async def order(order: _Order) -> dict[str, int]:
+        return {"item_count": len(order.items)}
+
+    @api.get("/_test/page")
+    async def page(limit: Annotated[int, Query(le=100)]) -> dict[str, int]:
+        return {"limit": limit}
+
 
 class _Credentials(BaseModel):
     email: str
@@ -99,3 +108,11 @@ class _Credentials(BaseModel):
             message = f"not an email: {email}"
             raise ValueError(message)
         return email
+
+
+class _Order(BaseModel):
+    items: list[_OrderItem]
+
+
+class _OrderItem(BaseModel):
+    quantity: int = Field(gt=0)
