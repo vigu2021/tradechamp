@@ -41,9 +41,6 @@ async def get_database_engine(request: Request) -> AsyncEngine:
     return request.app.state.database_engine
 
 
-DatabaseEngine = Annotated[AsyncEngine, Depends(get_database_engine)]
-
-
 def create_database_sessions(database_engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     """The factory for per-request sessions.
 
@@ -57,9 +54,6 @@ async def get_database_session(request: Request) -> AsyncIterator[AsyncSession]:
     """A session for this request. Code commits it explicitly; anything not committed is rolled back at the end."""
     async with request.app.state.database_sessions() as database_session:
         yield database_session
-
-
-DatabaseSession = Annotated[AsyncSession, Depends(get_database_session)]
 
 
 class Base(DeclarativeBase):
@@ -86,3 +80,7 @@ class Base(DeclarativeBase):
             values_callable=lambda members: [member.value for member in members],
         )
     }
+
+
+DatabaseEngine = Annotated[AsyncEngine, Depends(get_database_engine)]
+DatabaseSession = Annotated[AsyncSession, Depends(get_database_session)]

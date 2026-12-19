@@ -8,10 +8,10 @@ from redis.asyncio import Redis
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from app.auth import service
 from app.auth.dependencies import SESSION_COOKIE_NAME, SessionCookieWriter
-from app.auth.passwords import hash_password
+from app.auth.passwords import hash_password, password_matches
 from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL
-from app.auth.service import log_in
 from app.auth.sessions import create_session
 from app.users.models import Role, User
 from app.users.service import create_user
@@ -22,6 +22,7 @@ pytestmark = pytest.mark.anyio
 EMAIL: Final = "bob@example.com"
 PASSWORD: Final = "a long enough password"
 MISSING_USER_ID: Final = 999_999
+TEST_CLIENT_IP: Final = "127.0.0.1"
 
 
 async def test_signup_creates_a_viewer_and_logs_in(client: httpx2.AsyncClient) -> None:
@@ -78,21 +79,32 @@ async def test_login_with_the_right_password_sets_a_new_session(client: httpx2.A
     assert (await client.get("/auth/me")).status_code == 200
 
 
-async def test_correct_logins_never_count_toward_the_limit(client: httpx2.AsyncClient) -> None:
+async def test_correct_logins_never_count_toward_the_limit(client: httpx2.AsyncClient, valkey_client: Redis) -> None:
     await _sign_up(client, EMAIL, PASSWORD)
 
     statuses = [(await _log_in(client, EMAIL, PASSWORD)).status_code for _ in range(MAX_ATTEMPTS_PER_EMAIL + 1)]
 
     assert statuses == [200] * (MAX_ATTEMPTS_PER_EMAIL + 1)
+    assert await valkey_client.get(f"login_attempts:ip:{TEST_CLIENT_IP}") == "0"
 
 
-async def test_login_ends_its_database_transaction_before_the_password_check(database_session: AsyncSession, valkey_client: Redis) -> None:
+async def test_login_ends_its_database_transaction_before_the_password_check(
+    database_session: AsyncSession, valkey_client: Redis, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A login waiting for a password check must not hold a pooled database connection."""
     await create_user(database_session, email=EMAIL, password_hash=await hash_password(PASSWORD), role=Role.VIEWER)
+    await database_session.commit()
+    transaction_open_during_check: list[bool] = []
 
-    signed_in_user = await log_in(database_session, valkey_client, email=EMAIL, password=PASSWORD, ip="203.0.113.7")
+    async def password_matches_recording_the_transaction(password: str, stored_hash: str | None) -> bool:
+        transaction_open_during_check.append(database_session.in_transaction())
+        return await password_matches(password, stored_hash)
 
-    assert not database_session.in_transaction()
+    monkeypatch.setattr(service, "password_matches", password_matches_recording_the_transaction)
+
+    signed_in_user = await service.log_in(database_session, valkey_client, email=EMAIL, password=PASSWORD, ip="203.0.113.7")
+
+    assert transaction_open_during_check == [False]
     assert signed_in_user.user.email == EMAIL
 
 

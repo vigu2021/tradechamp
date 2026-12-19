@@ -55,8 +55,13 @@ def test_test_settings_refuse_a_database_that_is_not_a_test_one(monkeypatch: pyt
         make_test_settings()
 
 
-def test_test_settings_refuse_a_valkey_that_is_not_the_test_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TEST_VALKEY_URL", "redis://127.0.0.1:6381/0")
+@pytest.mark.parametrize(
+    "test_valkey_url",
+    ["redis://127.0.0.1:6381/0", "redis://cache.example.com:6382/0", "unix://localhost:6382/tmp/other-valkey.sock"],
+    ids=["dev-valkey", "remote-host", "unix-socket"],
+)
+def test_test_settings_refuse_a_valkey_that_is_not_the_test_one(monkeypatch: pytest.MonkeyPatch, test_valkey_url: str) -> None:
+    monkeypatch.setenv("TEST_VALKEY_URL", test_valkey_url)
 
     with pytest.raises(ValueError, match="TEST_VALKEY_URL"):
         make_test_settings()

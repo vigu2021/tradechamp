@@ -65,6 +65,17 @@ async def test_a_new_session_prunes_expired_entries_from_the_index(valkey_client
     assert await valkey_client.zcard(INDEX_KEY) == 1
 
 
+async def test_a_new_session_never_shortens_the_index_expiry(valkey_client: Redis) -> None:
+    """If Valkey's clock steps back, a new session must not cut short the index of a longer-lived one."""
+    later_than_any_new_session_ms = int((time.time() + SESSION_LIFETIME_SECONDS + 3600) * 1000)
+    await valkey_client.zadd(INDEX_KEY, {"longer-lived-session": later_than_any_new_session_ms})
+    await valkey_client.pexpireat(INDEX_KEY, later_than_any_new_session_ms)
+
+    await create_session(valkey_client, USER_ID)
+
+    assert await valkey_client.pexpiretime(INDEX_KEY) == later_than_any_new_session_ms
+
+
 async def test_logging_out_everywhere_while_logging_in_leaves_no_session_outside_the_index(valkey_client: Redis) -> None:
     """Every surviving session must be in the index, or a later "log out everywhere" would miss it.
 

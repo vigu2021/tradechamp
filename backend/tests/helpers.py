@@ -24,7 +24,7 @@ UNREACHABLE_STORE_CREDENTIALS: Final = "nobody:nothing"
 UNREACHABLE_DATABASE_URL: Final = SecretStr(f"postgresql+psycopg://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/nothing")
 UNREACHABLE_VALKEY_URL: Final = SecretStr(f"redis://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/0")
 
-TEST_VALKEY_ADDRESSES: Final = {("127.0.0.1", 6382), ("localhost", 6382)}
+TEST_VALKEY_ADDRESSES: Final = frozenset({("redis", "127.0.0.1", 6382), ("redis", "localhost", 6382)})
 
 PYPROJECT_FILE: Final = Path(__file__).parents[1] / "pyproject.toml"
 
@@ -52,8 +52,9 @@ def make_test_settings() -> Settings:
         message = f"TEST_DATABASE_URL must name a database ending in _test, with no query options; got {database_name!r}"
         raise ValueError(message)
     test_valkey_url = urlsplit(test_settings.valkey_url.get_secret_value())
-    if (test_valkey_url.hostname, test_valkey_url.port) not in TEST_VALKEY_ADDRESSES:
-        message = f"TEST_VALKEY_URL must be the compose valkey-test (127.0.0.1:6382); got port {test_valkey_url.port}"
+    test_valkey_address = (test_valkey_url.scheme, test_valkey_url.hostname, test_valkey_url.port)
+    if test_valkey_address not in TEST_VALKEY_ADDRESSES:
+        message = f"TEST_VALKEY_URL must be the compose valkey-test (redis://127.0.0.1:6382); got {test_valkey_address}"
         raise ValueError(message)
     return test_settings
 
