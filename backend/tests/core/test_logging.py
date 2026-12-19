@@ -48,19 +48,11 @@ async def test_access_line_carries_the_route_and_tracing_ids(
 ) -> None:
     configure_logging(LogFormat.JSON, "INFO")
 
-    response = await client.get(
-        "/_test/crash", headers={"X-Correlation-ID": "action-42"}
-    )
+    response = await client.get("/_test/crash", headers={"X-Correlation-ID": "action-42"})
 
-    log_lines = [
-        json.loads(log_line) for log_line in capsys.readouterr().err.splitlines()
-    ]
-    access_line = next(
-        log_line for log_line in log_lines if log_line["event"] == "request"
-    )
-    crash_line = next(
-        log_line for log_line in log_lines if log_line["event"] == "unhandled_exception"
-    )
+    log_lines = [json.loads(log_line) for log_line in capsys.readouterr().err.splitlines()]
+    access_line = next(log_line for log_line in log_lines if log_line["event"] == "request")
+    crash_line = next(log_line for log_line in log_lines if log_line["event"] == "unhandled_exception")
     assert access_line["status"] == 500
     assert access_line["route"] == "/_test/crash"
     assert access_line["request_id"] == response.headers["X-Request-ID"]
@@ -110,6 +102,4 @@ async def _trigger_every_kind_of_failure(client: httpx2.AsyncClient) -> None:
 
 def _log_a_library_exception() -> None:
     """Log an exception the way Uvicorn and other libraries do, through standard logging."""
-    logging.getLogger("uvicorn.error").error(
-        "library_exception", exc_info=RuntimeError(FAKE_CRASH_MESSAGE)
-    )
+    logging.getLogger("uvicorn.error").error("library_exception", exc_info=RuntimeError(FAKE_CRASH_MESSAGE))

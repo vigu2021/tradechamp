@@ -30,9 +30,7 @@ FAKE_SECRETS = (
 class StoreUrlsForTests(BaseSettings):
     """The test Postgres and Valkey, from `TEST_DATABASE_URL` and `TEST_VALKEY_URL` (environment or `backend/.env`)."""
 
-    model_config = SettingsConfigDict(
-        env_file=".env", env_prefix="TEST_", extra="ignore"
-    )
+    model_config = SettingsConfigDict(env_file=".env", env_prefix="TEST_", extra="ignore")
 
     database_url: SecretStr
     valkey_url: SecretStr
@@ -49,9 +47,7 @@ def make_test_settings(web_origin: str = WEB_ORIGIN) -> Settings:
     )
 
 
-def assert_error(
-    response: httpx2.Response, http_status: int, code: str
-) -> dict[str, Any]:
+def assert_error(response: httpx2.Response, http_status: int, code: str) -> dict[str, Any]:
     """Check a response has the standard error shape and IDs matching its headers; return the error object."""
     assert response.status_code == http_status
     error_object = response.json()["error"]

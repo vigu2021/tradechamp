@@ -48,9 +48,7 @@ def api(settings: Settings) -> FastAPI:
 @pytest.fixture
 async def client(api: FastAPI, settings: Settings) -> AsyncIterator[httpx2.AsyncClient]:
     transport = httpx2.ASGITransport(app=wrap_with_tracing_and_cors(api, settings))
-    async with httpx2.AsyncClient(
-        transport=transport, base_url="http://test"
-    ) as test_client:
+    async with httpx2.AsyncClient(transport=transport, base_url="http://test") as test_client:
         yield test_client
 
 
@@ -79,9 +77,7 @@ def _add_test_routes(api: FastAPI) -> None:
 
     @api.get("/_test/teapot")
     async def teapot() -> None:
-        raise HTTPException(
-            TEAPOT_STATUS, detail=FAKE_CRASH_MESSAGE, headers={"Retry-After": "5"}
-        )
+        raise HTTPException(TEAPOT_STATUS, detail=FAKE_CRASH_MESSAGE, headers={"Retry-After": "5"})
 
     @api.post("/_test/echo")
     async def echo(credentials: _Credentials) -> dict[str, bool]:

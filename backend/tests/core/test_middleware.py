@@ -31,18 +31,14 @@ async def test_request_id_is_generated_and_doubles_as_correlation_id(
 
 
 @pytest.mark.parametrize("good_id", ["action-123", "x" * 64])
-async def test_valid_correlation_id_is_reused(
-    client: httpx2.AsyncClient, good_id: str
-) -> None:
+async def test_valid_correlation_id_is_reused(client: httpx2.AsyncClient, good_id: str) -> None:
     response = await client.get("/health", headers={"X-Correlation-ID": good_id})
 
     assert response.headers["X-Correlation-ID"] == good_id
 
 
 @pytest.mark.parametrize("bad_id", ["has spaces", "semi;colon", "x" * 65])
-async def test_malformed_correlation_id_is_replaced(
-    client: httpx2.AsyncClient, bad_id: str
-) -> None:
+async def test_malformed_correlation_id_is_replaced(client: httpx2.AsyncClient, bad_id: str) -> None:
     response = await client.get("/no-such-route", headers={"X-Correlation-ID": bad_id})
 
     error_object = assert_error(response, 404, "not_found")
@@ -67,9 +63,7 @@ async def test_concurrent_requests_keep_their_own_ids_in_responses_and_logs(
     for correlation_id, response in responses_by_correlation_id.items():
         error_object = assert_error(response, 500, "internal_error")
         assert error_object["correlation_id"] == correlation_id
-    log_lines = [
-        json.loads(log_line) for log_line in capsys.readouterr().err.splitlines()
-    ]
+    log_lines = [json.loads(log_line) for log_line in capsys.readouterr().err.splitlines()]
     assert len(log_lines) == 40
     for log_line in log_lines:
         response = responses_by_correlation_id[log_line["correlation_id"]]
@@ -84,9 +78,7 @@ async def test_crash_after_response_started_is_not_swallowed(
 
 
 async def test_post_from_web_origin_is_allowed(client: httpx2.AsyncClient) -> None:
-    response = await client.post(
-        "/_test/echo", json=VALID_CREDENTIALS, headers=ORIGIN_HEADERS
-    )
+    response = await client.post("/_test/echo", json=VALID_CREDENTIALS, headers=ORIGIN_HEADERS)
 
     assert response.status_code == 200
 
@@ -101,12 +93,8 @@ async def test_post_from_web_origin_is_allowed(client: httpx2.AsyncClient) -> No
     ],
     ids=["missing", "null", "foreign", "other-port"],
 )
-async def test_post_from_other_origins_is_rejected(
-    client: httpx2.AsyncClient, origin_headers: dict[str, str]
-) -> None:
-    response = await client.post(
-        "/_test/echo", json=VALID_CREDENTIALS, headers=origin_headers
-    )
+async def test_post_from_other_origins_is_rejected(client: httpx2.AsyncClient, origin_headers: dict[str, str]) -> None:
+    response = await client.post("/_test/echo", json=VALID_CREDENTIALS, headers=origin_headers)
 
     assert_error(response, 403, "origin_not_allowed")
 
@@ -121,18 +109,14 @@ async def test_other_state_changing_methods_from_no_origin_are_rejected(
 
 
 @pytest.mark.parametrize("method", ["GET", "HEAD", "OPTIONS"])
-async def test_safe_methods_skip_the_origin_check(
-    client: httpx2.AsyncClient, method: str
-) -> None:
+async def test_safe_methods_skip_the_origin_check(client: httpx2.AsyncClient, method: str) -> None:
     response = await client.request(method, "/health")
 
     assert response.status_code != 403
 
 
 @pytest.mark.parametrize("method", ["GET", "POST"])
-async def test_preflight_from_web_origin_is_allowed_without_cookies(
-    client: httpx2.AsyncClient, method: str
-) -> None:
+async def test_preflight_from_web_origin_is_allowed_without_cookies(client: httpx2.AsyncClient, method: str) -> None:
     response = await client.options(
         "/_test/echo",
         headers={
