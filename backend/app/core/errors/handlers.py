@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.core.db import is_postgres_query_error
+from app.core.db import is_postgres_outage, postgres_sqlstate
 from app.core.errors.codes import AppError, CoreError
 from app.core.errors.response import FieldError, error_response
 
@@ -20,13 +20,6 @@ log = structlog.get_logger()
 
 CUSTOM_VALIDATOR_ERROR_TYPES: Final = frozenset({"value_error", "assertion_error"})
 CUSTOM_VALIDATOR_MESSAGE: Final = "Invalid value."
-
-STORES_BY_OUTAGE_EXCEPTION: Final[dict[type[Exception], str]] = {
-    sqlalchemy.exc.OperationalError: "postgres",
-    sqlalchemy.exc.TimeoutError: "postgres",
-    redis.exceptions.ConnectionError: "valkey",
-    redis.exceptions.TimeoutError: "valkey",
-}
 
 CORE_ERRORS_BY_HTTP_STATUS: Final[dict[int, CoreError]] = {
     400: CoreError.BAD_REQUEST,
@@ -40,8 +33,10 @@ def register_error_handlers(api: FastAPI) -> None:
     api.exception_handler(AppError)(_handle_app_error)
     api.exception_handler(RequestValidationError)(_handle_validation_error)
     api.exception_handler(StarletteHTTPException)(_handle_http_exception)
-    for outage_exception in STORES_BY_OUTAGE_EXCEPTION:
-        api.exception_handler(outage_exception)(_handle_store_outage)
+    api.exception_handler(sqlalchemy.exc.DBAPIError)(_handle_postgres_error)  # any error from the Postgres driver
+    api.exception_handler(sqlalchemy.exc.TimeoutError)(_handle_postgres_error)  # every pooled connection busy
+    api.exception_handler(redis.exceptions.ConnectionError)(_handle_valkey_outage)
+    api.exception_handler(redis.exceptions.TimeoutError)(_handle_valkey_outage)
     api.exception_handler(Exception)(_handle_unexpected_error)
 
 
@@ -69,26 +64,29 @@ async def _handle_http_exception(request: Request, http_exception: StarletteHTTP
     return http_error_response
 
 
-async def _handle_store_outage(request: Request, exception: Exception) -> JSONResponse:
-    """Answer 503 when Postgres or Valkey can't be reached, logging which one but never the driver message.
+async def _handle_postgres_error(request: Request, exception: Exception) -> JSONResponse:
+    """Postgres couldn't be reached (an outage: 503), or answered with an error (a bug: 500)."""
+    # Postgres couldn't be reached, or every pooled connection was busy.
+    if is_postgres_outage(exception):
+        log.warning("store_unavailable", store="postgres", exception_type=type(exception).__name__)
+        return error_response(request.scope, CoreError.SERVICE_UNAVAILABLE)
 
-    A Postgres error carrying any other SQLSTATE (a deadlock, a cancelled query) is a bug, not an outage,
-    so it gets the 500 answer and is logged with its stack frames.
-    """
-    if is_postgres_query_error(exception):
-        return await _handle_unexpected_error(request, exception)
-    log.warning("store_unavailable", store=_store_name(exception), exception_type=type(exception).__name__)
+    # Postgres answered with an error, such as a deadlock, a cancelled query or a broken constraint: a bug in how we use
+    # it. Its SQLSTATE code says which (`40P01`, `57014`, `23505`).
+    log.error("unhandled_exception", exc_info=exception, sqlstate=postgres_sqlstate(exception))
+    return error_response(request.scope, CoreError.INTERNAL_ERROR)
+
+
+async def _handle_valkey_outage(request: Request, exception: Exception) -> JSONResponse:
+    """Valkey couldn't be reached or didn't answer in time: an outage, never treated as "logged out"."""
+    log.warning("store_unavailable", store="valkey", exception_type=type(exception).__name__)
     return error_response(request.scope, CoreError.SERVICE_UNAVAILABLE)
 
 
 async def _handle_unexpected_error(request: Request, exception: Exception) -> JSONResponse:
-    """Log the exception (the logging setup keeps only its type and stack frames), then answer 500."""
+    """Log the exception (the logging setup keeps only its type, its causes' types and its stack frames), then answer 500."""
     log.error("unhandled_exception", exc_info=exception)
     return error_response(request.scope, CoreError.INTERNAL_ERROR)
-
-
-def _store_name(exception: Exception) -> str:
-    return next(store for outage_exception, store in STORES_BY_OUTAGE_EXCEPTION.items() if isinstance(exception, outage_exception))
 
 
 def _field_name(location: Sequence[str | int]) -> str:

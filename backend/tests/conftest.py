@@ -177,6 +177,11 @@ def _add_store_routes(api: FastAPI) -> None:
             await connection.execute(text("SET LOCAL statement_timeout = 1"))
             await connection.execute(text("SELECT pg_sleep(1)"))
 
+    @api.get("/_test/postgres-division-by-zero")
+    async def postgres_division_by_zero(database_engine: DatabaseEngine) -> None:
+        async with database_engine.connect() as connection:
+            await connection.execute(text("SELECT 1 / 0"))
+
     @api.get("/_test/admin")
     async def admin_only(admin_user: AdminUser) -> dict[str, int]:
         return {"admin_id": admin_user.id}

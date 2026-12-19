@@ -7,7 +7,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
 
-import psycopg
 import structlog
 from structlog.typing import EventDict, Processor, WrappedLogger
 
@@ -32,9 +31,9 @@ class TracingIds:
 def configure_logging(log_format: LogFormat, log_level: LogLevel) -> None:
     """Send structlog and standard-library logs (Uvicorn, SQLAlchemy) through one formatter to stderr.
 
-    Any logged exception, from our code or a library, is reduced to its type, the types of its causes, its
-    stack frames and, for a Postgres error, its SQLSTATE code: its message and local variables can hold
-    passwords, emails or SQL values. Safe to call again: it replaces the previous setup.
+    Any logged exception, from our code or a library, is reduced to its type, the types of its causes and its
+    stack frames: its message and local variables can hold passwords, emails or SQL values. Safe to call again:
+    it replaces the previous setup.
     """
     shared_processors: list[Processor] = [
         structlog.contextvars.merge_contextvars,
@@ -75,9 +74,6 @@ def _keep_only_exception_type_and_frames(_logger: WrappedLogger, _method_name: s
         return event_dict
     event_dict["exception_type"] = type(exception).__name__
     event_dict["exception_causes"] = _cause_types(exception)
-    sqlstate = _postgres_sqlstate(exception)
-    if sqlstate is not None:
-        event_dict["sqlstate"] = sqlstate
     event_dict["stack_frames"] = [
         f"{frame.f_code.co_filename}:{line_number} in {frame.f_code.co_name}"
         for frame, line_number in traceback.walk_tb(exception.__traceback__)
@@ -93,11 +89,3 @@ def _cause_types(exception: BaseException) -> list[str]:
         cause_types.append(type(cause).__name__)
         cause = cause.__cause__
     return cause_types
-
-
-def _postgres_sqlstate(exception: BaseException) -> str | None:
-    """Postgres's five-character error code (`40P01` deadlock, `57014` cancelled), from the driver error SQLAlchemy wraps."""
-    driver_error = getattr(exception, "orig", None)
-    if isinstance(driver_error, psycopg.Error):
-        return driver_error.sqlstate
-    return None

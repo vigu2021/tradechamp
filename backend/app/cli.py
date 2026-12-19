@@ -16,7 +16,7 @@ from pydantic import validate_email
 from app.auth.schemas import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from app.auth.service import create_admin
 from app.core.config import Settings, get_settings
-from app.core.db import create_database_engine, create_database_session_factory, is_postgres_query_error
+from app.core.db import create_database_engine, create_database_session_factory, is_postgres_outage
 from app.core.errors.codes import AppError
 from app.core.logging import configure_logging
 from app.users.models import User
@@ -27,8 +27,6 @@ EXIT_OK: Final = 0
 EXIT_FAILED: Final = 1
 EXIT_BAD_INPUT: Final = 2
 EXIT_INTERRUPTED: Final = 130
-
-POSTGRES_CONNECTION_ERRORS: Final = (sqlalchemy.exc.OperationalError, sqlalchemy.exc.TimeoutError)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -125,7 +123,7 @@ async def _create_admin_in_database(settings: Settings, email: str, password: st
 def _report_database_error(database_error: sqlalchemy.exc.SQLAlchemyError) -> int:
     """Tell an outage apart from a failed query, which is a bug. Neither prints the error's own message: it can hold row values."""
     # Postgres unreachable, or the connection dropped (possibly after the commit).
-    if isinstance(database_error, POSTGRES_CONNECTION_ERRORS) and not is_postgres_query_error(database_error):
+    if is_postgres_outage(database_error):
         return _fail(
             "Couldn't reach Postgres: check DATABASE_URL and that it's running. "
             "If the connection dropped mid-way, check whether the admin exists before retrying.",
