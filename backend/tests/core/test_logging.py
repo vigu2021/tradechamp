@@ -25,8 +25,9 @@ from tests.helpers import (
 pytestmark = pytest.mark.anyio
 
 SECRET_HEADERS: Final = {**ORIGIN_HEADERS, "Cookie": f"tradechamp_session={FAKE_SESSION_TOKEN}"}
+# Two logouts: the explicit one, and the signup session the first login replaces.
 EXPECTED_AUTH_EVENTS: Final = Counter(
-    {"signup": 1, "login": 2, "logout": 1, "logout_all": 1, "login_failed": MAX_ATTEMPTS_PER_EMAIL, "login_blocked": 1}
+    {"signup": 1, "login": 2, "logout": 2, "logout_all": 1, "login_failed": MAX_ATTEMPTS_PER_EMAIL, "login_blocked": 1}
 )
 
 

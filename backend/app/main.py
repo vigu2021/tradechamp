@@ -19,6 +19,7 @@ from app.core.valkey import create_valkey_client
 from app.health.router import router as health_router
 
 PREFLIGHT_CACHE_SECONDS: Final = 600
+MAX_REQUEST_BODY_BYTES: Final = 64 * 1024
 
 
 def create_app() -> ASGIApp:
@@ -37,9 +38,10 @@ def build_api(settings: Settings) -> FastAPI:
     """Create the FastAPI app with its stores, Origin check, error handlers and routers.
 
     The Postgres engine and Valkey client are created when the server starts (opening no connection
-    until first used) and closed when it stops.
+    until first used) and closed when it stops. Request bodies over `MAX_REQUEST_BODY_BYTES` are refused
+    (413) before they are parsed; a route that needs more sets its own limit.
     """
-    api = FastAPI(title="Tradechamp", lifespan=partial(_open_and_close_stores, settings=settings))
+    api = FastAPI(title="Tradechamp", lifespan=partial(_open_and_close_stores, settings=settings), max_body_size=MAX_REQUEST_BODY_BYTES)
     api.state.settings = settings
     api.add_middleware(OriginCheckMiddleware, allowed_origin=settings.web_origin)
     register_error_handlers(api)

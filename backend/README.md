@@ -80,8 +80,8 @@ Read from environment variables or `backend/.env` (gitignored); see `.env.exampl
 | `POST /auth/logout-all` | End every session of the logged-in user |
 | `GET /auth/me` | The logged-in user, or 401 `not_authenticated` |
 
-- The session travels in the `tradechamp_session` cookie (`HttpOnly`, `SameSite=Lax`, 7 days from login). A user keeps at most 20 sessions: a new login logs out the oldest. Valkey stores only the token's SHA-256, so a leaked Valkey copy can't be used to log in. Keys: `docs/database.md`.
-- Routes that need a login take `CurrentUser`; admin-only routes take `AdminUser` (403 `forbidden` for viewers). Both are in `app/auth/dependencies.py`.
+- The session travels in the `__Host-tradechamp_session` cookie (`Secure`, `HttpOnly`, `SameSite=Lax`, 7 days from login); the `__Host-` prefix stops other subdomains from planting one. With `SESSION_COOKIE_SECURE=false` (local plain HTTP, where browsers refuse that prefix) it is `tradechamp_session`. A user keeps at most 20 sessions: a new login logs out the oldest. Logging in or signing up again ends the browser's previous session. Valkey stores only the token's SHA-256, so a leaked Valkey copy can't be used to log in. Keys: `docs/database.md`.
+- Routes that need a login take `CurrentUser`; admin-only routes take `AdminUser` (403 `forbidden` for viewers). Both are in `app/auth/dependencies.py`. Either one ends the user lookup's database transaction before the route runs, and marks the response `Cache-Control: no-store`, so no logged-in page is ever cached.
 - If Valkey is down, auth answers 503 `service_unavailable`, never "logged out": the cookie is kept, so the session works again when Valkey is back.
 - Passwords are hashed with argon2 in worker threads, at most 4 at once, so hashing never slows other requests.
 
@@ -100,7 +100,8 @@ uv run tradechamp create-admin you@example.com
 
 ## Errors and logging
 
-- Every error has one shape: `{"error": {"code", "message", "request_id", "correlation_id"}}`, plus `fields` for validation errors. The message always comes from the error code.
+- Every error has one shape: `{"error": {"code", "message", "request_id", "correlation_id"}}`, plus `fields` for validation errors. The message always comes from the error code. `/docs` lists each route's error statuses with this shape (`error_responses` in `app/core/errors/response.py`).
+- Request bodies over 64 KiB are refused with 413 before they are parsed. That one answer is Starlette's plain text, not the error shape.
 - Every response has `X-Request-ID` and `X-Correlation-ID` headers, CORS preflights included. The same IDs appear on every log line of that request, so an error can be found in the logs.
 - Every request except `GET`, `HEAD` and `OPTIONS` needs an `Origin` header equal to `WEB_ORIGIN`. With curl: `-H "Origin: http://localhost:3000"`.
 - Logs never hold exception messages, request bodies or raw paths: exceptions are logged by type and stack frames, and the access line logs the route template (`/users/{user_id}`).

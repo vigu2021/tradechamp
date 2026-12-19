@@ -3,16 +3,17 @@ from typing import Final
 
 import httpx2
 import pytest
-from fastapi import Response
+from fastapi import FastAPI, Response
 from redis.asyncio import Redis
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.auth import service
-from app.auth.dependencies import SESSION_COOKIE_NAME, SessionCookieWriter
+from app.auth.dependencies import SECURE_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME, SessionCookieWriter
 from app.auth.passwords import hash_password, password_matches
 from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL
 from app.auth.sessions import create_session
+from app.core.config import Settings
 from app.users.models import Role, User
 from app.users.service import create_user
 from tests.helpers import ORIGIN_HEADERS, UNREACHABLE_VALKEY_URL, OpenClient, assert_error, make_test_settings
@@ -63,6 +64,7 @@ def test_the_session_cookie_is_secure_when_the_setting_is_on(write_cookie: Calla
     write_cookie(SessionCookieWriter(response, make_test_settings().model_copy(update={"session_cookie_secure": True})))
 
     set_cookie = response.headers["set-cookie"]
+    assert set_cookie.startswith(f"{SECURE_SESSION_COOKIE_NAME}=")
     for cookie_attribute in ("Secure", "HttpOnly", "Path=/", "SameSite=lax"):
         assert cookie_attribute in set_cookie
     assert "Domain" not in set_cookie
@@ -102,7 +104,9 @@ async def test_login_ends_its_database_transaction_before_the_password_check(
 
     monkeypatch.setattr(service, "password_matches", password_matches_recording_the_transaction)
 
-    signed_in_user = await service.log_in(database_session, valkey_client, email=EMAIL, password=PASSWORD, ip="203.0.113.7")
+    signed_in_user = await service.log_in(
+        database_session, valkey_client, email=EMAIL, password=PASSWORD, browser=service.Browser(ip="203.0.113.7", session_token=None)
+    )
 
     assert transaction_open_during_check == [False]
     assert signed_in_user.user.email == EMAIL
@@ -170,6 +174,7 @@ async def test_logout_ends_the_session_and_works_twice(client: httpx2.AsyncClien
 async def test_logout_all_ends_every_session_of_the_user(client: httpx2.AsyncClient) -> None:
     await _sign_up(client, EMAIL, PASSWORD)
     first_token = client.cookies[SESSION_COOKIE_NAME]
+    client.cookies.clear()
     await _log_in(client, EMAIL, PASSWORD)
 
     response = await client.post("/auth/logout-all", headers=ORIGIN_HEADERS)
@@ -177,6 +182,63 @@ async def test_logout_all_ends_every_session_of_the_user(client: httpx2.AsyncCli
     assert response.status_code == 204
     client.cookies.set(SESSION_COOKIE_NAME, first_token)
     assert_error(await client.get("/auth/me"), 401, "not_authenticated")
+
+
+async def test_logging_in_again_ends_the_previous_session(client: httpx2.AsyncClient, valkey_client: Redis) -> None:
+    """The browser's cookie is replaced, so nothing else could ever end the previous session."""
+    user_id = (await _sign_up(client, EMAIL, PASSWORD)).json()["id"]
+    signup_token = client.cookies[SESSION_COOKIE_NAME]
+
+    await _log_in(client, EMAIL, PASSWORD)
+
+    assert (await client.get("/auth/me")).status_code == 200
+    assert await valkey_client.zcard(f"user:{user_id}:sessions") == 1
+    client.cookies.clear()
+    client.cookies.set(SESSION_COOKIE_NAME, signup_token)
+    assert_error(await client.get("/auth/me"), 401, "not_authenticated")
+
+
+async def test_over_https_the_session_cookie_has_the_host_prefix(
+    client: httpx2.AsyncClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The test client speaks plain HTTP and never sends a `Secure` cookie back, so the cookie is sent by hand."""
+    monkeypatch.setattr(settings, "session_cookie_secure", True)
+
+    signup_response = await _sign_up(client, EMAIL, PASSWORD)
+
+    assert signup_response.headers["set-cookie"].startswith(f"{SECURE_SESSION_COOKIE_NAME}=")
+    session_token = signup_response.cookies[SECURE_SESSION_COOKIE_NAME]
+    me_response = await client.get("/auth/me", headers={"Cookie": f"{SECURE_SESSION_COOKIE_NAME}={session_token}"})
+    assert me_response.status_code == 200
+    assert_error(await client.get("/auth/me", headers={"Cookie": f"{SESSION_COOKIE_NAME}={session_token}"}), 401, "not_authenticated")
+
+
+async def test_logged_in_requests_end_their_lookup_transaction_and_are_never_cached(client: httpx2.AsyncClient) -> None:
+    """A slow logged-in route must not hold a pooled connection, and one user's page must never be cached for the next."""
+    await _sign_up(client, EMAIL, PASSWORD)
+
+    response = await client.get("/_test/logged-in-transaction")
+
+    assert response.json() == {"in_transaction": False}
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    ("path", "method", "error_statuses"),
+    [
+        ("/auth/signup", "post", {"409", "422", "503"}),
+        ("/auth/login", "post", {"401", "422", "429", "503"}),
+        ("/auth/logout-all", "post", {"401", "503"}),
+        ("/auth/me", "get", {"401", "503"}),
+    ],
+)
+async def test_the_api_docs_show_the_real_error_shape(api: FastAPI, path: str, method: str, error_statuses: set[str]) -> None:
+    documented_responses = api.openapi()["paths"][path][method]["responses"]
+
+    documented_errors = {status: entry for status, entry in documented_responses.items() if status.startswith(("4", "5"))}
+    assert set(documented_errors) == error_statuses
+    for entry in documented_errors.values():
+        assert entry["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/ErrorBody"}
 
 
 async def test_logout_all_needs_a_login(client: httpx2.AsyncClient) -> None:

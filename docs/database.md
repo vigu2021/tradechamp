@@ -32,7 +32,7 @@ Multi-step logic that reads and then writes runs as Lua scripts (`app/<feature>/
 ## Conventions
 
 - Postgres primary keys: `bigint` identity (`GENERATED ALWAYS AS IDENTITY`).
-- IDs are guessable, so rows owned by a user are only loaded through their owner (filter by `id` and `user_id`); another user's ID is "not found". A test checks this for every user-owned endpoint.
+- IDs are guessable, so rows owned by a user are only loaded through their owner (filter by `id` and `user_id`); another user's ID is "not found". Every user-owned endpoint gets a test for this, starting with the first one.
 - Timestamps: `timestamptz`, always UTC.
 - Fixed-choice columns (`role`, `status`, ...): text + `CHECK` constraint, not Postgres enum types.
 - Money and prices: `numeric`, never floating point.

@@ -1,4 +1,7 @@
-"""The one JSON shape every API error uses, and `error_response`, which builds it."""
+"""The one JSON shape every API error uses: `error_response` builds it, `error_responses` documents it."""
+
+from collections import defaultdict
+from typing import Any
 
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -38,3 +41,17 @@ def error_response(scope: Scope, error_code: ErrorCode, *, field_errors: list[Fi
         )
     )
     return JSONResponse(error_body.model_dump(exclude_none=True), status_code=error_code.http_status)
+
+
+def error_responses(*error_codes: ErrorCode) -> dict[int | str, dict[str, Any]]:
+    """The errors a route can answer, for its `responses=`: each status shows `ErrorBody` and lists its codes.
+
+    Listing 422 here replaces FastAPI's own validation error shape, which the API never sends.
+    """
+    codes_by_status: defaultdict[int, list[ErrorCode]] = defaultdict(list)
+    for error_code in error_codes:
+        codes_by_status[error_code.http_status].append(error_code)
+    return {
+        http_status: {"model": ErrorBody, "description": " ".join(f"`{code.code}`: {code.default_message}" for code in status_codes)}
+        for http_status, status_codes in codes_by_status.items()
+    }

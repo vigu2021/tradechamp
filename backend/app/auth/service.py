@@ -22,13 +22,21 @@ log = structlog.get_logger()
 
 
 @dataclass(frozen=True)
+class Browser:
+    """The browser making the request: its IP, and the session token its cookie holds, if any."""
+
+    ip: str
+    session_token: str | None
+
+
+@dataclass(frozen=True)
 class SignedInUser:
     user: User
     session_token: str
 
 
-async def sign_up(database_session: AsyncSession, valkey_client: Redis, *, email: str, password: str, ip: str) -> SignedInUser:
-    """Create a viewer and log them in.
+async def sign_up(database_session: AsyncSession, valkey_client: Redis, *, email: str, password: str, browser: Browser) -> SignedInUser:
+    """Create a viewer and log them in, ending the browser's previous session if it had one.
 
     The user is committed only after the session exists in Valkey: if Valkey fails, the request ends
     without a commit, so no user is left behind and a retry works. Raises `AppError(UserError.EMAIL_TAKEN)`.
@@ -40,13 +48,16 @@ async def sign_up(database_session: AsyncSession, valkey_client: Redis, *, email
     session_token = await create_session(valkey_client, user.id)
     await database_session.commit()
 
+    # The browser's cookie is about to be replaced: end the session it held, which nothing could end later.
+    await log_out(valkey_client, session_token=browser.session_token, ip=browser.ip)
+
     structlog.contextvars.bind_contextvars(user_id=user.id)
-    log.info("signup", user_id=user.id, ip=ip)
+    log.info("signup", user_id=user.id, ip=browser.ip)
     return SignedInUser(user=user, session_token=session_token)
 
 
-async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email: str, password: str, ip: str) -> SignedInUser:
-    """Check the password and create a session.
+async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email: str, password: str, browser: Browser) -> SignedInUser:
+    """Check the password and create a session, ending the browser's previous session if it had one.
 
     The attempt is counted before the password is checked, and stays counted if the login fails.
     An unknown email still runs a password check, so timing doesn't reveal which emails have accounts.
@@ -56,9 +67,9 @@ async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email:
     normalized_email = normalize_email(email)
 
     # Count the attempt first, so parallel attempts can't all slip under the limit.
-    login_attempt = await reserve_login_attempt(valkey_client, email=normalized_email, ip=ip)
+    login_attempt = await reserve_login_attempt(valkey_client, email=normalized_email, ip=browser.ip)
     if not login_attempt.allowed:
-        log.info("login_blocked", ip=ip)
+        log.info("login_blocked", ip=browser.ip)
         raise AppError(AuthError.TOO_MANY_ATTEMPTS)
 
     # Load the user, then close the session: the password check is slow CPU work, and holding a pooled connection
@@ -70,17 +81,21 @@ async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email:
     password_verified = await password_matches(password, user.password_hash if user is not None else None)
 
     if user is None:
-        log.info("login_failed", ip=ip)
+        log.info("login_failed", ip=browser.ip)
         raise AppError(AuthError.INVALID_CREDENTIALS)
 
     if not password_verified:
-        log.info("login_failed", user_id=user.id, ip=ip)
+        log.info("login_failed", user_id=user.id, ip=browser.ip)
         raise AppError(AuthError.INVALID_CREDENTIALS)
 
-    await release_login_attempts(valkey_client, login_attempt, email=normalized_email, ip=ip)
+    await release_login_attempts(valkey_client, login_attempt, email=normalized_email, ip=browser.ip)
     session_token = await create_session(valkey_client, user.id)
+
+    # The browser's cookie is about to be replaced: end the session it held, which nothing could end later.
+    await log_out(valkey_client, session_token=browser.session_token, ip=browser.ip)
+
     structlog.contextvars.bind_contextvars(user_id=user.id)
-    log.info("login", user_id=user.id, ip=ip)
+    log.info("login", user_id=user.id, ip=browser.ip)
     return SignedInUser(user=user, session_token=session_token)
 
 

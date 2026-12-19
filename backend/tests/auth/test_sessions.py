@@ -75,6 +75,13 @@ async def test_deleting_all_sessions_ends_every_one(valkey_client: Redis) -> Non
     assert await valkey_client.exists(INDEX_KEY) == 0
 
 
+async def test_deleting_all_sessions_counts_only_sessions_that_still_existed(valkey_client: Redis) -> None:
+    await create_session(valkey_client, USER_ID)
+    await valkey_client.zadd(INDEX_KEY, {"expired-not-yet-pruned": (time.time() - 60) * 1000})
+
+    assert await delete_all_sessions(valkey_client, USER_ID) == 1
+
+
 async def test_a_new_session_prunes_expired_entries_from_the_index(valkey_client: Redis) -> None:
     await valkey_client.zadd(INDEX_KEY, {"long-expired-session": (time.time() - 60) * 1000})
 
