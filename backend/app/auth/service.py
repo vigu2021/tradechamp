@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.errors import AuthError
 from app.auth.passwords import hash_password, password_matches
-from app.auth.rate_limit import release_login_attempts, reserve_login_attempt, reserve_signup_attempt
+from app.auth.rate_limit import reserve_login_attempt, reserve_signup_attempt, take_back_login_attempt
 from app.auth.sessions import create_login_session, delete_all_login_sessions, delete_login_session
 from app.core.errors.codes import AppError
 from app.users.models import Role, User
@@ -66,10 +66,8 @@ async def sign_up(database_session: AsyncSession, valkey_client: Redis, *, email
 async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email: str, password: str, browser: Browser) -> SignedInUser:
     """Check the password and create a session, ending the browser's previous session if it had one.
 
-    The attempt is counted before the password is checked, and stays counted if the login fails.
-    An unknown email still runs a password check, so timing doesn't reveal which emails have accounts.
-    The session is closed after its one read, before the slow password check, so waiting logins don't hold
-    pooled connections. Raises `AppError` with `AuthError.TOO_MANY_ATTEMPTS` or `AuthError.INVALID_CREDENTIALS`.
+    The attempt is counted before the password is checked, and stays counted only if the password is wrong.
+    Raises `AppError` with `AuthError.TOO_MANY_ATTEMPTS` or `AuthError.INVALID_CREDENTIALS`.
     """
     normalized_email = normalize_email(email)
 
@@ -79,13 +77,18 @@ async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email:
         log.info("login_blocked", ip=browser.ip)
         raise AppError(AuthError.TOO_MANY_ATTEMPTS)
 
-    # Load the user, then close the session: the password check is slow CPU work, and holding a pooled connection
-    # through it would starve other requests. The loaded user stays readable after closing.
-    user = await find_user_by_email(database_session, normalized_email)
-    await database_session.close()
+    # If the password couldn't be checked (an outage, a bug), take the attempt back so nobody gets locked out.
+    try:
+        # Load the user, then close the session: the password check is slow CPU work, and holding a pooled connection
+        # through it would starve other requests. The loaded user stays readable after closing.
+        user = await find_user_by_email(database_session, normalized_email)
+        await database_session.close()
 
-    # Always run the check, even for an unknown email (against a dummy hash), so both take the same time.
-    password_verified = await password_matches(password, user.password_hash if user is not None else None)
+        # Always run the check, even for an unknown email (against a dummy hash), so both take the same time.
+        password_verified = await password_matches(password, user.password_hash if user is not None else None)
+    except Exception:
+        await take_back_login_attempt(valkey_client, login_attempt, email=normalized_email, ip=browser.ip, succeeded=False)
+        raise
 
     if user is None:
         log.info("login_failed", ip=browser.ip)
@@ -95,7 +98,7 @@ async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email:
         log.info("login_failed", user_id=user.id, ip=browser.ip)
         raise AppError(AuthError.INVALID_CREDENTIALS)
 
-    await release_login_attempts(valkey_client, login_attempt, email=normalized_email, ip=browser.ip)
+    await take_back_login_attempt(valkey_client, login_attempt, email=normalized_email, ip=browser.ip, succeeded=True)
 
     # End the session the browser's cookie holds before creating the new one: nothing could end it later, and a user
     # at the session limit keeps every other device.

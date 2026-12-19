@@ -12,12 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from app.auth import service
 from app.auth.dependencies import SECURE_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME, SessionCookieWriter
 from app.auth.passwords import hash_password, password_matches
-from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL, MAX_SIGNUPS_PER_IP
+from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL_AND_IP, MAX_SIGNUPS_PER_IP
 from app.auth.sessions import MAX_SESSIONS_PER_USER, create_login_session, find_login_session_user_id
 from app.core.config import Settings
+from app.core.errors.codes import AppError, CoreError
 from app.users.models import Role, User
 from app.users.service import create_user
-from tests.helpers import ORIGIN_HEADERS, UNREACHABLE_VALKEY_URL, OpenClient, assert_error, make_test_settings
+from tests.helpers import ORIGIN_HEADERS, UNREACHABLE_DATABASE_URL, UNREACHABLE_VALKEY_URL, OpenClient, assert_error, make_test_settings
 
 pytestmark = pytest.mark.anyio
 
@@ -95,9 +96,9 @@ async def test_login_with_the_right_password_sets_a_new_session(client: httpx2.A
 async def test_correct_logins_never_count_toward_the_limit(client: httpx2.AsyncClient, valkey_client: Redis) -> None:
     await _sign_up(client, EMAIL, PASSWORD)
 
-    statuses = [(await _log_in(client, EMAIL, PASSWORD)).status_code for _ in range(MAX_ATTEMPTS_PER_EMAIL + 1)]
+    statuses = [(await _log_in(client, EMAIL, PASSWORD)).status_code for _ in range(MAX_ATTEMPTS_PER_EMAIL_AND_IP + 1)]
 
-    assert statuses == [200] * (MAX_ATTEMPTS_PER_EMAIL + 1)
+    assert statuses == [200] * (MAX_ATTEMPTS_PER_EMAIL_AND_IP + 1)
     assert await valkey_client.get(f"login_attempts:ip:{TEST_CLIENT_IP}") == "0"
 
 
@@ -135,10 +136,40 @@ async def test_login_refuses_wrong_credentials_the_same_way(client: httpx2.Async
 
 async def test_login_is_blocked_after_too_many_attempts_even_with_the_right_password(client: httpx2.AsyncClient) -> None:
     await _sign_up(client, EMAIL, PASSWORD)
-    for _ in range(MAX_ATTEMPTS_PER_EMAIL):
+    for _ in range(MAX_ATTEMPTS_PER_EMAIL_AND_IP):
         await _log_in(client, EMAIL, "the wrong password")
 
     assert_error(await _log_in(client, EMAIL, PASSWORD), 429, "too_many_attempts")
+
+
+async def test_logins_while_postgres_is_unreachable_count_no_attempts(open_client_with: OpenClient, valkey_client: Redis) -> None:
+    client = await open_client_with(database_url=UNREACHABLE_DATABASE_URL)
+
+    assert_error(await _log_in(client, EMAIL, PASSWORD), 503, "service_unavailable")
+
+    login_keys = [
+        f"login_attempts:ip:{TEST_CLIENT_IP}",
+        f"login_attempts:email_and_ip:{EMAIL}:{TEST_CLIENT_IP}",
+        f"login_attempts:email:{EMAIL}",
+    ]
+    assert [await valkey_client.get(key) for key in login_keys] == ["0", "0", "0"]
+
+
+async def test_logins_refused_while_hashing_is_busy_never_lock_the_user_out(
+    client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _sign_up(client, EMAIL, PASSWORD)
+    client.cookies.clear()
+
+    async def hashing_busy(_password: str, _stored_hash: str | None) -> bool:
+        raise AppError(CoreError.SERVICE_UNAVAILABLE)
+
+    with monkeypatch.context() as busy_hashing:
+        busy_hashing.setattr(service, "password_matches", hashing_busy)
+        for _ in range(MAX_ATTEMPTS_PER_EMAIL_AND_IP + 1):
+            assert_error(await _log_in(client, EMAIL, PASSWORD), 503, "service_unavailable")
+
+    assert (await _log_in(client, EMAIL, PASSWORD)).status_code == 200
 
 
 async def test_me_without_a_valid_session_is_not_authenticated(client: httpx2.AsyncClient) -> None:

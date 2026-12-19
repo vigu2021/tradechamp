@@ -22,11 +22,14 @@ erDiagram
 |---|---|---|---|
 | `session:<token_hash>` | hash | `user_id`, `created_at` | 7 days |
 | `user:<user_id>:sessions` | sorted set | the user's `token_hash`es, each scored by its expiry time in milliseconds, the same moment the session expires (for "log out everywhere"); expired entries pruned on every login, then the oldest logged out past 20 | as long as its longest session |
-| `login_attempts:email:<email>` | counter | recent login attempts for that email (counted before the password check, unless the IP is already over its limit; cleared on success) | 15 minutes after the first attempt |
-| `login_attempts:ip:<ip>` | counter | recent login attempts from that IP (decremented on success, only within the window the attempt was counted in) | 15 minutes after the first attempt |
+| `login_attempts:ip:<ip>` | counter | recent login attempts from that IP | 15 minutes after the first attempt |
+| `login_attempts:email_and_ip:<email>:<ip>` | counter | recent login attempts for that email from that IP (not counted if the IP is over its limit; cleared on success) | 15 minutes after the first attempt |
+| `login_attempts:email:<email>` | counter | recent login attempts for that email from all IPs (not counted if an earlier counter refused the attempt) | 15 minutes after the first attempt |
 | `signup_attempts:ip:<ip>` | counter | signup attempts from that IP, successful or not (counted before the password is hashed) | 1 hour after the first attempt |
 
 `<token_hash>` is the SHA-256 of the cookie token: the raw token is never stored.
+
+Login counters count an attempt before its password is checked. A login that succeeds, or whose password couldn't be checked (a 503), takes its attempt back, only from windows it was counted in.
 
 Multi-step logic that reads and then writes runs as Lua scripts (`app/<feature>/lua/*.lua`), so nothing can run in between.
 
