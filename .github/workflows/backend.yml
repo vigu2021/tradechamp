@@ -1,0 +1,53 @@
+# Backend checks on every pull request and every push to master: lint, format, types and tests.
+# The tests need Postgres and Valkey, started as services matching what the test settings insist on:
+# a database ending in _test, and Valkey at 127.0.0.1:6382. Passwords here are throwaway CI-only values.
+name: Backend
+
+on:
+  pull_request:
+    paths: ["backend/**", ".github/workflows/backend.yml"]
+  push:
+    branches: [master]
+    paths: ["backend/**", ".github/workflows/backend.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://tradechamp:tradechamp@127.0.0.1:5432/tradechamp_test
+      TEST_VALKEY_URL: redis://127.0.0.1:6382/0
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: tradechamp
+          POSTGRES_PASSWORD: tradechamp
+          POSTGRES_DB: tradechamp_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready --username tradechamp --dbname tradechamp_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      valkey:
+        image: valkey/valkey:9
+        ports: ["6382:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          working-directory: backend
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run ty check
+      - run: uv run pytest
