@@ -62,6 +62,8 @@ async def test_auth_events_and_the_access_line_carry_the_user_id(client: httpx2.
     signup_response = await client.post("/auth/signup", json={"email": FAKE_EMAIL, "password": FAKE_PASSWORD}, headers=ORIGIN_HEADERS)
     await client.get("/auth/me")
     await client.post("/auth/login", json={"email": FAKE_EMAIL, "password": FAKE_PASSWORD}, headers=ORIGIN_HEADERS)
+    await client.post("/auth/logout", headers=ORIGIN_HEADERS)
+    await client.post("/auth/login", json={"email": FAKE_EMAIL, "password": FAKE_PASSWORD}, headers=ORIGIN_HEADERS)
     await client.post("/auth/logout-all", headers=ORIGIN_HEADERS)
     for _ in range(MAX_ATTEMPTS_PER_EMAIL + 1):
         await client.post("/auth/login", json={"email": FAKE_EMAIL, "password": f"wrong-{FAKE_PASSWORD}"}, headers=ORIGIN_HEADERS)
@@ -70,11 +72,22 @@ async def test_auth_events_and_the_access_line_carry_the_user_id(client: httpx2.
     log_lines = [json.loads(log_line) for log_line in capsys.readouterr().err.splitlines()]
     events = {log_line["event"]: log_line for log_line in log_lines if log_line["event"] != "request"}
     access_lines = {log_line["route"]: log_line for log_line in log_lines if log_line["event"] == "request" and log_line["status"] < 400}
-    for event_name in ("signup", "login_failed", "logout_all"):
+    for event_name in ("signup", "login", "logout", "login_failed", "logout_all"):
         assert (events[event_name]["user_id"], events[event_name]["ip"]) == (user_id, "127.0.0.1")
     assert events["login_blocked"]["ip"] == "127.0.0.1"
     for route in ("/auth/signup", "/auth/me", "/auth/login"):
         assert access_lines[route]["user_id"] == user_id
+
+
+async def test_a_logout_that_ends_no_session_logs_no_event(client: httpx2.AsyncClient, capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(LogFormat.JSON, "INFO")
+
+    without_cookie = await client.post("/auth/logout", headers=ORIGIN_HEADERS)
+    with_dead_cookie = await client.post("/auth/logout", headers=SECRET_HEADERS)
+
+    events = [json.loads(log_line)["event"] for log_line in capsys.readouterr().err.splitlines()]
+    assert (without_cookie.status_code, with_dead_cookie.status_code) == (204, 204)
+    assert "logout" not in events
 
 
 def test_log_level_also_applies_to_uvicorn_loggers(capsys: pytest.CaptureFixture[str]) -> None:

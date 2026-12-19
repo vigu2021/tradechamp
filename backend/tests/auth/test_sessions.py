@@ -43,11 +43,11 @@ async def test_an_unknown_token_has_no_user(valkey_client: Redis) -> None:
     assert await find_session_user_id(valkey_client, "never-issued") is None
 
 
-async def test_deleting_a_session_twice_is_fine(valkey_client: Redis) -> None:
+async def test_deleting_a_session_returns_its_user_and_twice_is_fine(valkey_client: Redis) -> None:
     session_token = await create_session(valkey_client, USER_ID)
 
-    await delete_session(valkey_client, session_token)
-    await delete_session(valkey_client, session_token)
+    assert await delete_session(valkey_client, session_token) == USER_ID
+    assert await delete_session(valkey_client, session_token) is None
 
     assert await find_session_user_id(valkey_client, session_token) is None
     assert await valkey_client.zcard(INDEX_KEY) == 0
