@@ -23,7 +23,7 @@ Signal generator + portfolio tracker. Big picture: `docs/specs/2026-12-18-tradec
 
 ## Backend conventions
 
-- **By feature:** `app/<feature>/` holds `router.py`, `service.py`, `crud.py`, `models.py`, `schemas.py`, `errors.py`. `crud.py` has the database queries and no business rules; `service.py` has the rules and calls `crud.py`, never SQLAlchemy directly. Shared plumbing with no business logic lives in `app/core/`.
+- **By feature:** `app/<feature>/` holds `router.py`, `service.py`, `crud.py`, `models.py`, `schemas.py`, `errors.py`. `crud.py` has the database queries and no business rules; `service.py` has the rules and calls `crud.py`, never SQLAlchemy directly. Other features use a feature through its `service.py`, never its `crud.py` directly, even for a plain read, so the feature's rules (like email normalization) can't be skipped. Shared plumbing with no business logic lives in `app/core/`.
 - **Errors:** each feature declares its codes in its own `errors.py` as an `ErrorCode` subclass (`NAME = ("code", http_status, "Default message.")`). Services raise `AppError(code)`, never FastAPI's `HTTPException`. Codes must be unique across features (a test checks).
 - **Logging:** `log = structlog.get_logger()`; calls are a fixed `snake_case` event name plus keyword fields: `log.info("login_failed", user_id=42)`. Never log passwords, tokens, cookies, request bodies, emails, or exception messages from validation or database errors.
 - **Constants:** annotated `Final` (`MAX_ATTEMPTS_PER_EMAIL: Final = 5`; `Final[dict[str, int]]` when the type needs spelling out), so ty rejects any reassignment. Tests too.
