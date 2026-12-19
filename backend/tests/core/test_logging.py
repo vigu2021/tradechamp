@@ -9,7 +9,7 @@ import pytest
 import structlog
 
 from app.auth.dependencies import SESSION_COOKIE_NAME
-from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL
+from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL_AND_IP
 from app.core.config import LogFormat
 from app.core.logging import configure_logging
 from tests.helpers import (
@@ -28,7 +28,7 @@ pytestmark = pytest.mark.anyio
 SECRET_HEADERS: Final = {**ORIGIN_HEADERS, "Cookie": f"tradechamp_session={FAKE_SESSION_TOKEN}"}
 # Two logouts: the explicit one, and the signup session the first login replaces.
 EXPECTED_AUTH_EVENTS: Final = Counter(
-    {"signup": 1, "login": 2, "logout": 2, "logout_all": 1, "login_failed": MAX_ATTEMPTS_PER_EMAIL, "login_blocked": 1}
+    {"signup": 1, "login": 2, "logout": 2, "logout_all": 1, "login_failed": MAX_ATTEMPTS_PER_EMAIL_AND_IP, "login_blocked": 1}
 )
 
 
@@ -101,7 +101,7 @@ async def test_auth_events_and_the_access_line_carry_the_user_id(client: httpx2.
     await client.post("/auth/logout", headers=ORIGIN_HEADERS)
     await client.post("/auth/login", json={"email": FAKE_EMAIL, "password": FAKE_PASSWORD}, headers=ORIGIN_HEADERS)
     await client.post("/auth/logout-all", headers=ORIGIN_HEADERS)
-    for _ in range(MAX_ATTEMPTS_PER_EMAIL + 1):
+    for _ in range(MAX_ATTEMPTS_PER_EMAIL_AND_IP + 1):
         await client.post("/auth/login", json={"email": FAKE_EMAIL, "password": f"wrong-{FAKE_PASSWORD}"}, headers=ORIGIN_HEADERS)
 
     user_id = signup_response.json()["id"]

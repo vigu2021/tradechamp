@@ -83,7 +83,7 @@ Read from environment variables or `backend/.env` (gitignored); see `.env.exampl
 | Endpoint | Does |
 |---|---|
 | `POST /auth/signup` | Create a viewer account and log in. 409 `email_taken` if the email has an account; 429 `too_many_attempts` after 10 signups per IP in an hour |
-| `POST /auth/login` | Log in. 401 `invalid_credentials`; 429 `too_many_attempts` after 5 tries per email or 20 per IP in 15 minutes |
+| `POST /auth/login` | Log in. 401 `invalid_credentials`; 429 `too_many_attempts` after, in 15 minutes, 20 tries from one IP, 5 for one email from one IP, or 50 for one email from all IPs. A try that fails with 503 doesn't count |
 | `POST /auth/logout` | End this browser's session. Works even if it already ended |
 | `POST /auth/logout-all` | End every session of the logged-in user |
 | `GET /auth/me` | The logged-in user, or 401 `not_authenticated` |
