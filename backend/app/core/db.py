@@ -1,12 +1,13 @@
 """Postgres: the async SQLAlchemy engine, with timeouts and SQL values kept out of errors and logs."""
 
 import enum
+from collections.abc import AsyncIterator
 from typing import Annotated, ClassVar
 
 from fastapi import Depends, Request
 from pydantic import SecretStr
 from sqlalchemy import Enum, MetaData
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
 CONNECT_TIMEOUT_SECONDS = 5
@@ -41,6 +42,24 @@ async def get_database_engine(request: Request) -> AsyncEngine:
 
 
 DatabaseEngine = Annotated[AsyncEngine, Depends(get_database_engine)]
+
+
+def create_database_sessions(database_engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    """The factory for per-request sessions.
+
+    `expire_on_commit=False` keeps loaded rows readable after a commit; otherwise reading `user.id` after
+    signup's commit would try to reload it, which fails in async code.
+    """
+    return async_sessionmaker(database_engine, expire_on_commit=False)
+
+
+async def get_database_session(request: Request) -> AsyncIterator[AsyncSession]:
+    """A session for this request. Code commits it explicitly; anything not committed is rolled back at the end."""
+    async with request.app.state.database_sessions() as database_session:
+        yield database_session
+
+
+DatabaseSession = Annotated[AsyncSession, Depends(get_database_session)]
 
 
 class Base(DeclarativeBase):
