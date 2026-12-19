@@ -1,14 +1,17 @@
-"""Postgres: the async SQLAlchemy engine (timeouts, SQL values kept out of errors and logs) and telling outages from failed queries."""
+"""Postgres: the async SQLAlchemy engine (timeouts, SQL values kept out of errors and logs) and telling "unavailable" from failed queries."""
 
 import enum
 from collections.abc import AsyncIterator
 from typing import Annotated, ClassVar, Final
 
+import anyio
 import psycopg
 import psycopg.errors
+import sqlalchemy.exc
+import structlog
 from fastapi import Depends, Request
 from pydantic import SecretStr
-from sqlalchemy import Enum, MetaData
+from sqlalchemy import Enum, MetaData, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -38,6 +41,9 @@ POSTGRES_OUTAGE_ERRORS: Final = (
 )
 
 
+log = structlog.get_logger()
+
+
 def create_database_engine(database_url: SecretStr, *, with_query_timeouts: bool = True) -> AsyncEngine:
     """Create the engine. No connection opens until the first query.
 
@@ -56,6 +62,18 @@ def create_database_engine(database_url: SecretStr, *, with_query_timeouts: bool
         pool_pre_ping=True,
         hide_parameters=True,
     )
+
+
+async def postgres_is_reachable(database_engine: AsyncEngine, *, timeout_seconds: float) -> bool:
+    """Whether `SELECT 1` answers within the timeout. When it doesn't, only the exception type is logged."""
+    try:
+        with anyio.fail_after(timeout_seconds):
+            async with database_engine.connect() as connection:
+                await connection.execute(text("SELECT 1"))
+    except (sqlalchemy.exc.OperationalError, sqlalchemy.exc.TimeoutError, TimeoutError) as exception:
+        log.warning("store_check_failed", store="postgres", exception_type=type(exception).__name__)
+        return False
+    return True
 
 
 async def get_database_engine(request: Request) -> AsyncEngine:
@@ -83,17 +101,32 @@ async def get_database_session_factory(request: Request) -> async_sessionmaker[A
     return request.app.state.database_session_factory
 
 
-def is_postgres_query_error(exception: Exception) -> bool:
-    """An error Postgres answered with that isn't an outage, such as a deadlock or a cancelled query: a bug, not an outage.
+def is_postgres_unavailable(exception: Exception) -> bool:
+    """Postgres can't serve this request right now, so retrying shortly may work: it couldn't be reached, the
+    connection dropped (an outage), or every pooled connection stayed busy (our own overload, with Postgres fine).
 
-    A refused connection has no SQLSTATE (Postgres never answered), so it stays an outage.
+    An error Postgres answered with (a deadlock, a cancelled query, a broken constraint) is not unavailability: it's a
+    bug in how we use it, told apart by its SQLSTATE code.
     """
+    # Every pooled connection stayed busy for the whole wait: we're overloaded, Postgres itself is fine.
+    if isinstance(exception, sqlalchemy.exc.TimeoutError):
+        return True
+
+    # Only an OperationalError can mean the connection failed.
+    if not isinstance(exception, sqlalchemy.exc.OperationalError):
+        return False
+
+    # Postgres never answered (no SQLSTATE), or answered with a connection-failure code.
+    return postgres_sqlstate(exception) is None or isinstance(exception.orig, POSTGRES_OUTAGE_ERRORS)
+
+
+def postgres_sqlstate(exception: Exception) -> str | None:
+    """Postgres's five-character error code (`40P01` deadlock, `57014` cancelled), from the driver error SQLAlchemy
+    wraps. None for any other exception, or when Postgres never answered (a refused connection)."""
     driver_error = getattr(exception, "orig", None)
-    return (
-        isinstance(driver_error, psycopg.Error)
-        and driver_error.sqlstate is not None
-        and not isinstance(driver_error, POSTGRES_OUTAGE_ERRORS)
-    )
+    if isinstance(driver_error, psycopg.Error):
+        return driver_error.sqlstate
+    return None
 
 
 class Base(DeclarativeBase):

@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.errors import AuthError
 from app.auth.passwords import hash_password, password_matches
-from app.auth.rate_limit import release_login_attempts, reserve_login_attempt
+from app.auth.rate_limit import release_login_attempts, reserve_login_attempt, reserve_signup_attempt
 from app.auth.sessions import create_login_session, delete_all_login_sessions, delete_login_session
 from app.core.errors.codes import AppError
 from app.users.models import Role, User
@@ -39,8 +39,14 @@ async def sign_up(database_session: AsyncSession, valkey_client: Redis, *, email
     """Create a viewer and log them in, ending the browser's previous session if it had one.
 
     The user is committed only after every Valkey step: if Valkey fails, the request ends without a commit, so
-    no user is left behind and a retry works. Raises `AppError(UserError.EMAIL_TAKEN)`.
+    no user is left behind and a retry works. Raises `AppError` with `UserError.EMAIL_TAKEN` or
+    `AuthError.TOO_MANY_ATTEMPTS`.
     """
+    # Count the attempt first, so a flood of signups is refused before the slow password hash.
+    if not await reserve_signup_attempt(valkey_client, ip=browser.ip):
+        log.info("signup_blocked", ip=browser.ip)
+        raise AppError(AuthError.TOO_MANY_ATTEMPTS)
+
     password_hash = await hash_password(password)
     user = await create_user(database_session, email=email, password_hash=password_hash, role=Role.VIEWER)
 

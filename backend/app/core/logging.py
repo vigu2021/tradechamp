@@ -31,9 +31,9 @@ class TracingIds:
 def configure_logging(log_format: LogFormat, log_level: LogLevel) -> None:
     """Send structlog and standard-library logs (Uvicorn, SQLAlchemy) through one formatter to stderr.
 
-    Any logged exception, from our code or a library, is reduced to its type and stack frames: its
-    message and local variables can hold passwords, emails or SQL values. Safe to call again: it
-    replaces the previous setup.
+    Any logged exception, from our code or a library, is reduced to its type, the types of its causes and its
+    stack frames: its message and local variables can hold passwords, emails or SQL values. Safe to call again:
+    it replaces the previous setup.
     """
     shared_processors: list[Processor] = [
         structlog.contextvars.merge_contextvars,
@@ -73,8 +73,19 @@ def _keep_only_exception_type_and_frames(_logger: WrappedLogger, _method_name: s
     if not isinstance(exception, BaseException):
         return event_dict
     event_dict["exception_type"] = type(exception).__name__
+    event_dict["exception_causes"] = _cause_types(exception)
     event_dict["stack_frames"] = [
         f"{frame.f_code.co_filename}:{line_number} in {frame.f_code.co_name}"
         for frame, line_number in traceback.walk_tb(exception.__traceback__)
     ]
     return event_dict
+
+
+def _cause_types(exception: BaseException) -> list[str]:
+    """The type names along the `raise ... from` chain, such as SQLAlchemy's error wrapping psycopg's."""
+    cause_types: list[str] = []
+    cause = exception.__cause__
+    while cause is not None:
+        cause_types.append(type(cause).__name__)
+        cause = cause.__cause__
+    return cause_types

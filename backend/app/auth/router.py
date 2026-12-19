@@ -18,7 +18,7 @@ router = APIRouter(prefix="/auth", tags=["auth"], responses=error_responses(Core
 @router.post(
     "/signup",
     status_code=status.HTTP_201_CREATED,
-    responses=error_responses(CoreError.ORIGIN_NOT_ALLOWED, CoreError.VALIDATION_ERROR, UserError.EMAIL_TAKEN),
+    responses=error_responses(CoreError.ORIGIN_NOT_ALLOWED, CoreError.VALIDATION_ERROR, UserError.EMAIL_TAKEN, AuthError.TOO_MANY_ATTEMPTS),
 )
 async def signup(
     signup_request: SignupRequest,
@@ -27,7 +27,8 @@ async def signup(
     session_cookie: SessionCookie,
     browser: BrowserMakingRequest,
 ) -> UserResponse:
-    """Create a viewer account and log in. Answers 409 `email_taken` if the email has an account."""
+    """Create a viewer account and log in. Answers 409 `email_taken` if the email has an account, or 429
+    `too_many_attempts` past the signups allowed per IP."""
     signed_in_user = await service.sign_up(
         database_session, valkey_client, email=signup_request.email, password=signup_request.password, browser=browser
     )

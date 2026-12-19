@@ -13,7 +13,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, SecretStr, field_validator
 from redis.asyncio import Redis
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from app.auth.dependencies import AdminUser, get_current_user
 from app.core.config import LogFormat, Settings
@@ -25,6 +25,7 @@ from app.main import build_api, wrap_with_tracing_and_cors
 from tests.helpers import FAKE_CRASH_MESSAGE, OpenClient, alembic_config_for_test_database, make_test_settings
 
 TEAPOT_STATUS: Final = 418
+POOL_WAIT_SECONDS: Final = 0.05
 
 
 @pytest.fixture
@@ -176,6 +177,21 @@ def _add_store_routes(api: FastAPI) -> None:
         async with database_engine.connect() as connection:
             await connection.execute(text("SET LOCAL statement_timeout = 1"))
             await connection.execute(text("SELECT pg_sleep(1)"))
+
+    @api.get("/_test/postgres-division-by-zero")
+    async def postgres_division_by_zero(database_engine: DatabaseEngine) -> None:
+        async with database_engine.connect() as connection:
+            await connection.execute(text("SELECT 1 / 0"))
+
+    @api.get("/_test/postgres-pool-exhausted")
+    async def postgres_pool_exhausted(database_engine: DatabaseEngine) -> None:
+        """Ask a one-connection pool for a second connection while holding the first: the pool's real TimeoutError."""
+        single_connection_engine = create_async_engine(database_engine.url, pool_size=1, max_overflow=0, pool_timeout=POOL_WAIT_SECONDS)
+        try:
+            async with single_connection_engine.connect(), single_connection_engine.connect():
+                pass
+        finally:
+            await single_connection_engine.dispose()
 
     @api.get("/_test/admin")
     async def admin_only(admin_user: AdminUser) -> dict[str, int]:
