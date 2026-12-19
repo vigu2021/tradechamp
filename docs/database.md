@@ -1,0 +1,40 @@
+# Data storage
+
+- **Postgres 18**: permanent data. Tables are added here as each feature is built.
+- **Valkey** (Redis-compatible): short-lived data with automatic expiry. AOF persistence is on, so data survives restarts.
+
+## Postgres
+
+```mermaid
+erDiagram
+    users {
+        bigint id PK
+        text email UK "lowercased"
+        text password_hash "argon2, salt inside"
+        text role "admin | viewer"
+        timestamptz created_at
+    }
+```
+
+## Valkey keys
+
+| Key | Type | Value | Expires |
+|---|---|---|---|
+| `session:<token_hash>` | hash | `user_id`, `created_at` | 30 days |
+| `user:<user_id>:sessions` | sorted set | the user's `token_hash`es, each scored by its expiry time (for "log out everywhere"); expired entries pruned on every login | refreshed to 30 days on each login |
+| `login_attempts:email:<email>` | counter | recent login attempts for that email (counted before the password check; cleared on success) | 15 minutes after the first attempt |
+| `login_attempts:ip:<ip>` | counter | recent login attempts from that IP (decremented on success) | 15 minutes after the first attempt |
+
+`<token_hash>` is the SHA-256 of the cookie token: the raw token is never stored.
+
+Multi-step logic that reads and then writes runs as Lua scripts (`app/<feature>/lua/*.lua`), so nothing can run in between.
+
+## Conventions
+
+- Postgres primary keys: `bigint` identity (`GENERATED ALWAYS AS IDENTITY`).
+- IDs are guessable, so rows owned by a user are only loaded through their owner (filter by `id` and `user_id`); another user's ID is "not found". A test checks this for every user-owned endpoint.
+- Timestamps: `timestamptz`, always UTC.
+- Fixed-choice columns (`role`, `status`, ...): text + `CHECK` constraint, not Postgres enum types.
+- Money and prices: `numeric`, never floating point.
+- Table names: plural, snake_case. Valkey keys: `noun:<id>:detail`, lowercase, colon-separated.
+- Every Valkey key has an expiry: nothing lives there forever.
