@@ -1,5 +1,8 @@
 """Valkey: the async client, with short timeouts and no automatic retries."""
 
+from typing import Annotated
+
+from fastapi import Depends, Request
 from pydantic import SecretStr
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
@@ -21,3 +24,11 @@ def create_valkey_client(valkey_url: SecretStr) -> Redis:
         retry=Retry(NoBackoff(), retries=0),
         decode_responses=True,
     )
+
+
+def get_valkey_client(request: Request) -> Redis:
+    """The app's one Valkey client, created in `build_api`."""
+    return request.app.state.valkey_client
+
+
+ValkeyClient = Annotated[Redis, Depends(get_valkey_client)]

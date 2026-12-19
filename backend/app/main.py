@@ -1,13 +1,19 @@
 """The Tradechamp API. Uvicorn serves `create_app()`: the FastAPI app (`build_api`) plus its outer layers."""
 
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from functools import partial
+
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp
 
 from app.core.config import Settings, get_settings
+from app.core.db import create_database_engine
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import CORRELATION_ID_HEADER, REQUEST_ID_HEADER, OriginCheckMiddleware, TracingMiddleware
+from app.core.valkey import create_valkey_client
 from app.health.router import router as health_router
 
 PREFLIGHT_CACHE_SECONDS = 600
@@ -26,8 +32,12 @@ def create_app() -> ASGIApp:
 
 
 def build_api(settings: Settings) -> FastAPI:
-    """Create the FastAPI app with its Origin check, error handlers and routers."""
-    api = FastAPI(title="Tradechamp")
+    """Create the FastAPI app with its stores, Origin check, error handlers and routers.
+
+    The Postgres engine and Valkey client are created when the server starts (opening no connection
+    until first used) and closed when it stops.
+    """
+    api = FastAPI(title="Tradechamp", lifespan=partial(_open_and_close_stores, settings=settings))
     api.add_middleware(OriginCheckMiddleware, allowed_origin=settings.web_origin)
     register_error_handlers(api)
     api.include_router(health_router)
@@ -52,3 +62,12 @@ def wrap_with_tracing_and_cors(api: FastAPI, settings: Settings) -> ASGIApp:
         max_age=PREFLIGHT_CACHE_SECONDS,
     )
     return TracingMiddleware(cors_api)
+
+
+@asynccontextmanager
+async def _open_and_close_stores(api: FastAPI, *, settings: Settings) -> AsyncGenerator[None]:
+    api.state.database_engine = create_database_engine(settings.database_url)
+    api.state.valkey_client = create_valkey_client(settings.valkey_url)
+    yield
+    await api.state.valkey_client.aclose()
+    await api.state.database_engine.dispose()

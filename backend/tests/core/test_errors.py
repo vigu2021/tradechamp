@@ -1,11 +1,15 @@
 import importlib
+import json
 from pathlib import Path
 
 import httpx2
 import pytest
+from pydantic import SecretStr
 
 import app
+from app.core.config import LogFormat
 from app.core.errors import ErrorCode
+from app.core.logging import configure_logging
 from tests.helpers import (
     FAKE_CRASH_MESSAGE,
     FAKE_EMAIL,
@@ -13,6 +17,10 @@ from tests.helpers import (
     FAKE_PASSWORD,
     FAKE_SHORT_PASSWORD,
     ORIGIN_HEADERS,
+    UNREACHABLE_DATABASE_URL,
+    UNREACHABLE_STORE_CREDENTIALS,
+    UNREACHABLE_VALKEY_URL,
+    OpenClient,
     assert_error,
 )
 
@@ -91,6 +99,31 @@ async def test_unexpected_error_returns_internal_error_without_details(client: h
     error_object = assert_error(response, 500, "internal_error")
     assert error_object["message"] == "Something went wrong."
     assert FAKE_CRASH_MESSAGE not in response.text
+
+
+@pytest.mark.parametrize(
+    ("path", "setting_overrides", "store"),
+    [
+        ("/_test/postgres", {"database_url": UNREACHABLE_DATABASE_URL}, "postgres"),
+        ("/_test/valkey", {"valkey_url": UNREACHABLE_VALKEY_URL}, "valkey"),
+    ],
+    ids=["postgres", "valkey"],
+)
+async def test_unreachable_store_returns_service_unavailable(
+    open_client_with: OpenClient, capsys: pytest.CaptureFixture[str], path: str, setting_overrides: dict[str, SecretStr], store: str
+) -> None:
+    configure_logging(LogFormat.JSON, "INFO")
+    client = await open_client_with(**setting_overrides)
+
+    response = await client.get(path)
+
+    assert_error(response, 503, "service_unavailable")
+    output = capsys.readouterr().err
+    log_lines = [json.loads(log_line) for log_line in output.splitlines()]
+    warning = next(log_line for log_line in log_lines if log_line["event"] == "store_unavailable")
+    assert warning["store"] == store
+    assert UNREACHABLE_STORE_CREDENTIALS not in response.text
+    assert UNREACHABLE_STORE_CREDENTIALS not in output
 
 
 def test_error_codes_are_unique_across_features() -> None:

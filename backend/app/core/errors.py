@@ -4,6 +4,8 @@ from collections.abc import Mapping, Sequence
 from enum import Enum
 from typing import Any
 
+import redis.exceptions
+import sqlalchemy.exc
 import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -35,6 +37,7 @@ class CoreError(ErrorCode):
     NOT_FOUND = ("not_found", 404, "Not found.")
     METHOD_NOT_ALLOWED = ("method_not_allowed", 405, "This method isn't allowed here.")
     ORIGIN_NOT_ALLOWED = ("origin_not_allowed", 403, "Request origin not allowed.")
+    SERVICE_UNAVAILABLE = ("service_unavailable", 503, "A service we depend on is unavailable. Try again shortly.")
     HTTP_ERROR = ("http_error", 500, "Request failed.")
     INTERNAL_ERROR = ("internal_error", 500, "Something went wrong.")
 
@@ -82,6 +85,13 @@ def error_response(scope: Scope, error_code: ErrorCode, *, field_errors: list[Fi
 CUSTOM_VALIDATOR_ERROR_TYPES = frozenset({"value_error", "assertion_error"})
 CUSTOM_VALIDATOR_MESSAGE = "Invalid value."
 
+STORES_BY_OUTAGE_EXCEPTION: dict[type[Exception], str] = {
+    sqlalchemy.exc.OperationalError: "postgres",
+    sqlalchemy.exc.TimeoutError: "postgres",
+    redis.exceptions.ConnectionError: "valkey",
+    redis.exceptions.TimeoutError: "valkey",
+}
+
 CORE_ERRORS_BY_HTTP_STATUS: dict[int, CoreError] = {400: CoreError.BAD_REQUEST, 404: CoreError.NOT_FOUND, 405: CoreError.METHOD_NOT_ALLOWED}
 
 
@@ -90,6 +100,8 @@ def register_error_handlers(api: FastAPI) -> None:
     api.exception_handler(AppError)(_handle_app_error)
     api.exception_handler(RequestValidationError)(_handle_validation_error)
     api.exception_handler(StarletteHTTPException)(_handle_http_exception)
+    for outage_exception in STORES_BY_OUTAGE_EXCEPTION:
+        api.exception_handler(outage_exception)(_handle_store_outage)
     api.exception_handler(Exception)(_handle_unexpected_error)
 
 
@@ -117,10 +129,20 @@ async def _handle_http_exception(request: Request, http_exception: StarletteHTTP
     return http_error_response
 
 
+async def _handle_store_outage(request: Request, exception: Exception) -> JSONResponse:
+    """Answer 503 when Postgres or Valkey can't be reached, logging which one but never the driver message."""
+    log.warning("store_unavailable", store=_store_name(exception), exception_type=type(exception).__name__)
+    return error_response(request.scope, CoreError.SERVICE_UNAVAILABLE)
+
+
 async def _handle_unexpected_error(request: Request, exception: Exception) -> JSONResponse:
     """Log the exception (the logging setup keeps only its type and stack frames), then answer 500."""
     log.error("unhandled_exception", exc_info=exception)
     return error_response(request.scope, CoreError.INTERNAL_ERROR)
+
+
+def _store_name(exception: Exception) -> str:
+    return next(store for outage_exception, store in STORES_BY_OUTAGE_EXCEPTION.items() if isinstance(exception, outage_exception))
 
 
 def _field_name(location: Sequence[str | int]) -> str:
