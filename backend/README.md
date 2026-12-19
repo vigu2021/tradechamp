@@ -39,14 +39,22 @@ Flags:
 Alembic keeps the database's tables in step with the code: each change is one file in `migrations/versions/`, applied in order.
 
 ```bash
-uv run alembic upgrade head               # apply every migration not applied yet
-uv run alembic revision -m "add users"    # start a new migration file
-uv run alembic downgrade -1               # undo the last one
+uv run alembic upgrade head                                  # apply every migration not applied yet
+uv run alembic revision --autogenerate -m "add portfolios"   # write a migration from model changes
+uv run alembic downgrade -1                                  # undo the last one
 ```
 
 - Settings are under `[tool.alembic]` in `pyproject.toml`. The database URL comes from `DATABASE_URL`, like the app.
+- Tables are SQLAlchemy models in `app/<feature>/models.py`, each also imported in `app/models.py` (Alembic only sees models imported there); `--autogenerate` compares them with the database.
+- Constraints and indexes get names from the naming convention in `app/core/db.py` (`users_pkey`, `users_email_key`, `users_role_check`), so don't name them by hand.
 - New migration files are tidied by ruff automatically.
-- The tests run every migration up, down and up again on the test database, and refuse any database whose name doesn't end in `_test`.
+- The tests run every migration up, down and up again on the test database, check the models match the migrations, and refuse any database whose name doesn't end in `_test`.
+
+Rules for migrations:
+
+- **Read every generated file before applying it.** Autogenerate is a first draft, not a finished migration.
+- **Write renames by hand** (`op.alter_column(..., new_column_name=...)`, `op.rename_table(...)`). Autogenerate sees a rename as "drop the old one, add a new one", which deletes the data.
+- **Write CHECK constraint changes and data changes by hand.** Autogenerate never detects a changed CHECK, and it can't move data between shapes.
 
 ## Settings
 
@@ -84,7 +92,8 @@ backend/
 ├── app/                # application code (installed as the `app` package)
 │   ├── main.py         # `create_app()`: the FastAPI app wrapped in CORS, then tracing
 │   ├── core/           # shared plumbing: settings, errors, logging, middleware
-│   └── health/         # /health: checks Postgres and Valkey
+│   ├── health/         # /health: checks Postgres and Valkey
+│   └── users/          # the users table, its queries (crud.py), and creating and finding users
 ├── migrations/         # Alembic: `env.py`, and `versions/` with one file per database change
 ├── tests/              # pytest tests, mirroring app/
 │   ├── conftest.py     # fixtures: `client` (async HTTP client), test-only routes

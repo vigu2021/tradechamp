@@ -1,13 +1,23 @@
 """Postgres: the async SQLAlchemy engine, with timeouts and SQL values kept out of errors and logs."""
 
-from typing import Annotated
+import enum
+from typing import Annotated, ClassVar
 
 from fastapi import Depends, Request
 from pydantic import SecretStr
+from sqlalchemy import Enum, MetaData
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.orm import DeclarativeBase
 
 CONNECT_TIMEOUT_SECONDS = 5
 POOL_CHECKOUT_TIMEOUT_SECONDS = 5
+CONSTRAINT_NAMING_CONVENTION = {
+    "pk": "%(table_name)s_pkey",
+    "uq": "%(table_name)s_%(column_0_N_name)s_key",
+    "ix": "%(table_name)s_%(column_0_N_name)s_idx",
+    "fk": "%(table_name)s_%(column_0_N_name)s_fkey",
+    "ck": "%(table_name)s_%(constraint_name)s_check",
+}
 
 
 def create_database_engine(database_url: SecretStr) -> AsyncEngine:
@@ -31,3 +41,26 @@ async def get_database_engine(request: Request) -> AsyncEngine:
 
 
 DatabaseEngine = Annotated[AsyncEngine, Depends(get_database_engine)]
+
+
+class Base(DeclarativeBase):
+    """Base for every table model, in `app/<feature>/models.py`. Each model is also listed in `app/models.py`.
+
+    Constraints and indexes are named by `CONSTRAINT_NAMING_CONVENTION`, in Postgres's own style (`users_pkey`,
+    `users_email_key`), so migrations can always find them by name to change or drop them.
+
+    A column typed with a Python enum (`role: Mapped[Role]`) is a text column holding the members' values, with a
+    CHECK allowing only those values (named after the enum: `users_role_check`). Not a native Postgres enum,
+    whose values are hard to change.
+    """
+
+    metadata = MetaData(naming_convention=CONSTRAINT_NAMING_CONVENTION)
+    type_annotation_map: ClassVar[dict[type, Enum]] = {
+        enum.Enum: Enum(
+            enum.Enum,
+            native_enum=False,
+            length=None,
+            create_constraint=True,
+            values_callable=lambda members: [member.value for member in members],
+        )
+    }

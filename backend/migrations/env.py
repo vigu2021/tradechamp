@@ -13,6 +13,7 @@ from sqlalchemy.engine import Connection
 from app.core.config import get_settings
 from app.core.db import create_database_engine
 from app.core.logging import configure_logging
+from app.models import Base
 
 DATABASE_URL_ATTRIBUTE = "database_url"
 
@@ -37,7 +38,7 @@ async def _run_migrations_async(database_url: SecretStr) -> None:
 
 
 def _run_migrations_on(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=None)
+    context.configure(connection=connection, target_metadata=Base.metadata)
     with context.begin_transaction():
         context.run_migrations()
 

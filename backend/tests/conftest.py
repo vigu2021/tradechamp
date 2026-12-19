@@ -6,18 +6,20 @@ from typing import Annotated
 import anyio
 import httpx2
 import pytest
+from alembic import command
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, SecretStr, field_validator
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.config import LogFormat, Settings
-from app.core.db import DatabaseEngine
+from app.core.db import DatabaseEngine, create_database_engine
 from app.core.errors.codes import AppError, CoreError
 from app.core.logging import configure_logging
 from app.core.valkey import ValkeyClient
 from app.main import build_api, wrap_with_tracing_and_cors
-from tests.helpers import FAKE_CRASH_MESSAGE, OpenClient, make_test_settings
+from tests.helpers import FAKE_CRASH_MESSAGE, OpenClient, alembic_config_for_test_database, make_test_settings
 
 TEAPOT_STATUS = 418
 
@@ -40,6 +42,34 @@ def text_logging() -> None:
 @pytest.fixture
 def settings() -> Settings:
     return make_test_settings()
+
+
+@pytest.fixture(scope="session")
+def migrated_test_database_url() -> SecretStr:
+    """The test database's URL, after bringing it to the latest migration (once per test run)."""
+    command.upgrade(alembic_config_for_test_database(), "head")
+    return make_test_settings().database_url
+
+
+@pytest.fixture
+async def database_engine(migrated_test_database_url: SecretStr) -> AsyncIterator[AsyncEngine]:
+    """An engine for the migrated test database. Anything committed through it stays: tests clean up after themselves."""
+    test_database_engine = create_database_engine(migrated_test_database_url)
+    yield test_database_engine
+    await test_database_engine.dispose()
+
+
+@pytest.fixture
+async def database_session(database_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
+    """A session inside a transaction that is rolled back after the test, so tests never see each other's rows.
+
+    A commit inside the test only releases a savepoint, so it is rolled back too.
+    """
+    async with database_engine.connect() as connection:
+        test_transaction = await connection.begin()
+        async with AsyncSession(bind=connection, join_transaction_mode="create_savepoint", expire_on_commit=False) as session:
+            yield session
+        await test_transaction.rollback()
 
 
 @pytest.fixture
