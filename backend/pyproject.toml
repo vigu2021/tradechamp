@@ -29,7 +29,10 @@ dev = [
 ]
 
 [tool.ruff]
-line-length = 120
+line-length = 140
+
+[tool.ruff.format]
+skip-magic-trailing-comma = true
 
 [tool.ruff.lint]
 extend-select = [
@@ -38,6 +41,9 @@ extend-select = [
     "DTZ", "ASYNC", "FAST", "S",
     "PT", "N", "PTH", "PERF", "LOG", "G",
 ]
+
+[tool.ruff.lint.isort]
+split-on-trailing-comma = false
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "PLR2004"]

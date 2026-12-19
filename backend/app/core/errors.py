@@ -64,12 +64,7 @@ class ErrorBody(BaseModel):
     error: ErrorDetail
 
 
-def error_response(
-    scope: Scope,
-    error_code: ErrorCode,
-    *,
-    field_errors: list[FieldError] | None = None,
-) -> JSONResponse:
+def error_response(scope: Scope, error_code: ErrorCode, *, field_errors: list[FieldError] | None = None) -> JSONResponse:
     """Build the standard error response, filling in the request's tracing IDs."""
     tracing_ids: TracingIds | None = scope.get("state", {}).get(TRACING_STATE_KEY)
     error_body = ErrorBody(
@@ -87,11 +82,7 @@ def error_response(
 CUSTOM_VALIDATOR_ERROR_TYPES = frozenset({"value_error", "assertion_error"})
 CUSTOM_VALIDATOR_MESSAGE = "Invalid value."
 
-CORE_ERRORS_BY_HTTP_STATUS: dict[int, CoreError] = {
-    400: CoreError.BAD_REQUEST,
-    404: CoreError.NOT_FOUND,
-    405: CoreError.METHOD_NOT_ALLOWED,
-}
+CORE_ERRORS_BY_HTTP_STATUS: dict[int, CoreError] = {400: CoreError.BAD_REQUEST, 404: CoreError.NOT_FOUND, 405: CoreError.METHOD_NOT_ALLOWED}
 
 
 def register_error_handlers(api: FastAPI) -> None:
@@ -112,10 +103,7 @@ async def _handle_validation_error(request: Request, validation_exception: Reque
     if is_malformed_json:
         return error_response(request.scope, CoreError.BAD_REQUEST)
     field_errors = [
-        FieldError(
-            field=_field_name(validation_error["loc"]),
-            message=_public_validation_message(validation_error),
-        )
+        FieldError(field=_field_name(validation_error["loc"]), message=_public_validation_message(validation_error))
         for validation_error in validation_errors
     ]
     return error_response(request.scope, CoreError.VALIDATION_ERROR, field_errors=field_errors)
