@@ -9,7 +9,8 @@ import structlog
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.core.errors import CoreError, error_response
+from app.core.errors.codes import CoreError
+from app.core.errors.response import error_response
 from app.core.logging import TRACING_STATE_KEY, TracingIds
 
 REQUEST_ID_HEADER = "X-Request-ID"

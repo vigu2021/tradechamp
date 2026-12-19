@@ -1,0 +1,40 @@
+"""The one JSON shape every API error uses, and `error_response`, which builds it."""
+
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from starlette.types import Scope
+
+from app.core.errors.codes import ErrorCode
+from app.core.logging import TRACING_STATE_KEY, TracingIds
+
+
+class FieldError(BaseModel):
+    field: str
+    message: str
+
+
+class ErrorDetail(BaseModel):
+    code: str
+    message: str
+    request_id: str | None
+    correlation_id: str | None
+    fields: list[FieldError] | None = None
+
+
+class ErrorBody(BaseModel):
+    error: ErrorDetail
+
+
+def error_response(scope: Scope, error_code: ErrorCode, *, field_errors: list[FieldError] | None = None) -> JSONResponse:
+    """Build the standard error response, filling in the request's tracing IDs."""
+    tracing_ids: TracingIds | None = scope.get("state", {}).get(TRACING_STATE_KEY)
+    error_body = ErrorBody(
+        error=ErrorDetail(
+            code=error_code.code,
+            message=error_code.default_message,
+            request_id=tracing_ids.request_id if tracing_ids else None,
+            correlation_id=tracing_ids.correlation_id if tracing_ids else None,
+            fields=field_errors,
+        )
+    )
+    return JSONResponse(error_body.model_dump(exclude_none=True), status_code=error_code.http_status)
