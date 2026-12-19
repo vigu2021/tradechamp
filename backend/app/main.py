@@ -1,9 +1,53 @@
+"""The Tradechamp API: `api` is the FastAPI app, `app` is what Uvicorn serves (`api` plus its outer layers)."""
+
 from fastapi import FastAPI
+from starlette.middleware.cors import CORSMiddleware
+from starlette.types import ASGIApp
 
-app = FastAPI(title="Tradechamp")
+from app.core.config import Settings, get_settings
+from app.core.errors import register_error_handlers
+from app.core.logging import configure_logging
+from app.core.middleware import (
+    CORRELATION_ID_HEADER,
+    REQUEST_ID_HEADER,
+    OriginCheckMiddleware,
+    TracingMiddleware,
+)
+from app.health.router import router as health_router
+
+PREFLIGHT_CACHE_SECONDS = 600
 
 
-@app.get("/health")
-def health() -> dict[str, str]:
-    """Report that the API is up."""
-    return {"status": "ok"}
+def build_api(settings: Settings) -> FastAPI:
+    """Create the FastAPI app with its Origin check, error handlers and routers."""
+    api = FastAPI(title="Tradechamp")
+    api.add_middleware(OriginCheckMiddleware, allowed_origin=settings.web_origin)
+    register_error_handlers(api)
+    api.include_router(health_router)
+    return api
+
+
+def wrap_with_tracing_and_cors(api: FastAPI, settings: Settings) -> ASGIApp:
+    """Wrap the API with tracing outermost, then CORS.
+
+    FastAPI handles unexpected exceptions in its own outermost layer, which `add_middleware`
+    layers never see. Wrapping the whole API (as Starlette's docs recommend for CORS) makes those
+    500s carry CORS and tracing headers and get logged. Tracing sits outside CORS so that every
+    response gets IDs and an access line, including the preflights CORS answers itself.
+    """
+    cors_api = CORSMiddleware(
+        api,
+        allow_origins=[settings.web_origin],
+        allow_credentials=True,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type", CORRELATION_ID_HEADER],
+        expose_headers=[REQUEST_ID_HEADER, CORRELATION_ID_HEADER],
+        max_age=PREFLIGHT_CACHE_SECONDS,
+    )
+    return TracingMiddleware(cors_api)
+
+
+settings = get_settings()
+configure_logging(settings.log_format, settings.log_level)
+api = build_api(settings)
+app = wrap_with_tracing_and_cors(api, settings)
