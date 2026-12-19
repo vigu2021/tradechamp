@@ -43,15 +43,15 @@ jobs:
             exit 0
           fi
 
-          # A pull request runs them only if it changes backend/ or this workflow.
-          if git diff --quiet "origin/$BASE_BRANCH...HEAD" -- backend .github/workflows/backend.yml; then
+          # A pull request runs them only if it changes backend/, compose.yaml (the tests' stores) or this workflow.
+          if git diff --quiet "origin/$BASE_BRANCH...HEAD" -- backend compose.yaml .github/workflows/backend.yml; then
             echo "backend_changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "backend_changed=true" >> "$GITHUB_OUTPUT"
           fi
 
-  # The tests need Postgres and Valkey, set up the way the test settings insist on: a database ending in _test,
-  # and Valkey at 127.0.0.1:6382. The passwords are throwaway values that only exist in CI.
+  # The tests need Postgres (with its tradechamp_test database) and valkey-test: compose.yaml starts them exactly as
+  # for local development, so a broken compose.yaml fails here too. Its passwords are local-only throwaway values.
   checks:
     needs: changes
     if: needs.changes.outputs.backend_changed == 'true'
@@ -63,25 +63,10 @@ jobs:
     env:
       TEST_DATABASE_URL: postgresql+psycopg://tradechamp:tradechamp@127.0.0.1:5432/tradechamp_test
       TEST_VALKEY_URL: redis://127.0.0.1:6382/0
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: tradechamp
-          POSTGRES_PASSWORD: tradechamp
-          POSTGRES_DB: tradechamp_test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready --host 127.0.0.1 --username tradechamp --dbname tradechamp_test"
-          --health-interval 5s --health-timeout 3s --health-retries 10
-      valkey:
-        image: valkey/valkey:9
-        ports: ["6382:6379"]
-        options: >-
-          --health-cmd "valkey-cli ping"
-          --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker compose up --detach --wait postgres valkey-test
+        working-directory: .
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           working-directory: backend

@@ -32,6 +32,7 @@ module-root = ""
 dev = [
     "httpx2>=2.18.1",
     "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
     "ruff>=0.17.8",
     "ty>=1.5.0",
 ]
@@ -78,3 +79,11 @@ split-on-trailing-comma = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Branch coverage of app/, listing the lines no test runs. Any warning fails its test, so a deprecation shows up
+# when a library is upgraded, not when it finally breaks.
+addopts = "--cov=app --cov-branch --cov-report=term-missing:skip-covered"
+filterwarnings = ["error"]
+
+[tool.coverage.report]
+# Today's coverage, rounded down: it can only go up.
+fail_under = 98

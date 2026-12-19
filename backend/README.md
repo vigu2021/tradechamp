@@ -121,10 +121,12 @@ uv run tradechamp create-admin you@example.com
 uv run ruff check          # lint: likely bugs and style issues
 uv run ruff format         # format code (add --check to only verify)
 uv run ty check            # type check
-uv run pytest              # tests
+uv run pytest              # tests, with branch coverage of app/ (fails below 98%)
 ```
 
-GitHub Actions runs the same checks (format with `--check`) on every push to `master` and on every pull request that changes `backend/`: `.github/workflows/backend.yml`. The check required for merging is `backend-required`: it always runs, and passes only if the checks passed, or were skipped because the pull request doesn't touch the backend.
+`pytest` lists the lines no test runs, and any warning fails its test, so a deprecation shows up when a library is upgraded.
+
+GitHub Actions runs the same checks (format with `--check`) on every push to `master` and on every pull request that changes `backend/` or `compose.yaml`: `.github/workflows/backend.yml`. It starts Postgres and valkey-test with `docker compose`, the same as local development. The check required for merging is `backend-required`: it always runs, and passes only if the checks passed, or were skipped because the pull request doesn't touch the backend.
 
 ## Layout
 
