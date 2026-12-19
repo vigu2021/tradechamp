@@ -123,7 +123,7 @@ uv run ty check            # type check
 uv run pytest              # tests
 ```
 
-GitHub Actions runs the same checks (format with `--check`) on every push to `master` and on every pull request that changes `backend/`: `.github/workflows/backend.yml`. For other pull requests the `checks` job is skipped, which GitHub counts as passed, so it can stay required for merging.
+GitHub Actions runs the same checks (format with `--check`) on every push to `master` and on every pull request that changes `backend/`: `.github/workflows/backend.yml`. The check required for merging is `backend-required`: it always runs, and passes only if the checks passed, or were skipped because the pull request doesn't touch the backend.
 
 ## Layout
 

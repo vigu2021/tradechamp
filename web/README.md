@@ -44,6 +44,8 @@ bun run test        # Vitest
 bun run build       # production build
 ```
 
+GitHub Actions runs the same checks on every push to `master` and on every pull request that changes `web/`: `.github/workflows/web.yml`, with Node from `.nvmrc` and Bun from `packageManager`. The check required for merging is `web-required`: it always runs, and passes only if the checks passed, or were skipped because the pull request doesn't touch the web app.
+
 ## Layout
 
 ```
