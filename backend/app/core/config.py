@@ -5,7 +5,7 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import field_validator
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,11 +18,19 @@ type LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 
 
 class Settings(BaseSettings):
-    """API settings. Each field can be overridden by an env var of the same name, in any case."""
+    """API settings. Each field can be overridden by an env var of the same name, in any case.
+
+    The defaults match `compose.yaml`, so local development needs no `.env`. The two URLs are
+    `SecretStr` (shown as `**********` when printed) because deployed ones carry real passwords.
+    """
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     web_origin: str = "http://localhost:3000"
+    database_url: SecretStr = SecretStr(
+        "postgresql+psycopg://tradechamp:tradechamp@127.0.0.1:5432/tradechamp"
+    )
+    valkey_url: SecretStr = SecretStr("redis://127.0.0.1:6381/0")
     log_format: LogFormat = LogFormat.TEXT
     log_level: LogLevel = "INFO"
 
