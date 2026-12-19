@@ -46,8 +46,8 @@ async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email:
 
     The attempt is counted before the password is checked, and stays counted if the login fails.
     An unknown email still runs a password check, so timing doesn't reveal which emails have accounts.
-    The session's transaction (only a read) is rolled back before the slow password check, so waiting logins
-    don't hold pooled connections. Raises `AppError` with `AuthError.TOO_MANY_ATTEMPTS` or `AuthError.INVALID_CREDENTIALS`.
+    The session is closed after its one read, before the slow password check, so waiting logins don't hold
+    pooled connections. Raises `AppError` with `AuthError.TOO_MANY_ATTEMPTS` or `AuthError.INVALID_CREDENTIALS`.
     """
     normalized_email = normalize_email(email)
 
@@ -57,19 +57,22 @@ async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email:
         log.info("login_blocked", ip=ip)
         raise AppError(AuthError.TOO_MANY_ATTEMPTS)
 
-    # Load the user, then free the pooled connection; expunged, the user stays readable after the rollback.
+    # Load the user, then close the session: the password check is slow CPU work, and holding a pooled connection
+    # through it would starve other requests. The loaded user stays readable after closing.
     user = await find_user_by_email(database_session, normalized_email)
-    if user is not None:
-        database_session.expunge(user)
-    await database_session.rollback()
+    await database_session.close()
 
     # Always run the check, even for an unknown email (against a dummy hash), so both take the same time.
-    password_is_right = await password_matches(password, user.password_hash if user is not None else None)
-    if user is None or not password_is_right:
-        log.info("login_failed", user_id=user.id if user is not None else None, ip=ip)
+    password_verified = await password_matches(password, user.password_hash if user is not None else None)
+
+    if user is None:
+        log.info("login_failed", ip=ip)
         raise AppError(AuthError.INVALID_CREDENTIALS)
 
-    # Logged in: refund the attempt, start a session, and tag this request's log lines with the user.
+    if not password_verified:
+        log.info("login_failed", user_id=user.id, ip=ip)
+        raise AppError(AuthError.INVALID_CREDENTIALS)
+
     await release_login_attempts(valkey_client, login_attempt, email=normalized_email, ip=ip)
     session_token = await create_session(valkey_client, user.id)
     structlog.contextvars.bind_contextvars(user_id=user.id)

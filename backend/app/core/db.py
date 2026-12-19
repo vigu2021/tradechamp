@@ -41,7 +41,7 @@ async def get_database_engine(request: Request) -> AsyncEngine:
     return request.app.state.database_engine
 
 
-def create_database_sessions(database_engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+def create_database_session_factory(database_engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     """The factory for per-request sessions.
 
     `expire_on_commit=False` keeps loaded rows readable after a commit; otherwise reading `user.id` after
@@ -52,7 +52,7 @@ def create_database_sessions(database_engine: AsyncEngine) -> async_sessionmaker
 
 async def get_database_session(request: Request) -> AsyncIterator[AsyncSession]:
     """A session for this request. Code commits it explicitly; anything not committed is rolled back at the end."""
-    async with request.app.state.database_sessions() as database_session:
+    async with request.app.state.database_session_factory() as database_session:
         yield database_session
 
 

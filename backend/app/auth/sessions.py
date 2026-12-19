@@ -35,8 +35,11 @@ async def create_session(valkey_client: Redis, user_id: int) -> str:
 
 async def find_session_user_id(valkey_client: Redis, session_token: str) -> int | None:
     """The user ID the session belongs to, or None if it expired, was logged out or never existed."""
-    user_id = await valkey_client.hget(_session_key(_hash_token(session_token)), "user_id")
-    return int(user_id) if user_id is not None else None
+    session_hash = _hash_token(session_token)
+    user_id = await valkey_client.hget(_session_key(session_hash), "user_id")
+    if user_id is None:
+        return None
+    return int(user_id)
 
 
 async def delete_session(valkey_client: Redis, session_token: str) -> None:

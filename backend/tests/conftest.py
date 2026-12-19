@@ -74,7 +74,7 @@ async def database_connection(database_engine: AsyncEngine) -> AsyncIterator[Asy
 @pytest.fixture
 async def database_session(database_connection: AsyncConnection) -> AsyncIterator[AsyncSession]:
     """A session in the test's transaction. A commit inside the test only releases a savepoint, so it is rolled back too."""
-    async with _sessions_joining(database_connection)() as session:
+    async with _session_factory_joining(database_connection)() as session:
         yield session
 
 
@@ -140,7 +140,7 @@ async def _client_for(api: FastAPI, settings: Settings, test_stores: _TestStores
     transport = httpx2.ASGITransport(app=wrap_with_tracing_and_cors(api, settings))
     async with api.router.lifespan_context(api), httpx2.AsyncClient(transport=transport, base_url="http://test") as test_client:
         if test_stores is not None:
-            api.state.database_sessions = _sessions_joining(test_stores.database_connection)
+            api.state.database_session_factory = _session_factory_joining(test_stores.database_connection)
             api.state.valkey_client = test_stores.valkey_client
         yield test_client
 
@@ -151,7 +151,7 @@ class _TestStores:
     valkey_client: Redis
 
 
-def _sessions_joining(database_connection: AsyncConnection) -> async_sessionmaker[AsyncSession]:
+def _session_factory_joining(database_connection: AsyncConnection) -> async_sessionmaker[AsyncSession]:
     """Sessions inside the connection's transaction: their commits and rollbacks only touch savepoints."""
     return async_sessionmaker(bind=database_connection, join_transaction_mode="create_savepoint", expire_on_commit=False)
 
