@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.errors import AuthError
 from app.auth.passwords import hash_password, password_matches
 from app.auth.rate_limit import release_login_attempts, reserve_login_attempt
-from app.auth.sessions import create_session, delete_all_sessions, delete_session
+from app.auth.sessions import create_login_session, delete_all_login_sessions, delete_login_session
 from app.core.errors.codes import AppError
 from app.users.models import Role, User
 from app.users.service import create_user, find_user_by_email, normalize_email
@@ -46,10 +46,10 @@ async def sign_up(database_session: AsyncSession, valkey_client: Redis, *, email
 
     # End the session the browser's cookie holds before creating the new one: nothing could end it later, and a user
     # at the session limit keeps every other device.
-    await log_out(valkey_client, session_token=browser.session_token, ip=browser.ip)
+    await end_login_session(valkey_client, session_token=browser.session_token, ip=browser.ip)
 
     # Commit only once the Valkey steps are done, so a Valkey failure leaves no user behind.
-    session_token = await create_session(valkey_client, user.id)
+    session_token = await create_login_session(valkey_client, user.id)
     await database_session.commit()
 
     structlog.contextvars.bind_contextvars(user_id=user.id)
@@ -93,20 +93,20 @@ async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email:
 
     # End the session the browser's cookie holds before creating the new one: nothing could end it later, and a user
     # at the session limit keeps every other device.
-    await log_out(valkey_client, session_token=browser.session_token, ip=browser.ip)
-    session_token = await create_session(valkey_client, user.id)
+    await end_login_session(valkey_client, session_token=browser.session_token, ip=browser.ip)
+    session_token = await create_login_session(valkey_client, user.id)
 
     structlog.contextvars.bind_contextvars(user_id=user.id)
     log.info("login", user_id=user.id, ip=browser.ip)
     return SignedInUser(user=user, session_token=session_token)
 
 
-async def log_out(valkey_client: Redis, *, session_token: str | None, ip: str) -> None:
+async def end_login_session(valkey_client: Redis, *, session_token: str | None, ip: str) -> None:
     """End one browser's session. Does nothing if there is none, and only a session it really ended is logged."""
     if session_token is None:
         return
 
-    ended_user_id = await delete_session(valkey_client, session_token)
+    ended_user_id = await delete_login_session(valkey_client, session_token)
     if ended_user_id is None:
         return
 
@@ -114,9 +114,9 @@ async def log_out(valkey_client: Redis, *, session_token: str | None, ip: str) -
     log.info("logout", user_id=ended_user_id, ip=ip)
 
 
-async def log_out_everywhere(valkey_client: Redis, *, user_id: int, ip: str) -> None:
+async def end_all_login_sessions(valkey_client: Redis, *, user_id: int, ip: str) -> None:
     """End every session of the user, in all browsers."""
-    ended_sessions = await delete_all_sessions(valkey_client, user_id)
+    ended_sessions = await delete_all_login_sessions(valkey_client, user_id)
     log.info("logout_all", user_id=user_id, ip=ip, ended_sessions=ended_sessions)
 
 

@@ -8,7 +8,7 @@ from fastapi import Depends, Request, Response
 
 from app.auth.errors import AuthError
 from app.auth.service import Browser
-from app.auth.sessions import SESSION_LIFETIME_SECONDS, find_session_user_id
+from app.auth.sessions import SESSION_LIFETIME_SECONDS, find_login_session_user_id
 from app.core.config import AppSettings, Settings
 from app.core.db import DatabaseSessionFactory
 from app.core.errors.codes import AppError
@@ -51,7 +51,7 @@ async def get_current_user(
         raise AppError(AuthError.NOT_AUTHENTICATED)
 
     # The session expired, was ended, or never existed.
-    user_id = await find_session_user_id(valkey_client, session_token)
+    user_id = await find_login_session_user_id(valkey_client, session_token)
     if user_id is None:
         raise AppError(AuthError.NOT_AUTHENTICATED)
 

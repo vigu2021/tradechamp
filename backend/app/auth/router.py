@@ -59,7 +59,7 @@ async def login(
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, responses=error_responses(CoreError.ORIGIN_NOT_ALLOWED))
 async def logout(valkey_client: ValkeyClient, session_cookie: SessionCookie, browser: BrowserMakingRequest) -> None:
     """End this browser's session. Succeeds even if it was already gone."""
-    await service.log_out(valkey_client, session_token=browser.session_token, ip=browser.ip)
+    await service.end_login_session(valkey_client, session_token=browser.session_token, ip=browser.ip)
     session_cookie.clear()
 
 
@@ -72,7 +72,7 @@ async def logout_all(
     current_user: CurrentUser, valkey_client: ValkeyClient, session_cookie: SessionCookie, browser: BrowserMakingRequest
 ) -> None:
     """End every session of the logged-in user, in all browsers."""
-    await service.log_out_everywhere(valkey_client, user_id=current_user.id, ip=browser.ip)
+    await service.end_all_login_sessions(valkey_client, user_id=current_user.id, ip=browser.ip)
     session_cookie.clear()
 
 

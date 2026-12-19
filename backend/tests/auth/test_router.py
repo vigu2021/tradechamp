@@ -13,7 +13,7 @@ from app.auth import service
 from app.auth.dependencies import SECURE_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME, SessionCookieWriter
 from app.auth.passwords import hash_password, password_matches
 from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL
-from app.auth.sessions import MAX_SESSIONS_PER_USER, create_session, find_session_user_id
+from app.auth.sessions import MAX_SESSIONS_PER_USER, create_login_session, find_login_session_user_id
 from app.core.config import Settings
 from app.users.models import Role, User
 from app.users.service import create_user
@@ -140,7 +140,7 @@ async def test_me_without_a_valid_session_is_not_authenticated(client: httpx2.As
 
 
 async def test_a_session_whose_user_no_longer_exists_is_not_authenticated(client: httpx2.AsyncClient, valkey_client: Redis) -> None:
-    client.cookies.set(SESSION_COOKIE_NAME, await create_session(valkey_client, MISSING_USER_ID))
+    client.cookies.set(SESSION_COOKIE_NAME, await create_login_session(valkey_client, MISSING_USER_ID))
 
     assert_error(await client.get("/auth/me"), 401, "not_authenticated")
 
@@ -210,8 +210,8 @@ async def test_switching_accounts_ends_the_other_accounts_session(client: httpx2
     second_token = client.cookies[SESSION_COOKIE_NAME]
     await _log_in(client, EMAIL, PASSWORD)
 
-    assert await find_session_user_id(valkey_client, first_token) is None
-    assert await find_session_user_id(valkey_client, second_token) is None
+    assert await find_login_session_user_id(valkey_client, first_token) is None
+    assert await find_login_session_user_id(valkey_client, second_token) is None
     assert await valkey_client.zcard(f"user:{first_user_id}:sessions") == 1
     assert await valkey_client.zcard(f"user:{second_user_id}:sessions") == 0
 
@@ -235,15 +235,15 @@ async def test_logging_in_again_at_the_session_limit_keeps_every_other_session(c
     """The browser's old session is ended before the new one is created, so no other device is logged out to make room."""
     user_id = (await _sign_up(client, EMAIL, PASSWORD)).json()["id"]
     other_device_tokens = [client.cookies[SESSION_COOKIE_NAME]]
-    other_device_tokens += [await create_session(valkey_client, user_id) for _ in range(MAX_SESSIONS_PER_USER - 2)]
+    other_device_tokens += [await create_login_session(valkey_client, user_id) for _ in range(MAX_SESSIONS_PER_USER - 2)]
     client.cookies.clear()
-    client.cookies.set(SESSION_COOKIE_NAME, await create_session(valkey_client, user_id))
+    client.cookies.set(SESSION_COOKIE_NAME, await create_login_session(valkey_client, user_id))
 
     await _log_in(client, EMAIL, PASSWORD)
 
     assert await valkey_client.zcard(f"user:{user_id}:sessions") == MAX_SESSIONS_PER_USER
     for other_device_token in other_device_tokens:
-        assert await find_session_user_id(valkey_client, other_device_token) == user_id
+        assert await find_login_session_user_id(valkey_client, other_device_token) == user_id
 
 
 async def test_signup_leaves_no_user_behind_when_valkey_fails_ending_the_previous_session(
@@ -255,7 +255,7 @@ async def test_signup_leaves_no_user_behind_when_valkey_fails_ending_the_previou
     async def fail_like_a_valkey_outage(*_args: object) -> None:
         raise ValkeyConnectionError
 
-    monkeypatch.setattr(service, "delete_session", fail_like_a_valkey_outage)
+    monkeypatch.setattr(service, "delete_login_session", fail_like_a_valkey_outage)
     signup_response = await _sign_up(client, OTHER_EMAIL, PASSWORD)
 
     assert_error(signup_response, 503, "service_unavailable")
