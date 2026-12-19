@@ -1,9 +1,11 @@
-"""Postgres: the async SQLAlchemy engine, with timeouts and SQL values kept out of errors and logs."""
+"""Postgres: the async SQLAlchemy engine (timeouts, SQL values kept out of errors and logs) and telling outages from failed queries."""
 
 import enum
 from collections.abc import AsyncIterator
 from typing import Annotated, ClassVar, Final
 
+import psycopg
+import psycopg.errors
 from fastapi import Depends, Request
 from pydantic import SecretStr
 from sqlalchemy import Enum, MetaData
@@ -21,6 +23,19 @@ CONSTRAINT_NAMING_CONVENTION: Final = {
     "fk": "%(table_name)s_%(column_0_N_name)s_fkey",
     "ck": "%(table_name)s_%(constraint_name)s_check",
 }
+POSTGRES_OUTAGE_ERRORS: Final = (
+    psycopg.errors.ConnectionException,
+    psycopg.errors.SqlclientUnableToEstablishSqlconnection,
+    psycopg.errors.ConnectionDoesNotExist,
+    psycopg.errors.SqlserverRejectedEstablishmentOfSqlconnection,
+    psycopg.errors.ConnectionFailure,
+    psycopg.errors.TransactionResolutionUnknown,
+    psycopg.errors.ProtocolViolation,
+    psycopg.errors.TooManyConnections,
+    psycopg.errors.AdminShutdown,
+    psycopg.errors.CrashShutdown,
+    psycopg.errors.CannotConnectNow,
+)
 
 
 def create_database_engine(database_url: SecretStr, *, with_query_timeouts: bool = True) -> AsyncEngine:
@@ -61,6 +76,19 @@ async def get_database_session(request: Request) -> AsyncIterator[AsyncSession]:
     """A session for this request. Code commits it explicitly; anything not committed is rolled back at the end."""
     async with request.app.state.database_session_factory() as database_session:
         yield database_session
+
+
+def is_postgres_query_error(exception: Exception) -> bool:
+    """An error Postgres answered with that isn't an outage, such as a deadlock or a cancelled query: a bug, not an outage.
+
+    A refused connection has no SQLSTATE (Postgres never answered), so it stays an outage.
+    """
+    driver_error = getattr(exception, "orig", None)
+    return (
+        isinstance(driver_error, psycopg.Error)
+        and driver_error.sqlstate is not None
+        and not isinstance(driver_error, POSTGRES_OUTAGE_ERRORS)
+    )
 
 
 class Base(DeclarativeBase):

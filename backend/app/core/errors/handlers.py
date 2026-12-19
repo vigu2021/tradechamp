@@ -3,8 +3,6 @@
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
-import psycopg
-import psycopg.errors
 import redis.exceptions
 import sqlalchemy.exc
 import structlog
@@ -13,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.core.db import is_postgres_query_error
 from app.core.errors.codes import AppError, CoreError
 from app.core.errors.response import FieldError, error_response
 
@@ -29,20 +28,6 @@ STORES_BY_OUTAGE_EXCEPTION: Final[dict[type[Exception], str]] = {
     redis.exceptions.TimeoutError: "valkey",
 }
 
-POSTGRES_OUTAGE_ERRORS: Final = (
-    psycopg.errors.ConnectionException,
-    psycopg.errors.SqlclientUnableToEstablishSqlconnection,
-    psycopg.errors.ConnectionDoesNotExist,
-    psycopg.errors.SqlserverRejectedEstablishmentOfSqlconnection,
-    psycopg.errors.ConnectionFailure,
-    psycopg.errors.TransactionResolutionUnknown,
-    psycopg.errors.ProtocolViolation,
-    psycopg.errors.TooManyConnections,
-    psycopg.errors.AdminShutdown,
-    psycopg.errors.CrashShutdown,
-    psycopg.errors.CannotConnectNow,
-)
-
 CORE_ERRORS_BY_HTTP_STATUS: Final[dict[int, CoreError]] = {
     400: CoreError.BAD_REQUEST,
     404: CoreError.NOT_FOUND,
@@ -58,19 +43,6 @@ def register_error_handlers(api: FastAPI) -> None:
     for outage_exception in STORES_BY_OUTAGE_EXCEPTION:
         api.exception_handler(outage_exception)(_handle_store_outage)
     api.exception_handler(Exception)(_handle_unexpected_error)
-
-
-def is_postgres_query_error(exception: Exception) -> bool:
-    """An error Postgres answered with that isn't an outage, such as a deadlock or a cancelled query: a bug, not an outage.
-
-    A refused connection has no SQLSTATE (Postgres never answered), so it stays an outage.
-    """
-    driver_error = getattr(exception, "orig", None)
-    return (
-        isinstance(driver_error, psycopg.Error)
-        and driver_error.sqlstate is not None
-        and not isinstance(driver_error, POSTGRES_OUTAGE_ERRORS)
-    )
 
 
 async def _handle_app_error(request: Request, app_error: AppError) -> JSONResponse:

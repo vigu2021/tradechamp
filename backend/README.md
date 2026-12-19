@@ -93,9 +93,9 @@ Signup only makes viewers. An admin is created on the server, by someone with sh
 uv run tradechamp create-admin you@example.com
 ```
 
-- It asks for the password twice without showing it (same 12 to 128 character rule as signup), then prints the new admin's id.
+- It asks for the password twice without showing it (same 12 to 128 character rule as signup), then prints the new admin's id. It needs a terminal: it never reads a password from a pipe.
 - It refuses an email that already has an account, whatever its role: it never promotes an existing account, since anyone could have signed up with that email first.
-- It uses `DATABASE_URL`, like the server. Exit codes: `0` created, `1` email taken or Postgres unreachable, `2` bad email or password, `130` Ctrl+C.
+- It uses the server's settings and `DATABASE_URL`; run the migrations first. Exit codes: `0` created, `1` email taken or a database problem, `2` bad email or password, `130` Ctrl+C.
 - `uv run tradechamp --help` lists the commands. They live in `app/cli.py`.
 
 ## Errors and logging

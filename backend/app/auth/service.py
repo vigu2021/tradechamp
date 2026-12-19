@@ -1,7 +1,8 @@
 """Signup, login and logout: the steps across Postgres (who you are) and Valkey (that you're logged in).
 Also creating admins, for the `create-admin` command.
 
-Every change to who is logged in is logged here as one auth event, with `user_id` and `ip`."""
+Every change to who is logged in is logged here as one auth event, with `user_id` and `ip`; creating an admin
+is logged with `user_id` only, since it comes from the server's shell, not a request."""
 
 from dataclasses import dataclass
 
