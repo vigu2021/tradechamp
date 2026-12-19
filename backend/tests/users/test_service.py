@@ -1,17 +1,21 @@
 import asyncio
+from uuid import uuid4
 
+import anyio
 import pytest
-from sqlalchemy import delete
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.errors.codes import AppError
 from app.users.errors import UserError
 from app.users.models import Role, User
-from app.users.service import create_user, find_user_by_email, normalize_email
+from app.users.service import create_user, find_user_by_email
 
 pytestmark = pytest.mark.anyio
 
 FAKE_PASSWORD_HASH = "fake-password-hash-6e1f"
+OTHER_FAKE_PASSWORD_HASH = "fake-password-hash-0b7c"
+LOCK_WAIT_TIMEOUT_SECONDS = 5
 
 
 async def test_create_user_stores_a_trimmed_lowercase_email(database_session: AsyncSession) -> None:
@@ -19,16 +23,35 @@ async def test_create_user_stores_a_trimmed_lowercase_email(database_session: As
 
     assert user.id > 0
     assert user.email == "bob@example.com"
-    assert user.role is Role.VIEWER
     assert user.created_at is not None
+
+
+@pytest.mark.parametrize("role", list(Role))
+async def test_create_user_accepts_every_role(database_session: AsyncSession, role: Role) -> None:
+    """Fails if a role is added to `Role` without a migration updating the database's CHECK."""
+    user = await create_user(database_session, email=f"{role}@example.com", password_hash=FAKE_PASSWORD_HASH, role=role)
+
+    assert user.role is role
+
+
+async def test_create_user_leaves_the_commit_to_the_caller(database_session: AsyncSession) -> None:
+    await create_user(database_session, email="rollback@example.com", password_hash=FAKE_PASSWORD_HASH, role=Role.VIEWER)
+
+    await database_session.rollback()
+
+    assert await find_user_by_email(database_session, "rollback@example.com") is None
 
 
 async def test_find_user_by_email_ignores_case_and_spaces(database_session: AsyncSession) -> None:
     created_user = await create_user(database_session, email="bob@example.com", password_hash=FAKE_PASSWORD_HASH, role=Role.ADMIN)
+    created_user_id = created_user.id
+    database_session.expunge_all()
 
     found_user = await find_user_by_email(database_session, " BOB@example.com")
 
-    assert found_user is created_user
+    assert found_user is not None
+    assert found_user.id == created_user_id
+    assert found_user.role is Role.ADMIN
 
 
 async def test_find_user_by_email_returns_none_for_an_unknown_email(database_session: AsyncSession) -> None:
@@ -36,32 +59,53 @@ async def test_find_user_by_email_returns_none_for_an_unknown_email(database_ses
 
 
 @pytest.mark.parametrize("second_email", ["bob@example.com", "BOB@Example.com "], ids=["same", "case-variant"])
-async def test_create_user_refuses_a_taken_email(database_session: AsyncSession, second_email: str) -> None:
-    await create_user(database_session, email="bob@example.com", password_hash=FAKE_PASSWORD_HASH, role=Role.VIEWER)
+async def test_create_user_refuses_a_taken_email_and_leaves_the_account_unchanged(
+    database_session: AsyncSession, second_email: str
+) -> None:
+    existing_user = await create_user(database_session, email="bob@example.com", password_hash=FAKE_PASSWORD_HASH, role=Role.VIEWER)
 
     with pytest.raises(AppError) as raised:
-        await create_user(database_session, email=second_email, password_hash=FAKE_PASSWORD_HASH, role=Role.VIEWER)
+        await create_user(database_session, email=second_email, password_hash=OTHER_FAKE_PASSWORD_HASH, role=Role.ADMIN)
 
     assert raised.value.error_code is UserError.EMAIL_TAKEN
+    await database_session.refresh(existing_user)
+    assert existing_user.role is Role.VIEWER
+    assert existing_user.password_hash == FAKE_PASSWORD_HASH
 
 
-async def test_two_signups_at_once_create_one_user(database_engine: AsyncEngine) -> None:
-    """Two real transactions: the second insert waits on the email's unique index until the first commits."""
-    email = "race@example.com"
+async def test_a_signup_waits_for_a_concurrent_one_with_the_same_email(database_engine: AsyncEngine) -> None:
+    """Two real transactions: the second insert blocks on the email until the first commits, then is refused."""
+    email = f"race-{uuid4().hex}@example.com"
     try:
-        signup_outcomes = await asyncio.gather(_signup(database_engine, email), _signup(database_engine, email), return_exceptions=True)
+        async with AsyncSession(database_engine) as first_session, AsyncSession(database_engine) as second_session:
+            await create_user(first_session, email=email, password_hash=FAKE_PASSWORD_HASH, role=Role.VIEWER)
+            second_signup = asyncio.create_task(
+                create_user(second_session, email=email, password_hash=FAKE_PASSWORD_HASH, role=Role.VIEWER)
+            )
+            await _wait_until_an_insert_waits_on_a_lock(database_engine)
+            await first_session.commit()
 
-        created_users = [outcome for outcome in signup_outcomes if isinstance(outcome, User)]
-        refusals = [outcome for outcome in signup_outcomes if isinstance(outcome, AppError)]
-        assert len(created_users) == 1
-        assert [refusal.error_code for refusal in refusals] == [UserError.EMAIL_TAKEN]
+            with pytest.raises(AppError) as raised:
+                await second_signup
+
+        assert raised.value.error_code is UserError.EMAIL_TAKEN
+        assert await _count_users_with_email(database_engine, email) == 1
     finally:
         async with database_engine.begin() as connection:
-            await connection.execute(delete(User).where(User.email == normalize_email(email)))
+            await connection.execute(delete(User).where(User.email == email))
 
 
-async def _signup(database_engine: AsyncEngine, email: str) -> User:
-    async with AsyncSession(database_engine, expire_on_commit=False) as session:
-        user = await create_user(session, email=email, password_hash=FAKE_PASSWORD_HASH, role=Role.VIEWER)
-        await session.commit()
-        return user
+async def _wait_until_an_insert_waits_on_a_lock(database_engine: AsyncEngine) -> None:
+    """Poll Postgres until a query in this database is waiting on a lock, so the test never relies on timing."""
+    blocked_queries = text("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+    with anyio.fail_after(LOCK_WAIT_TIMEOUT_SECONDS):
+        async with database_engine.connect() as connection:
+            while True:
+                if await connection.scalar(blocked_queries):
+                    return
+                await anyio.sleep(0.01)
+
+
+async def _count_users_with_email(database_engine: AsyncEngine, email: str) -> int:
+    async with database_engine.connect() as connection:
+        return await connection.scalar(select(func.count()).select_from(User).where(User.email == email)) or 0

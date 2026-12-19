@@ -11,7 +11,7 @@ erDiagram
         bigint id PK
         text email UK "lowercased"
         text password_hash "argon2, salt inside"
-        text role "admin | viewer"
+        varchar role "admin | viewer"
         timestamptz created_at
     }
 ```

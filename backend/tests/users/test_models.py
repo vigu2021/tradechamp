@@ -4,8 +4,6 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.users.models import ROLE_CHECK_CONSTRAINT
-
 pytestmark = pytest.mark.anyio
 
 FAKE_PASSWORD_HASH = "fake-password-hash-6e1f"
@@ -19,7 +17,7 @@ async def test_postgres_refuses_an_unknown_role(database_session: AsyncSession) 
         )
 
     assert isinstance(raised.value.orig, psycopg.errors.CheckViolation)
-    assert raised.value.orig.diag.constraint_name == ROLE_CHECK_CONSTRAINT
+    assert raised.value.orig.diag.constraint_name == "users_role_check"
 
 
 async def test_postgres_refuses_a_chosen_id(database_session: AsyncSession) -> None:

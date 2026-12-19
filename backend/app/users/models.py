@@ -8,9 +8,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
 
-# Named by `CONSTRAINT_NAMING_CONVENTION` (see `core/db.py`).
-ROLE_CHECK_CONSTRAINT = "users_role_check"
-
 
 class Role(StrEnum):
     ADMIN = "admin"
