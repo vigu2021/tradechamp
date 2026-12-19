@@ -17,14 +17,7 @@ FAKE_PASSWORD = "fake-password-9c1e"
 FAKE_SHORT_PASSWORD = "fake-pw-3d"
 FAKE_SESSION_TOKEN = "fake-session-token-4b2d"
 FAKE_CRASH_MESSAGE = "fake-crash-detail-e8d0"
-FAKE_SECRETS = (
-    FAKE_EMAIL,
-    FAKE_NOT_AN_EMAIL,
-    FAKE_PASSWORD,
-    FAKE_SHORT_PASSWORD,
-    FAKE_SESSION_TOKEN,
-    FAKE_CRASH_MESSAGE,
-)
+FAKE_SECRETS = (FAKE_EMAIL, FAKE_NOT_AN_EMAIL, FAKE_PASSWORD, FAKE_SHORT_PASSWORD, FAKE_SESSION_TOKEN, FAKE_CRASH_MESSAGE)
 
 
 class StoreUrlsForTests(BaseSettings):
@@ -39,12 +32,7 @@ class StoreUrlsForTests(BaseSettings):
 def make_test_settings(web_origin: str = WEB_ORIGIN) -> Settings:
     """Settings for tests: the `TEST_` store URLs, never the dev ones from `backend/.env`."""
     store_urls = StoreUrlsForTests()
-    return Settings(
-        _env_file=None,
-        web_origin=web_origin,
-        database_url=store_urls.database_url,
-        valkey_url=store_urls.valkey_url,
-    )
+    return Settings(_env_file=None, web_origin=web_origin, database_url=store_urls.database_url, valkey_url=store_urls.valkey_url)
 
 
 def assert_error(response: httpx2.Response, http_status: int, code: str) -> dict[str, Any]:
