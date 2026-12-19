@@ -12,6 +12,8 @@ Python API and signal engine for Tradechamp. Built with FastAPI, managed with [u
 cd backend
 uv sync
 cp .env.example .env    # required: holds the database URLs (gitignored)
+docker compose up -d    # from the repo root: Postgres, Valkey and valkey-test
+uv run alembic upgrade head
 ```
 
 `uv sync` creates `.venv/` and installs everything in `uv.lock`, including dev tools.
@@ -30,6 +32,20 @@ Flags:
 - `--reload` restarts the server when you save a file.
 - `--no-proxy-headers` stops a client from faking its IP with `X-Forwarded-For` (in deployment, only the front door is trusted).
 - `--no-access-log` because the app writes its own access line per request, with tracing IDs.
+
+## Database migrations
+
+Alembic keeps the database's tables in step with the code: each change is one file in `migrations/versions/`, applied in order.
+
+```bash
+uv run alembic upgrade head               # apply every migration not applied yet
+uv run alembic revision -m "add users"    # start a new migration file
+uv run alembic downgrade -1               # undo the last one
+```
+
+- Settings are under `[tool.alembic]` in `pyproject.toml`. The database URL comes from `DATABASE_URL`, like the app.
+- New migration files are tidied by ruff automatically.
+- The tests run every migration up, down and up again on the test database, and refuse any database whose name doesn't end in `_test`.
 
 ## Settings
 
@@ -65,9 +81,10 @@ uv run pytest              # tests
 ```
 backend/
 ├── app/                # application code (installed as the `app` package)
-│   ├── main.py         # `api` (FastAPI + Origin check) and `app` (api wrapped in CORS, then tracing)
+│   ├── main.py         # `create_app()`: the FastAPI app wrapped in CORS, then tracing
 │   ├── core/           # shared plumbing: settings, errors, logging, middleware
 │   └── health/         # /health: checks Postgres and Valkey
+├── migrations/         # Alembic: `env.py`, and `versions/` with one file per database change
 ├── tests/              # pytest tests, mirroring app/
 │   ├── conftest.py     # fixtures: `client` (async HTTP client), test-only routes
 │   └── helpers.py      # shared test values and assertions

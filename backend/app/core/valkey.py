@@ -27,7 +27,7 @@ def create_valkey_client(valkey_url: SecretStr) -> Redis:
 
 
 def get_valkey_client(request: Request) -> Redis:
-    """The app's one Valkey client, created in `build_api`."""
+    """The app's one Valkey client, created when the server starts (see `main.py`)."""
     return request.app.state.valkey_client
 
 

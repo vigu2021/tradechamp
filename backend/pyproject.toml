@@ -3,6 +3,7 @@ name = "tradechamp"
 version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi>=0.168.3",
     "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",
@@ -27,6 +28,24 @@ dev = [
     "ruff>=0.17.8",
     "ty>=1.5.0",
 ]
+
+[tool.alembic]
+# The database URL is not here: migrations/env.py reads DATABASE_URL, like the app.
+script_location = "%(here)s/migrations"
+prepend_sys_path = ["."]
+
+# New migration files are tidied by ruff: unused imports removed, then formatted.
+[[tool.alembic.post_write_hooks]]
+name = "ruff_fix"
+type = "module"
+module = "ruff"
+options = "check --fix --quiet REVISION_SCRIPT_FILENAME"
+
+[[tool.alembic.post_write_hooks]]
+name = "ruff_format"
+type = "module"
+module = "ruff"
+options = "format --quiet REVISION_SCRIPT_FILENAME"
 
 [tool.ruff]
 line-length = 140
