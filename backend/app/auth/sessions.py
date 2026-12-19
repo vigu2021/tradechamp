@@ -44,16 +44,23 @@ async def find_session_user_id(valkey_client: Redis, session_token: str) -> int 
     return int(user_id)
 
 
-async def delete_session(valkey_client: Redis, session_token: str) -> None:
-    """Log out one session. Does nothing if it is already gone."""
+async def delete_session(valkey_client: Redis, session_token: str) -> int | None:
+    """Log out one session. Returns the ID of the user it belonged to, or None if it was already gone."""
     session_hash = _hash_token(session_token)
-    user_id = await valkey_client.hget(_session_key(session_hash), "user_id")
-    if user_id is None:
-        return
+    stored_user_id = await valkey_client.hget(_session_key(session_hash), "user_id")
+    if stored_user_id is None:
+        return None
+
+    user_id = int(stored_user_id)
     async with valkey_client.pipeline(transaction=True) as pipeline:
         pipeline.delete(_session_key(session_hash))
-        pipeline.zrem(_index_key(int(user_id)), session_hash)
-        await pipeline.execute()
+        pipeline.zrem(_index_key(user_id), session_hash)
+        deleted_keys, _ = await pipeline.execute()
+
+    # Another request can end the same session between the read and the delete; only the one whose delete removed it reports it.
+    if deleted_keys == 0:
+        return None
+    return user_id
 
 
 async def delete_all_sessions(valkey_client: Redis, user_id: int) -> int:

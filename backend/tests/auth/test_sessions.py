@@ -43,14 +43,26 @@ async def test_an_unknown_token_has_no_user(valkey_client: Redis) -> None:
     assert await find_session_user_id(valkey_client, "never-issued") is None
 
 
-async def test_deleting_a_session_twice_is_fine(valkey_client: Redis) -> None:
+async def test_deleting_a_session_returns_its_user_and_twice_is_fine(valkey_client: Redis) -> None:
     session_token = await create_session(valkey_client, USER_ID)
 
-    await delete_session(valkey_client, session_token)
-    await delete_session(valkey_client, session_token)
+    assert await delete_session(valkey_client, session_token) == USER_ID
+    assert await delete_session(valkey_client, session_token) is None
 
     assert await find_session_user_id(valkey_client, session_token) is None
     assert await valkey_client.zcard(INDEX_KEY) == 0
+
+
+async def test_parallel_deletes_of_one_session_report_it_ended_once(valkey_client: Redis) -> None:
+    for _ in range(RACE_ROUNDS):
+        session_token = await create_session(valkey_client, USER_ID)
+        reported_user_ids: list[int | None] = []
+
+        async with anyio.create_task_group() as task_group:
+            for _ in range(3):
+                task_group.start_soon(_delete_and_record, valkey_client, session_token, reported_user_ids)
+
+        assert sorted(reported_user_ids, key=str) == [USER_ID, None, None]
 
 
 async def test_deleting_all_sessions_ends_every_one(valkey_client: Redis) -> None:
@@ -131,3 +143,7 @@ async def test_logging_out_everywhere_while_logging_in_leaves_no_session_outside
 async def _keys_matching(valkey_client: Redis, pattern: str) -> list[str]:
     """The client decodes responses to `str`; the library's type says `bytes | str`, so this narrows it."""
     return [key.decode() if isinstance(key, bytes) else key for key in await valkey_client.keys(pattern)]
+
+
+async def _delete_and_record(valkey_client: Redis, session_token: str, reported_user_ids: list[int | None]) -> None:
+    reported_user_ids.append(await delete_session(valkey_client, session_token))
