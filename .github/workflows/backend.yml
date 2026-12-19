@@ -3,12 +3,11 @@
 # a database ending in _test, and Valkey at 127.0.0.1:6382. Passwords here are throwaway CI-only values.
 name: Backend
 
+# No `paths` filter: the check is required for merging, and a required check that a filter skips never reports.
 on:
   pull_request:
-    paths: ["backend/**", ".github/workflows/backend.yml"]
   push:
     branches: [master]
-    paths: ["backend/**", ".github/workflows/backend.yml"]
 
 permissions:
   contents: read

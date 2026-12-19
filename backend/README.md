@@ -101,7 +101,7 @@ uv run ty check            # type check
 uv run pytest              # tests
 ```
 
-GitHub Actions runs the same checks (format with `--check`) on every pull request and push to `master` that touches `backend/`: `.github/workflows/backend.yml`.
+GitHub Actions runs the same checks (format with `--check`) on every pull request and push to `master`: `.github/workflows/backend.yml`.
 
 ## Layout
 
