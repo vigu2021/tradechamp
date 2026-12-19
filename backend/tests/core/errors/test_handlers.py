@@ -120,3 +120,14 @@ async def test_unreachable_store_returns_service_unavailable(
     assert warning["store"] == store
     assert UNREACHABLE_STORE_CREDENTIALS not in response.text
     assert UNREACHABLE_STORE_CREDENTIALS not in output
+
+
+async def test_postgres_query_error_is_a_bug_not_an_outage(client: httpx2.AsyncClient, capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(LogFormat.JSON, "INFO")
+
+    response = await client.get("/_test/postgres-cancelled-query")
+
+    assert_error(response, 500, "internal_error")
+    log_events = [json.loads(log_line)["event"] for log_line in capsys.readouterr().err.splitlines()]
+    assert "unhandled_exception" in log_events
+    assert "store_unavailable" not in log_events

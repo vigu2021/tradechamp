@@ -19,7 +19,7 @@ services:
       - source: create-test-database
         target: /docker-entrypoint-initdb.d/create-test-database.sql
     healthcheck:
-      test: ["CMD", "pg_isready", "--username", "tradechamp", "--dbname", "tradechamp"]
+      test: ["CMD", "pg_isready", "--host", "127.0.0.1", "--username", "tradechamp", "--dbname", "tradechamp"]
       interval: 5s
       timeout: 3s
       retries: 10

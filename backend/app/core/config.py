@@ -21,10 +21,11 @@ class Settings(BaseSettings):
 
     Settings that differ per environment have no default: they only ever come from the environment
     or `backend/.env`, and the app refuses to start without them. `DATABASE_URL` and `VALKEY_URL`
-    carry passwords, so they are `SecretStr`, shown as `**********` when printed.
+    carry passwords, so they are `SecretStr`, shown as `**********` when printed. Validation errors never show
+    the values given, since a startup error for one missing setting would otherwise print the others.
     """
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     web_origin: str
     database_url: SecretStr

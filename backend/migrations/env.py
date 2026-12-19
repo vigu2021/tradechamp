@@ -5,7 +5,6 @@ The URL is `DATABASE_URL` (environment or `backend/.env`), unless the caller pas
 """
 
 import asyncio
-import logging
 
 from alembic import context
 from pydantic import SecretStr
@@ -19,25 +18,22 @@ DATABASE_URL_ATTRIBUTE = "database_url"
 
 
 def run_migrations() -> None:
-    """Run the requested migrations, logging like the app when run from the command line."""
-    if not logging.getLogger().handlers:
+    """Run the requested migrations. From the command line, the URL and the log setup come from the settings."""
+    database_url: SecretStr | None = context.config.attributes.get(DATABASE_URL_ATTRIBUTE)
+    if database_url is None:
         settings = get_settings()
         configure_logging(settings.log_format, settings.log_level)
-    asyncio.run(_run_migrations_async())
+        database_url = settings.database_url
+    asyncio.run(_run_migrations_async(database_url))
 
 
-async def _run_migrations_async() -> None:
-    database_engine = create_database_engine(_database_url())
+async def _run_migrations_async(database_url: SecretStr) -> None:
+    database_engine = create_database_engine(database_url)
     try:
         async with database_engine.connect() as connection:
             await connection.run_sync(_run_migrations_on)
     finally:
         await database_engine.dispose()
-
-
-def _database_url() -> SecretStr:
-    database_url: SecretStr | None = context.config.attributes.get(DATABASE_URL_ATTRIBUTE)
-    return database_url or get_settings().database_url
 
 
 def _run_migrations_on(connection: Connection) -> None:

@@ -3,6 +3,8 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+import psycopg
+import psycopg.errors
 import redis.exceptions
 import sqlalchemy.exc
 import structlog
@@ -26,6 +28,20 @@ STORES_BY_OUTAGE_EXCEPTION: dict[type[Exception], str] = {
     redis.exceptions.ConnectionError: "valkey",
     redis.exceptions.TimeoutError: "valkey",
 }
+
+POSTGRES_OUTAGE_ERRORS = (
+    psycopg.errors.ConnectionException,
+    psycopg.errors.SqlclientUnableToEstablishSqlconnection,
+    psycopg.errors.ConnectionDoesNotExist,
+    psycopg.errors.SqlserverRejectedEstablishmentOfSqlconnection,
+    psycopg.errors.ConnectionFailure,
+    psycopg.errors.TransactionResolutionUnknown,
+    psycopg.errors.ProtocolViolation,
+    psycopg.errors.TooManyConnections,
+    psycopg.errors.AdminShutdown,
+    psycopg.errors.CrashShutdown,
+    psycopg.errors.CannotConnectNow,
+)
 
 CORE_ERRORS_BY_HTTP_STATUS: dict[int, CoreError] = {400: CoreError.BAD_REQUEST, 404: CoreError.NOT_FOUND, 405: CoreError.METHOD_NOT_ALLOWED}
 
@@ -65,7 +81,13 @@ async def _handle_http_exception(request: Request, http_exception: StarletteHTTP
 
 
 async def _handle_store_outage(request: Request, exception: Exception) -> JSONResponse:
-    """Answer 503 when Postgres or Valkey can't be reached, logging which one but never the driver message."""
+    """Answer 503 when Postgres or Valkey can't be reached, logging which one but never the driver message.
+
+    A Postgres error carrying any other SQLSTATE (a deadlock, a cancelled query) is a bug, not an outage,
+    so it gets the 500 answer and is logged with its stack frames.
+    """
+    if _is_postgres_query_error(exception):
+        return await _handle_unexpected_error(request, exception)
     log.warning("store_unavailable", store=_store_name(exception), exception_type=type(exception).__name__)
     return error_response(request.scope, CoreError.SERVICE_UNAVAILABLE)
 
@@ -74,6 +96,19 @@ async def _handle_unexpected_error(request: Request, exception: Exception) -> JS
     """Log the exception (the logging setup keeps only its type and stack frames), then answer 500."""
     log.error("unhandled_exception", exc_info=exception)
     return error_response(request.scope, CoreError.INTERNAL_ERROR)
+
+
+def _is_postgres_query_error(exception: Exception) -> bool:
+    """An error Postgres answered with that isn't an outage, such as a deadlock or a cancelled query: a bug, not an outage.
+
+    A refused connection has no SQLSTATE (Postgres never answered), so it stays an outage.
+    """
+    driver_error = getattr(exception, "orig", None)
+    return (
+        isinstance(driver_error, psycopg.Error)
+        and driver_error.sqlstate is not None
+        and not isinstance(driver_error, POSTGRES_OUTAGE_ERRORS)
+    )
 
 
 def _store_name(exception: Exception) -> str:

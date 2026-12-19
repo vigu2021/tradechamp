@@ -25,7 +25,7 @@ def create_database_engine(database_url: SecretStr) -> AsyncEngine:
     )
 
 
-def get_database_engine(request: Request) -> AsyncEngine:
+async def get_database_engine(request: Request) -> AsyncEngine:
     """The app's one engine, created when the server starts (see `main.py`)."""
     return request.app.state.database_engine
 

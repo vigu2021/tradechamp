@@ -1,7 +1,7 @@
 """The Tradechamp API. Uvicorn serves `create_app()`: the FastAPI app (`build_api`) plus its outer layers."""
 
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from functools import partial
 
 from fastapi import FastAPI
@@ -66,8 +66,10 @@ def wrap_with_tracing_and_cors(api: FastAPI, settings: Settings) -> ASGIApp:
 
 @asynccontextmanager
 async def _open_and_close_stores(api: FastAPI, *, settings: Settings) -> AsyncGenerator[None]:
-    api.state.database_engine = create_database_engine(settings.database_url)
-    api.state.valkey_client = create_valkey_client(settings.valkey_url)
-    yield
-    await api.state.valkey_client.aclose()
-    await api.state.database_engine.dispose()
+    """Each store's close is registered as soon as it exists, so it runs even if a later step fails."""
+    async with AsyncExitStack() as close_on_exit:
+        api.state.database_engine = create_database_engine(settings.database_url)
+        close_on_exit.push_async_callback(api.state.database_engine.dispose)
+        api.state.valkey_client = create_valkey_client(settings.valkey_url)
+        close_on_exit.push_async_callback(api.state.valkey_client.aclose)
+        yield

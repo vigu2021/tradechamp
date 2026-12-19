@@ -1,7 +1,10 @@
+import anyio
 import httpx2
 import pytest
+from fastapi import FastAPI
 from pydantic import SecretStr
 
+from app.health import router as health_router
 from tests.helpers import UNREACHABLE_DATABASE_URL, UNREACHABLE_VALKEY_URL, OpenClient
 
 pytestmark = pytest.mark.anyio
@@ -31,3 +34,19 @@ async def test_health_marks_an_unreachable_store_down(
 
     assert response.status_code == 503
     assert response.json() == expected_report
+
+
+async def test_health_marks_a_store_slower_than_the_deadline_down(
+    api: FastAPI, client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def ping_that_never_answers() -> bool:
+        await anyio.sleep(10)
+        return True
+
+    monkeypatch.setattr(health_router, "STORE_CHECK_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(api.state.valkey_client, "ping", ping_that_never_answers)
+
+    response = await client.get("/health")
+
+    assert response.status_code == 503
+    assert response.json() == {"status": "degraded", "postgres": "ok", "valkey": "down"}
