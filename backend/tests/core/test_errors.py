@@ -69,6 +69,26 @@ async def test_validation_error_lists_fields_without_their_values(
     assert FAKE_EMAIL not in response.text
 
 
+async def test_nested_body_field_is_named_by_its_path(
+    client: httpx2.AsyncClient,
+) -> None:
+    response = await client.post(
+        "/_test/order",
+        json={"items": [{"quantity": 2}, {"quantity": 0}]},
+        headers=ORIGIN_HEADERS,
+    )
+
+    error_object = assert_error(response, 422, "validation_error")
+    assert [field["field"] for field in error_object["fields"]] == ["items.1.quantity"]
+
+
+async def test_query_parameter_is_named_by_itself(client: httpx2.AsyncClient) -> None:
+    response = await client.get("/_test/page", params={"limit": 500})
+
+    error_object = assert_error(response, 422, "validation_error")
+    assert [field["field"] for field in error_object["fields"]] == ["limit"]
+
+
 async def test_custom_validator_message_is_replaced(
     client: httpx2.AsyncClient,
 ) -> None:
