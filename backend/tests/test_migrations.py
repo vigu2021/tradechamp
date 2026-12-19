@@ -55,6 +55,13 @@ def test_test_settings_refuse_a_database_that_is_not_a_test_one(monkeypatch: pyt
         make_test_settings()
 
 
+def test_test_settings_refuse_a_valkey_that_is_not_the_test_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TEST_VALKEY_URL", "redis://127.0.0.1:6381/0")
+
+    with pytest.raises(ValueError, match="TEST_VALKEY_URL"):
+        make_test_settings()
+
+
 def _differences_between_models_and_database(connection: Connection) -> list[object]:
     """What `alembic revision --autogenerate` would write: empty when every model change has a migration."""
     return compare_metadata(MigrationContext.configure(connection), Base.metadata)

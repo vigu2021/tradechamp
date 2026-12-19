@@ -56,10 +56,10 @@ async def logout(valkey_client: ValkeyClient, session_cookie: SessionCookie, ses
 
 
 @router.post("/logout-all", status_code=status.HTTP_204_NO_CONTENT)
-async def logout_all(current_user: CurrentUser, valkey_client: ValkeyClient, session_cookie: SessionCookie) -> None:
+async def logout_all(current_user: CurrentUser, valkey_client: ValkeyClient, session_cookie: SessionCookie, client_ip: ClientIp) -> None:
     """End every session of the logged-in user, in all browsers."""
     ended_sessions = await delete_all_sessions(valkey_client, current_user.id)
-    log.info("logout_all", user_id=current_user.id, ended_sessions=ended_sessions)
+    log.info("logout_all", user_id=current_user.id, ip=client_ip, ended_sessions=ended_sessions)
     session_cookie.clear()
 
 

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 import httpx2
 from alembic.config import Config
@@ -23,6 +24,8 @@ UNREACHABLE_STORE_CREDENTIALS = "nobody:nothing"
 UNREACHABLE_DATABASE_URL = SecretStr(f"postgresql+psycopg://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/nothing")
 UNREACHABLE_VALKEY_URL = SecretStr(f"redis://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/0")
 
+TEST_VALKEY_ADDRESSES = {("127.0.0.1", 6382), ("localhost", 6382)}
+
 PYPROJECT_FILE = Path(__file__).parents[1] / "pyproject.toml"
 
 FAKE_SECRETS = (FAKE_EMAIL, FAKE_NOT_AN_EMAIL, FAKE_PASSWORD, FAKE_SHORT_PASSWORD, FAKE_SESSION_TOKEN, FAKE_CRASH_MESSAGE)
@@ -39,13 +42,18 @@ def make_test_settings() -> Settings:
     so the dev values in `backend/.env` are never used.
 
     Raises `ValueError` unless `TEST_DATABASE_URL` names a database ending in `_test` and has no query options
-    (`?dbname=` would override the name), since tests drop its tables.
+    (`?dbname=` would override the name), since tests drop its tables; and unless `TEST_VALKEY_URL` is the
+    compose valkey-test (`127.0.0.1:6382`), since tests empty it.
     """
     test_settings = Settings(_env_prefix="TEST_", web_origin=WEB_ORIGIN, session_cookie_secure=False)
     test_database_url = make_url(test_settings.database_url.get_secret_value())
     database_name = test_database_url.database or ""
     if not database_name.endswith("_test") or test_database_url.query:
         message = f"TEST_DATABASE_URL must name a database ending in _test, with no query options; got {database_name!r}"
+        raise ValueError(message)
+    test_valkey_url = urlsplit(test_settings.valkey_url.get_secret_value())
+    if (test_valkey_url.hostname, test_valkey_url.port) not in TEST_VALKEY_ADDRESSES:
+        message = f"TEST_VALKEY_URL must be the compose valkey-test (127.0.0.1:6382); got port {test_valkey_url.port}"
         raise ValueError(message)
     return test_settings
 

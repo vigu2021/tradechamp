@@ -1,3 +1,4 @@
+import hashlib
 import time
 
 import anyio
@@ -16,11 +17,18 @@ RACE_ROUNDS = 20
 async def test_a_session_finds_its_user_and_stores_only_the_token_hash(valkey_client: Redis) -> None:
     session_token = await create_session(valkey_client, USER_ID)
 
+    session_hash = hashlib.sha256(session_token.encode()).hexdigest()
+    session_key = f"session:{session_hash}"
     assert await find_session_user_id(valkey_client, session_token) == USER_ID
-    stored_keys = await _keys_matching(valkey_client, "*")
-    assert all(session_token not in stored_key for stored_key in stored_keys)
-    session_key = next(stored_key for stored_key in stored_keys if stored_key.startswith("session:"))
-    assert 0 < await valkey_client.ttl(session_key) <= SESSION_LIFETIME_SECONDS
+    assert sorted(await _keys_matching(valkey_client, "*")) == [session_key, INDEX_KEY]
+    stored_session = await valkey_client.hgetall(session_key)
+    assert sorted(stored_session) == ["created_at", "user_id"]
+    assert stored_session["user_id"] == str(USER_ID)
+    assert await valkey_client.zrange(INDEX_KEY, 0, -1) == [session_hash]
+    session_expires_at_ms = await valkey_client.pexpiretime(session_key)
+    assert await valkey_client.zscore(INDEX_KEY, session_hash) == session_expires_at_ms
+    assert await valkey_client.pexpiretime(INDEX_KEY) == session_expires_at_ms
+    assert SESSION_LIFETIME_SECONDS - 5 < await valkey_client.ttl(session_key) <= SESSION_LIFETIME_SECONDS
 
 
 async def test_an_unknown_token_has_no_user(valkey_client: Redis) -> None:
@@ -48,7 +56,7 @@ async def test_deleting_all_sessions_ends_every_one(valkey_client: Redis) -> Non
 
 
 async def test_a_new_session_prunes_expired_entries_from_the_index(valkey_client: Redis) -> None:
-    await valkey_client.zadd(INDEX_KEY, {"long-expired-session": time.time() - 60})
+    await valkey_client.zadd(INDEX_KEY, {"long-expired-session": (time.time() - 60) * 1000})
 
     await create_session(valkey_client, USER_ID)
 
@@ -57,7 +65,10 @@ async def test_a_new_session_prunes_expired_entries_from_the_index(valkey_client
 
 
 async def test_logging_out_everywhere_while_logging_in_leaves_no_session_outside_the_index(valkey_client: Redis) -> None:
-    """Every surviving session must be in the index, or a later "log out everywhere" would miss it."""
+    """Every surviving session must be in the index, or a later "log out everywhere" would miss it.
+
+    Zero survivors is fine: "log out everywhere" may run after every login.
+    """
     for _ in range(RACE_ROUNDS):
         async with anyio.create_task_group() as task_group:
             for _ in range(3):
@@ -66,11 +77,9 @@ async def test_logging_out_everywhere_while_logging_in_leaves_no_session_outside
             for _ in range(3):
                 task_group.start_soon(create_session, valkey_client, USER_ID)
 
-    surviving_session_keys = await _keys_matching(valkey_client, "session:*")
-    surviving_session_hashes = [session_key.removeprefix("session:") for session_key in surviving_session_keys]
-    assert surviving_session_hashes
-    for session_hash in surviving_session_hashes:
-        assert await valkey_client.zscore(INDEX_KEY, session_hash) is not None
+        surviving_session_keys = await _keys_matching(valkey_client, "session:*")
+        for session_key in surviving_session_keys:
+            assert await valkey_client.zscore(INDEX_KEY, session_key.removeprefix("session:")) is not None
 
 
 async def _keys_matching(valkey_client: Redis, pattern: str) -> list[str]:

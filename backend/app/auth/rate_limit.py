@@ -1,5 +1,6 @@
 """Login rate limit: attempt counters per email and per IP in Valkey, counted before the password check."""
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from redis.asyncio import Redis
@@ -11,8 +12,17 @@ ATTEMPT_WINDOW_SECONDS = 15 * 60
 _RELEASE_ATTEMPT_SCRIPT = (Path(__file__).parent / "lua" / "release_attempt.lua").read_text()
 
 
-async def reserve_login_attempt(valkey_client: Redis, *, email: str, ip: str) -> bool:
-    """Count one login attempt for the email and the IP, before the password is checked. False if over a limit.
+@dataclass(frozen=True)
+class LoginAttempt:
+    """One counted attempt. `ip_window_ends_at_ms` identifies the IP counter's window, so a release only
+    takes the attempt back from the window it was counted in."""
+
+    allowed: bool
+    ip_window_ends_at_ms: int
+
+
+async def reserve_login_attempt(valkey_client: Redis, *, email: str, ip: str) -> LoginAttempt:
+    """Count one login attempt for the email and the IP, before the password is checked. Not allowed if over a limit.
 
     Counting first means parallel attempts can't all slip under the limit: each gets its own number.
     The window starts at the first attempt.
@@ -23,14 +33,16 @@ async def reserve_login_attempt(valkey_client: Redis, *, email: str, ip: str) ->
         pipeline.expire(email_key, ATTEMPT_WINDOW_SECONDS, nx=True)
         pipeline.incr(ip_key)
         pipeline.expire(ip_key, ATTEMPT_WINDOW_SECONDS, nx=True)
-        email_attempts, _, ip_attempts, _ = await pipeline.execute()
-    return email_attempts <= MAX_ATTEMPTS_PER_EMAIL and ip_attempts <= MAX_ATTEMPTS_PER_IP
+        pipeline.pexpiretime(ip_key)
+        email_attempts, _, ip_attempts, _, ip_window_ends_at_ms = await pipeline.execute()
+    allowed = email_attempts <= MAX_ATTEMPTS_PER_EMAIL and ip_attempts <= MAX_ATTEMPTS_PER_IP
+    return LoginAttempt(allowed=allowed, ip_window_ends_at_ms=ip_window_ends_at_ms)
 
 
-async def release_login_attempts(valkey_client: Redis, *, email: str, ip: str) -> None:
+async def release_login_attempts(valkey_client: Redis, login_attempt: LoginAttempt, *, email: str, ip: str) -> None:
     """After a successful login: clear the email's attempts and take back this attempt from the IP."""
     await valkey_client.delete(_email_key(email))
-    await valkey_client.register_script(_RELEASE_ATTEMPT_SCRIPT)(keys=[_ip_key(ip)])
+    await valkey_client.register_script(_RELEASE_ATTEMPT_SCRIPT)(keys=[_ip_key(ip)], args=[login_attempt.ip_window_ends_at_ms])
 
 
 def _email_key(email: str) -> str:

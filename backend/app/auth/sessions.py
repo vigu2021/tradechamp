@@ -1,12 +1,11 @@
 """Login sessions in Valkey. The browser holds a random token; Valkey stores only its SHA-256.
 
 `session:<hash>` holds the user ID; `user:<id>:sessions` indexes a user's sessions, each scored by its
-expiry time, so "log out everywhere" can find them all.
+expiry time in milliseconds, so "log out everywhere" can find them all.
 """
 
 import hashlib
 import secrets
-import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -14,26 +13,22 @@ from redis.asyncio import Redis
 
 SESSION_LIFETIME_SECONDS = 30 * 24 * 60 * 60
 
+_CREATE_SESSION_SCRIPT = (Path(__file__).parent / "lua" / "create_session.lua").read_text()
 _LOGOUT_ALL_SCRIPT = (Path(__file__).parent / "lua" / "logout_all.lua").read_text()
 
 
 async def create_session(valkey_client: Redis, user_id: int) -> str:
     """Store a new session for the user and return its token, for the cookie.
 
-    One transaction: no other client's commands run in between. Expired entries in the user's index
-    are pruned here, so the index can't grow forever.
+    One step (`create_session.lua`), timed by Valkey's clock: the session and its index entry expire at the
+    same moment. Expired entries in the user's index are pruned here, so the index can't grow forever.
     """
     session_token = secrets.token_urlsafe(32)
     session_hash = _hash_token(session_token)
-    now = time.time()
-    session_key, index_key = _session_key(session_hash), _index_key(user_id)
-    async with valkey_client.pipeline(transaction=True) as pipeline:
-        pipeline.hset(session_key, mapping={"user_id": user_id, "created_at": datetime.now(UTC).isoformat()})
-        pipeline.expire(session_key, SESSION_LIFETIME_SECONDS)
-        pipeline.zadd(index_key, {session_hash: now + SESSION_LIFETIME_SECONDS})
-        pipeline.zremrangebyscore(index_key, "-inf", now)
-        pipeline.expire(index_key, SESSION_LIFETIME_SECONDS)
-        await pipeline.execute()
+    await valkey_client.register_script(_CREATE_SESSION_SCRIPT)(
+        keys=[_session_key(session_hash), _index_key(user_id)],
+        args=[user_id, session_hash, SESSION_LIFETIME_SECONDS * 1000, datetime.now(UTC).isoformat()],
+    )
     return session_token
 
 

@@ -1,9 +1,12 @@
+import hashlib
 import json
 import logging
 
 import httpx2
 import pytest
 
+from app.auth.dependencies import SESSION_COOKIE_NAME
+from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL
 from app.core.config import LogFormat
 from app.core.logging import configure_logging
 from tests.helpers import (
@@ -26,13 +29,13 @@ SECRET_HEADERS = {**ORIGIN_HEADERS, "Cookie": f"tradechamp_session={FAKE_SESSION
 async def test_logs_never_contain_secrets(client: httpx2.AsyncClient, capsys: pytest.CaptureFixture[str], log_format: LogFormat) -> None:
     configure_logging(log_format, "DEBUG")
 
-    await _trigger_every_kind_of_failure(client)
+    issued_session_token = await _trigger_every_kind_of_failure(client)
     _log_a_library_exception()
 
     output = capsys.readouterr().err
     assert "unhandled_exception" in output
     assert "library_exception" in output
-    for secret in FAKE_SECRETS:
+    for secret in (*FAKE_SECRETS, issued_session_token, hashlib.sha256(issued_session_token.encode()).hexdigest()):
         assert secret not in output
 
 
@@ -57,14 +60,20 @@ async def test_auth_events_and_the_access_line_carry_the_user_id(client: httpx2.
 
     signup_response = await client.post("/auth/signup", json={"email": FAKE_EMAIL, "password": FAKE_PASSWORD}, headers=ORIGIN_HEADERS)
     await client.get("/auth/me")
+    await client.post("/auth/login", json={"email": FAKE_EMAIL, "password": FAKE_PASSWORD}, headers=ORIGIN_HEADERS)
+    await client.post("/auth/logout-all", headers=ORIGIN_HEADERS)
+    for _ in range(MAX_ATTEMPTS_PER_EMAIL + 1):
+        await client.post("/auth/login", json={"email": FAKE_EMAIL, "password": f"wrong-{FAKE_PASSWORD}"}, headers=ORIGIN_HEADERS)
 
     user_id = signup_response.json()["id"]
     log_lines = [json.loads(log_line) for log_line in capsys.readouterr().err.splitlines()]
-    signup_line = next(log_line for log_line in log_lines if log_line["event"] == "signup")
-    me_access_line = next(log_line for log_line in log_lines if log_line.get("route") == "/auth/me")
-    assert signup_line["user_id"] == user_id
-    assert signup_line["ip"] == "127.0.0.1"
-    assert me_access_line["user_id"] == user_id
+    events = {log_line["event"]: log_line for log_line in log_lines if log_line["event"] != "request"}
+    access_lines = {log_line["route"]: log_line for log_line in log_lines if log_line["event"] == "request" and log_line["status"] < 400}
+    for event_name in ("signup", "login_failed", "logout_all"):
+        assert (events[event_name]["user_id"], events[event_name]["ip"]) == (user_id, "127.0.0.1")
+    assert events["login_blocked"]["ip"] == "127.0.0.1"
+    for route in ("/auth/signup", "/auth/me", "/auth/login"):
+        assert access_lines[route]["user_id"] == user_id
 
 
 def test_log_level_also_applies_to_uvicorn_loggers(capsys: pytest.CaptureFixture[str]) -> None:
@@ -80,8 +89,11 @@ def test_log_level_also_applies_to_uvicorn_loggers(capsys: pytest.CaptureFixture
     assert "shown_error_line" in output
 
 
-async def _trigger_every_kind_of_failure(client: httpx2.AsyncClient) -> None:
-    """Send one request down each failure path, each full of fake secrets, and check it got there."""
+async def _trigger_every_kind_of_failure(client: httpx2.AsyncClient) -> str:
+    """Send one request down each failure path, each full of fake secrets, and check it got there.
+
+    Returns the session token the signup issued: a real secret that must not be logged either.
+    """
     responses = [
         await client.post("/_test/echo", json={"email": FAKE_EMAIL, "password": FAKE_SHORT_PASSWORD}, headers=SECRET_HEADERS),
         await client.post("/_test/echo", json={"email": FAKE_NOT_AN_EMAIL, "password": FAKE_PASSWORD}, headers=SECRET_HEADERS),
@@ -98,6 +110,7 @@ async def _trigger_every_kind_of_failure(client: httpx2.AsyncClient) -> None:
         await client.get("/auth/me", headers={"Cookie": f"tradechamp_session={FAKE_SESSION_TOKEN}"}),
     ]
     assert [response.status_code for response in responses] == [422, 422, 400, 500, 404, 201, 409, 401, 401]
+    return responses[5].cookies[SESSION_COOKIE_NAME]
 
 
 def _log_a_library_exception() -> None:

@@ -1,15 +1,19 @@
+from collections.abc import Callable
+
 import httpx2
 import pytest
+from fastapi import Response
 from redis.asyncio import Redis
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from app.auth.dependencies import SESSION_COOKIE_NAME
+from app.auth.dependencies import SESSION_COOKIE_NAME, SessionCookieWriter
 from app.auth.passwords import hash_password
 from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL
+from app.auth.service import log_in
 from app.users.models import Role, User
 from app.users.service import create_user
-from tests.helpers import ORIGIN_HEADERS, UNREACHABLE_VALKEY_URL, OpenClient, assert_error
+from tests.helpers import ORIGIN_HEADERS, UNREACHABLE_VALKEY_URL, OpenClient, assert_error, make_test_settings
 
 pytestmark = pytest.mark.anyio
 
@@ -48,13 +52,16 @@ async def test_signup_refuses_a_short_password(client: httpx2.AsyncClient) -> No
     assert [field_error["field"] for field_error in error_object["fields"]] == ["password"]
 
 
-async def test_the_session_cookie_is_secure_when_the_setting_is_on(open_client_with: OpenClient) -> None:
-    """Checked on logout, which writes the cookie without touching a store: this app isn't in the test's transaction."""
-    secure_client = await open_client_with(session_cookie_secure=True)
+@pytest.mark.parametrize("write_cookie", [lambda writer: writer.set("a-session-token"), SessionCookieWriter.clear], ids=["set", "clear"])
+def test_the_session_cookie_is_secure_when_the_setting_is_on(write_cookie: Callable[[SessionCookieWriter], None]) -> None:
+    response = Response()
 
-    response = await secure_client.post("/auth/logout", headers=ORIGIN_HEADERS)
+    write_cookie(SessionCookieWriter(response, make_test_settings().model_copy(update={"session_cookie_secure": True})))
 
-    assert "Secure" in response.headers["set-cookie"]
+    set_cookie = response.headers["set-cookie"]
+    for cookie_attribute in ("Secure", "HttpOnly", "Path=/", "SameSite=lax"):
+        assert cookie_attribute in set_cookie
+    assert "Domain" not in set_cookie
 
 
 async def test_login_with_the_right_password_sets_a_new_session(client: httpx2.AsyncClient) -> None:
@@ -66,6 +73,24 @@ async def test_login_with_the_right_password_sets_a_new_session(client: httpx2.A
     assert response.status_code == 200
     assert response.json()["email"] == EMAIL
     assert (await client.get("/auth/me")).status_code == 200
+
+
+async def test_correct_logins_never_count_toward_the_limit(client: httpx2.AsyncClient) -> None:
+    await _sign_up(client, EMAIL, PASSWORD)
+
+    statuses = [(await _log_in(client, EMAIL, PASSWORD)).status_code for _ in range(MAX_ATTEMPTS_PER_EMAIL + 1)]
+
+    assert statuses == [200] * (MAX_ATTEMPTS_PER_EMAIL + 1)
+
+
+async def test_login_ends_its_database_transaction_before_the_password_check(database_session: AsyncSession, valkey_client: Redis) -> None:
+    """A login waiting for a password check must not hold a pooled database connection."""
+    await create_user(database_session, email=EMAIL, password_hash=await hash_password(PASSWORD), role=Role.VIEWER)
+
+    signed_in_user = await log_in(database_session, valkey_client, email=EMAIL, password=PASSWORD, ip="203.0.113.7")
+
+    assert not database_session.in_transaction()
+    assert signed_in_user.user.email == EMAIL
 
 
 @pytest.mark.parametrize(
@@ -117,6 +142,7 @@ async def test_logout_ends_the_session_and_works_twice(client: httpx2.AsyncClien
 
     assert [first_logout.status_code, second_logout.status_code] == [204, 204]
     assert "Max-Age=0" in first_logout.headers["set-cookie"]
+    client.cookies.set(SESSION_COOKIE_NAME, session_token)
     assert_error(await client.get("/auth/me"), 401, "not_authenticated")
 
 

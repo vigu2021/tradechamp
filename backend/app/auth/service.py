@@ -33,6 +33,7 @@ async def sign_up(database_session: AsyncSession, valkey_client: Redis, *, email
     user = await create_user(database_session, email=email, password_hash=password_hash, role=Role.VIEWER)
     session_token = await create_session(valkey_client, user.id)
     await database_session.commit()
+    structlog.contextvars.bind_contextvars(user_id=user.id)
     log.info("signup", user_id=user.id, ip=ip)
     return SignedInUser(user=user, session_token=session_token)
 
@@ -42,17 +43,23 @@ async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email:
 
     The attempt is counted before the password is checked, and stays counted if the login fails.
     An unknown email still runs a password check, so timing doesn't reveal which emails have accounts.
+    The read transaction ends before the slow password check, so waiting logins don't hold pooled connections.
     Raises `AppError` with `AuthError.TOO_MANY_ATTEMPTS` or `AuthError.INVALID_CREDENTIALS`.
     """
     normalized_email = normalize_email(email)
-    if not await reserve_login_attempt(valkey_client, email=normalized_email, ip=ip):
+    login_attempt = await reserve_login_attempt(valkey_client, email=normalized_email, ip=ip)
+    if not login_attempt.allowed:
         log.info("login_blocked", ip=ip)
         raise AppError(AuthError.TOO_MANY_ATTEMPTS)
     user = await find_user_by_email(database_session, normalized_email)
+    if user is not None:
+        database_session.expunge(user)
+    await database_session.rollback()
     password_is_right = await password_matches(password, user.password_hash if user is not None else None)
     if user is None or not password_is_right:
         log.info("login_failed", user_id=user.id if user is not None else None, ip=ip)
         raise AppError(AuthError.INVALID_CREDENTIALS)
-    await release_login_attempts(valkey_client, email=normalized_email, ip=ip)
+    await release_login_attempts(valkey_client, login_attempt, email=normalized_email, ip=ip)
     session_token = await create_session(valkey_client, user.id)
+    structlog.contextvars.bind_contextvars(user_id=user.id)
     return SignedInUser(user=user, session_token=session_token)

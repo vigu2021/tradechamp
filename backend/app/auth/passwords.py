@@ -4,7 +4,7 @@ from functools import cache
 
 import anyio
 from argon2 import PasswordHasher
-from argon2.exceptions import VerificationError
+from argon2.exceptions import VerifyMismatchError
 
 MAX_CONCURRENT_HASHES = 4
 
@@ -22,15 +22,15 @@ async def password_matches(password: str, password_hash: str | None) -> bool:
 
     Both cases take the same time, so response times never reveal which emails have accounts.
     """
-    hash_to_check = password_hash if password_hash is not None else _dummy_password_hash()
-    password_is_right = await anyio.to_thread.run_sync(_verify, hash_to_check, password, limiter=_hashing_limiter)
+    password_is_right = await anyio.to_thread.run_sync(_verify, password_hash, password, limiter=_hashing_limiter)
     return password_is_right and password_hash is not None
 
 
-def _verify(password_hash: str, password: str) -> bool:
+def _verify(password_hash: str | None, password: str) -> bool:
+    """Runs in a worker thread, so even making the dummy hash (on first use) stays off the event loop."""
     try:
-        return _password_hasher.verify(password_hash, password)
-    except VerificationError:
+        return _password_hasher.verify(password_hash if password_hash is not None else _dummy_password_hash(), password)
+    except VerifyMismatchError:
         return False
 
 
