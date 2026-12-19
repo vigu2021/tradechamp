@@ -10,6 +10,7 @@ MAX_ATTEMPTS_PER_EMAIL: Final = 5
 MAX_ATTEMPTS_PER_IP: Final = 20
 ATTEMPT_WINDOW_SECONDS: Final = 15 * 60
 
+RESERVE_LOGIN_ATTEMPT_SCRIPT: Final = (Path(__file__).parent / "lua" / "reserve_login_attempt.lua").read_text()
 RELEASE_LOGIN_ATTEMPTS_SCRIPT: Final = (Path(__file__).parent / "lua" / "release_login_attempts.lua").read_text()
 
 
@@ -26,19 +27,13 @@ async def reserve_login_attempt(valkey_client: Redis, *, email: str, ip: str) ->
     """Count one login attempt for the email and the IP, before the password is checked. Not allowed if over a limit.
 
     Counting first means parallel attempts can't all slip under the limit: each gets its own number.
-    The window starts at the first attempt.
+    The window starts at the first attempt. One step (`reserve_login_attempt.lua`), IP first: an IP already over
+    its limit doesn't count against the email, so it can't lock other people's emails out.
     """
-    email_key, ip_key = _email_key(email), _ip_key(ip)
-    async with valkey_client.pipeline(transaction=True) as pipeline:
-        pipeline.incr(email_key)
-        pipeline.expire(email_key, ATTEMPT_WINDOW_SECONDS, nx=True)
-        pipeline.incr(ip_key)
-        pipeline.expire(ip_key, ATTEMPT_WINDOW_SECONDS, nx=True)
-        pipeline.pexpiretime(ip_key)
-        email_attempts, _, ip_attempts, _, ip_window_ends_at_ms = await pipeline.execute()
-
-    allowed = email_attempts <= MAX_ATTEMPTS_PER_EMAIL and ip_attempts <= MAX_ATTEMPTS_PER_IP
-    return LoginAttempt(allowed=allowed, ip_window_ends_at_ms=ip_window_ends_at_ms)
+    allowed, ip_window_ends_at_ms = await valkey_client.register_script(RESERVE_LOGIN_ATTEMPT_SCRIPT)(
+        keys=[_email_key(email), _ip_key(ip)], args=[MAX_ATTEMPTS_PER_EMAIL, MAX_ATTEMPTS_PER_IP, ATTEMPT_WINDOW_SECONDS]
+    )
+    return LoginAttempt(allowed=allowed == 1, ip_window_ends_at_ms=ip_window_ends_at_ms)
 
 
 async def release_login_attempts(valkey_client: Redis, login_attempt: LoginAttempt, *, email: str, ip: str) -> None:

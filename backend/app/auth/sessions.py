@@ -12,7 +12,8 @@ from typing import Final
 
 from redis.asyncio import Redis
 
-SESSION_LIFETIME_SECONDS: Final = 30 * 24 * 60 * 60
+SESSION_LIFETIME_SECONDS: Final = 7 * 24 * 60 * 60
+MAX_SESSIONS_PER_USER: Final = 20
 
 CREATE_SESSION_SCRIPT: Final = (Path(__file__).parent / "lua" / "create_session.lua").read_text()
 LOGOUT_ALL_SCRIPT: Final = (Path(__file__).parent / "lua" / "logout_all.lua").read_text()
@@ -22,13 +23,14 @@ async def create_session(valkey_client: Redis, user_id: int) -> str:
     """Store a new session for the user and return its token, for the cookie.
 
     One step (`create_session.lua`), timed by Valkey's clock: the session and its index entry expire at the
-    same moment. Expired entries in the user's index are pruned here, so the index can't grow forever.
+    same moment. Expired entries in the user's index are pruned here, then, past `MAX_SESSIONS_PER_USER`, the
+    oldest sessions are logged out, so the index stays small.
     """
     session_token = secrets.token_urlsafe(32)
     session_hash = _hash_token(session_token)
     await valkey_client.register_script(CREATE_SESSION_SCRIPT)(
         keys=[_session_key(session_hash), _index_key(user_id)],
-        args=[user_id, session_hash, SESSION_LIFETIME_SECONDS * 1000, datetime.now(UTC).isoformat()],
+        args=[user_id, session_hash, SESSION_LIFETIME_SECONDS * 1000, datetime.now(UTC).isoformat(), MAX_SESSIONS_PER_USER],
     )
     return session_token
 

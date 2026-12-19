@@ -30,6 +30,25 @@ async def test_an_ip_is_blocked_after_its_limit_across_emails(valkey_client: Red
     assert allowed == [True] * MAX_ATTEMPTS_PER_IP + [False]
 
 
+async def test_an_ip_over_its_limit_no_longer_counts_against_emails(valkey_client: Redis) -> None:
+    for number in range(MAX_ATTEMPTS_PER_IP):
+        await reserve_login_attempt(valkey_client, email=f"user{number}@example.com", ip=IP)
+
+    login_attempt = await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
+
+    assert not login_attempt.allowed
+    assert await valkey_client.exists(EMAIL_KEY) == 0
+
+
+async def test_attempts_blocked_by_the_email_limit_still_count_against_the_ip(valkey_client: Redis) -> None:
+    for _ in range(MAX_ATTEMPTS_PER_IP):
+        await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
+
+    login_attempt = await reserve_login_attempt(valkey_client, email="someone-else@example.com", ip=IP)
+
+    assert not login_attempt.allowed
+
+
 async def test_parallel_attempts_cannot_exceed_the_limit(valkey_client: Redis) -> None:
     outcomes: list[bool] = []
 
