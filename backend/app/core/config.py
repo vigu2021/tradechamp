@@ -20,17 +20,16 @@ type LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 class Settings(BaseSettings):
     """API settings. Each field can be overridden by an env var of the same name, in any case.
 
-    The defaults match `compose.yaml`, so local development needs no `.env`. The two URLs are
-    `SecretStr` (shown as `**********` when printed) because deployed ones carry real passwords.
+    Settings that differ per environment have no default: they only ever come from the environment
+    or `backend/.env`, and the app refuses to start without them. `DATABASE_URL` and `VALKEY_URL`
+    carry passwords, so they are `SecretStr`, shown as `**********` when printed.
     """
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    web_origin: str = "http://localhost:3000"
-    database_url: SecretStr = SecretStr(
-        "postgresql+psycopg://tradechamp:tradechamp@127.0.0.1:5432/tradechamp"
-    )
-    valkey_url: SecretStr = SecretStr("redis://127.0.0.1:6381/0")
+    web_origin: str
+    database_url: SecretStr
+    valkey_url: SecretStr
     log_format: LogFormat = LogFormat.TEXT
     log_level: LogLevel = "INFO"
 

@@ -3,6 +3,10 @@
 from typing import Any
 
 import httpx2
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.core.config import Settings
 
 WEB_ORIGIN = "http://localhost:3000"
 ORIGIN_HEADERS = {"Origin": WEB_ORIGIN}
@@ -21,6 +25,28 @@ FAKE_SECRETS = (
     FAKE_SESSION_TOKEN,
     FAKE_CRASH_MESSAGE,
 )
+
+
+class StoreUrlsForTests(BaseSettings):
+    """The test Postgres and Valkey, from `TEST_DATABASE_URL` and `TEST_VALKEY_URL` (environment or `backend/.env`)."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env", env_prefix="TEST_", extra="ignore"
+    )
+
+    database_url: SecretStr
+    valkey_url: SecretStr
+
+
+def make_test_settings(web_origin: str = WEB_ORIGIN) -> Settings:
+    """Settings for tests: the `TEST_` store URLs, never the dev ones from `backend/.env`."""
+    store_urls = StoreUrlsForTests()
+    return Settings(
+        _env_file=None,
+        web_origin=web_origin,
+        database_url=store_urls.database_url,
+        valkey_url=store_urls.valkey_url,
+    )
 
 
 def assert_error(

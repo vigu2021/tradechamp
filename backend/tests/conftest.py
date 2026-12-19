@@ -13,7 +13,7 @@ from app.core.config import LogFormat, Settings
 from app.core.errors import AppError, CoreError
 from app.core.logging import configure_logging
 from app.main import build_api, wrap_with_tracing_and_cors
-from tests.helpers import FAKE_CRASH_MESSAGE, WEB_ORIGIN
+from tests.helpers import FAKE_CRASH_MESSAGE, make_test_settings
 
 TEAPOT_STATUS = 418
 
@@ -35,7 +35,7 @@ def text_logging() -> None:
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(_env_file=None, web_origin=WEB_ORIGIN)
+    return make_test_settings()
 
 
 @pytest.fixture

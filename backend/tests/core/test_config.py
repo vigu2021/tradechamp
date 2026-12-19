@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from app.core.config import Settings
+from tests.helpers import make_test_settings
 
 
 @pytest.mark.parametrize(
@@ -13,7 +13,7 @@ from app.core.config import Settings
     ],
 )
 def test_exact_web_origins_are_accepted(web_origin: str) -> None:
-    settings = Settings(_env_file=None, web_origin=web_origin)
+    settings = make_test_settings(web_origin)
 
     assert settings.web_origin == web_origin
 
@@ -35,4 +35,4 @@ def test_exact_web_origins_are_accepted(web_origin: str) -> None:
 )
 def test_other_web_origins_are_rejected(web_origin: str) -> None:
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, web_origin=web_origin)
+        make_test_settings(web_origin)
