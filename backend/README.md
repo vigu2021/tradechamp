@@ -80,7 +80,7 @@ Read from environment variables or `backend/.env` (gitignored); see `.env.exampl
 | `POST /auth/logout-all` | End every session of the logged-in user |
 | `GET /auth/me` | The logged-in user, or 401 `not_authenticated` |
 
-- The session travels in the `tradechamp_session` cookie (`HttpOnly`, `SameSite=Lax`, 30 days). Valkey stores only the token's SHA-256, so a leaked Valkey copy can't be used to log in. Keys: `docs/database.md`.
+- The session travels in the `tradechamp_session` cookie (`HttpOnly`, `SameSite=Lax`, 7 days from login). A user keeps at most 20 sessions: a new login logs out the oldest. Valkey stores only the token's SHA-256, so a leaked Valkey copy can't be used to log in. Keys: `docs/database.md`.
 - Routes that need a login take `CurrentUser`; admin-only routes take `AdminUser` (403 `forbidden` for viewers). Both are in `app/auth/dependencies.py`.
 - If Valkey is down, auth answers 503 `service_unavailable`, never "logged out": the cookie is kept, so the session works again when Valkey is back.
 - Passwords are hashed with argon2 in worker threads, at most 4 at once, so hashing never slows other requests.

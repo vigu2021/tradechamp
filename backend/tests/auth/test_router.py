@@ -32,7 +32,7 @@ async def test_signup_creates_a_viewer_and_logs_in(client: httpx2.AsyncClient) -
     assert response.json() == {"id": response.json()["id"], "email": EMAIL, "role": "viewer"}
     set_cookie = response.headers["set-cookie"]
     assert set_cookie.startswith(f"{SESSION_COOKIE_NAME}=")
-    for cookie_attribute in ("HttpOnly", "Max-Age=2592000", "Path=/", "SameSite=lax"):
+    for cookie_attribute in ("HttpOnly", "Max-Age=604800", "Path=/", "SameSite=lax"):
         assert cookie_attribute in set_cookie
     assert "Secure" not in set_cookie
     assert (await client.get("/auth/me")).json()["email"] == EMAIL

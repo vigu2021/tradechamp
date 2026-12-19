@@ -20,8 +20,8 @@ erDiagram
 
 | Key | Type | Value | Expires |
 |---|---|---|---|
-| `session:<token_hash>` | hash | `user_id`, `created_at` | 30 days |
-| `user:<user_id>:sessions` | sorted set | the user's `token_hash`es, each scored by its expiry time in milliseconds, the same moment the session expires (for "log out everywhere"); expired entries pruned on every login | as long as its longest session |
+| `session:<token_hash>` | hash | `user_id`, `created_at` | 7 days |
+| `user:<user_id>:sessions` | sorted set | the user's `token_hash`es, each scored by its expiry time in milliseconds, the same moment the session expires (for "log out everywhere"); expired entries pruned on every login, then the oldest logged out past 20 | as long as its longest session |
 | `login_attempts:email:<email>` | counter | recent login attempts for that email (counted before the password check; cleared on success) | 15 minutes after the first attempt |
 | `login_attempts:ip:<ip>` | counter | recent login attempts from that IP (decremented on success, only within the window the attempt was counted in) | 15 minutes after the first attempt |
 

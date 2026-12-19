@@ -55,7 +55,7 @@ async def get_client_ip(request: Request) -> str:
 
 
 class SessionCookieWriter:
-    """Sets and clears the session cookie on this request's response: `HttpOnly`, `SameSite=Lax`, for 30 days,
+    """Sets and clears the session cookie on this request's response: `HttpOnly`, `SameSite=Lax`, for 7 days,
     and `Secure` unless `SESSION_COOKIE_SECURE` is off (local development over plain HTTP)."""
 
     def __init__(self, response: Response, settings: AppSettings) -> None:
