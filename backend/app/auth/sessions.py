@@ -55,7 +55,11 @@ async def delete_session(valkey_client: Redis, session_token: str) -> int | None
     async with valkey_client.pipeline(transaction=True) as pipeline:
         pipeline.delete(_session_key(session_hash))
         pipeline.zrem(_index_key(user_id), session_hash)
-        await pipeline.execute()
+        deleted_keys, _ = await pipeline.execute()
+
+    # Another request can end the same session between the read and the delete; only the one whose delete removed it reports it.
+    if deleted_keys == 0:
+        return None
     return user_id
 
 

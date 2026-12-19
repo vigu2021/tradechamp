@@ -1,6 +1,7 @@
 import hashlib
 import json
 import logging
+from collections import Counter
 from typing import Final
 
 import httpx2
@@ -24,19 +25,23 @@ from tests.helpers import (
 pytestmark = pytest.mark.anyio
 
 SECRET_HEADERS: Final = {**ORIGIN_HEADERS, "Cookie": f"tradechamp_session={FAKE_SESSION_TOKEN}"}
+EXPECTED_AUTH_EVENTS: Final = Counter(
+    {"signup": 1, "login": 2, "logout": 1, "logout_all": 1, "login_failed": MAX_ATTEMPTS_PER_EMAIL, "login_blocked": 1}
+)
 
 
 @pytest.mark.parametrize("log_format", list(LogFormat))
 async def test_logs_never_contain_secrets(client: httpx2.AsyncClient, capsys: pytest.CaptureFixture[str], log_format: LogFormat) -> None:
     configure_logging(log_format, "DEBUG")
 
-    issued_session_token = await _trigger_every_kind_of_failure(client)
+    issued_session_tokens = await _trigger_every_kind_of_auth_path(client)
     _log_a_library_exception()
 
     output = capsys.readouterr().err
     assert "unhandled_exception" in output
     assert "library_exception" in output
-    for secret in (*FAKE_SECRETS, issued_session_token, hashlib.sha256(issued_session_token.encode()).hexdigest()):
+    issued_token_hashes = [hashlib.sha256(session_token.encode()).hexdigest() for session_token in issued_session_tokens]
+    for secret in (*FAKE_SECRETS, *issued_session_tokens, *issued_token_hashes):
         assert secret not in output
 
 
@@ -70,12 +75,13 @@ async def test_auth_events_and_the_access_line_carry_the_user_id(client: httpx2.
 
     user_id = signup_response.json()["id"]
     log_lines = [json.loads(log_line) for log_line in capsys.readouterr().err.splitlines()]
-    events = {log_line["event"]: log_line for log_line in log_lines if log_line["event"] != "request"}
+    events = [log_line for log_line in log_lines if log_line["event"] != "request"]
     access_lines = {log_line["route"]: log_line for log_line in log_lines if log_line["event"] == "request" and log_line["status"] < 400}
-    for event_name in ("signup", "login", "logout", "login_failed", "logout_all"):
-        assert (events[event_name]["user_id"], events[event_name]["ip"]) == (user_id, "127.0.0.1")
-    assert events["login_blocked"]["ip"] == "127.0.0.1"
-    for route in ("/auth/signup", "/auth/me", "/auth/login"):
+    assert Counter(event["event"] for event in events) == EXPECTED_AUTH_EVENTS
+    for event in events:
+        assert event["ip"] == "127.0.0.1"
+        assert event["event"] == "login_blocked" or event["user_id"] == user_id
+    for route in ("/auth/signup", "/auth/me", "/auth/login", "/auth/logout"):
         assert access_lines[route]["user_id"] == user_id
 
 
@@ -87,7 +93,7 @@ async def test_a_logout_that_ends_no_session_logs_no_event(client: httpx2.AsyncC
 
     events = [json.loads(log_line)["event"] for log_line in capsys.readouterr().err.splitlines()]
     assert (without_cookie.status_code, with_dead_cookie.status_code) == (204, 204)
-    assert "logout" not in events
+    assert set(events) == {"request"}
 
 
 def test_log_level_also_applies_to_uvicorn_loggers(capsys: pytest.CaptureFixture[str]) -> None:
@@ -103,10 +109,10 @@ def test_log_level_also_applies_to_uvicorn_loggers(capsys: pytest.CaptureFixture
     assert "shown_error_line" in output
 
 
-async def _trigger_every_kind_of_failure(client: httpx2.AsyncClient) -> str:
-    """Send one request down each failure path, each full of fake secrets, and check it got there.
+async def _trigger_every_kind_of_auth_path(client: httpx2.AsyncClient) -> list[str]:
+    """Send one request down each failure path, each full of fake secrets, then log in and out, and check each got there.
 
-    Returns the session token the signup issued: a real secret that must not be logged either.
+    Returns the session tokens the signup and the login issued: real secrets that must not be logged either.
     """
     responses = [
         await client.post("/_test/echo", json={"email": FAKE_EMAIL, "password": FAKE_SHORT_PASSWORD}, headers=SECRET_HEADERS),
@@ -122,9 +128,11 @@ async def _trigger_every_kind_of_failure(client: httpx2.AsyncClient) -> str:
         await client.post("/auth/signup", json={"email": FAKE_EMAIL, "password": FAKE_PASSWORD}, headers=SECRET_HEADERS),
         await client.post("/auth/login", json={"email": FAKE_EMAIL, "password": f"wrong-{FAKE_PASSWORD}"}, headers=SECRET_HEADERS),
         await client.get("/auth/me", headers={"Cookie": f"tradechamp_session={FAKE_SESSION_TOKEN}"}),
+        await client.post("/auth/login", json={"email": FAKE_EMAIL, "password": FAKE_PASSWORD}, headers=ORIGIN_HEADERS),
+        await client.post("/auth/logout", headers=ORIGIN_HEADERS),
     ]
-    assert [response.status_code for response in responses] == [422, 422, 400, 500, 404, 201, 409, 401, 401]
-    return responses[5].cookies[SESSION_COOKIE_NAME]
+    assert [response.status_code for response in responses] == [422, 422, 400, 500, 404, 201, 409, 401, 401, 200, 204]
+    return [responses[5].cookies[SESSION_COOKIE_NAME], responses[9].cookies[SESSION_COOKIE_NAME]]
 
 
 def _log_a_library_exception() -> None:

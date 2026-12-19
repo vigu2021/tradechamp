@@ -91,6 +91,7 @@ async def log_out(valkey_client: Redis, *, session_token: str | None, ip: str) -
     if ended_user_id is None:
         return
 
+    structlog.contextvars.bind_contextvars(user_id=ended_user_id)
     log.info("logout", user_id=ended_user_id, ip=ip)
 
 

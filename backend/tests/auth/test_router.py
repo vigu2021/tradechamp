@@ -200,10 +200,13 @@ async def test_auth_answers_503_and_keeps_the_cookie_when_valkey_is_down(open_cl
 
     me_response = await valkey_down_client.get("/auth/me")
     login_response = await _log_in(valkey_down_client, EMAIL, PASSWORD)
+    logout_response = await valkey_down_client.post("/auth/logout", headers=ORIGIN_HEADERS)
 
     assert_error(me_response, 503, "service_unavailable")
     assert_error(login_response, 503, "service_unavailable")
+    assert_error(logout_response, 503, "service_unavailable")
     assert "set-cookie" not in me_response.headers
+    assert "set-cookie" not in logout_response.headers
 
 
 async def test_signup_with_valkey_down_leaves_no_user_behind(open_client_with: OpenClient, database_engine: AsyncEngine) -> None:
