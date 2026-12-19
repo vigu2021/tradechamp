@@ -1,7 +1,8 @@
 """Shared test values and assertions."""
 
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
+from urllib.parse import urlsplit
 
 import httpx2
 from alembic.config import Config
@@ -10,28 +11,30 @@ from sqlalchemy import make_url
 
 from app.core.config import Settings
 
-WEB_ORIGIN = "http://localhost:3000"
-ORIGIN_HEADERS = {"Origin": WEB_ORIGIN}
+WEB_ORIGIN: Final = "http://localhost:3000"
+ORIGIN_HEADERS: Final = {"Origin": WEB_ORIGIN}
 
-FAKE_EMAIL = "fake-email-7f3a@example.com"
-FAKE_NOT_AN_EMAIL = "fake-not-an-email-5a1b"
-FAKE_PASSWORD = "fake-password-9c1e"
-FAKE_SHORT_PASSWORD = "fake-pw-3d"
-FAKE_SESSION_TOKEN = "fake-session-token-4b2d"
-FAKE_CRASH_MESSAGE = "fake-crash-detail-e8d0"
-UNREACHABLE_STORE_CREDENTIALS = "nobody:nothing"
-UNREACHABLE_DATABASE_URL = SecretStr(f"postgresql+psycopg://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/nothing")
-UNREACHABLE_VALKEY_URL = SecretStr(f"redis://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/0")
+FAKE_EMAIL: Final = "fake-email-7f3a@example.com"
+FAKE_NOT_AN_EMAIL: Final = "fake-not-an-email-5a1b"
+FAKE_PASSWORD: Final = "fake-password-9c1e"
+FAKE_SHORT_PASSWORD: Final = "fake-pw-3d"
+FAKE_SESSION_TOKEN: Final = "fake-session-token-4b2d"
+FAKE_CRASH_MESSAGE: Final = "fake-crash-detail-e8d0"
+UNREACHABLE_STORE_CREDENTIALS: Final = "nobody:nothing"
+UNREACHABLE_DATABASE_URL: Final = SecretStr(f"postgresql+psycopg://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/nothing")
+UNREACHABLE_VALKEY_URL: Final = SecretStr(f"redis://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/0")
 
-PYPROJECT_FILE = Path(__file__).parents[1] / "pyproject.toml"
+TEST_VALKEY_ADDRESSES: Final = frozenset({("redis", "127.0.0.1", 6382), ("redis", "localhost", 6382)})
 
-FAKE_SECRETS = (FAKE_EMAIL, FAKE_NOT_AN_EMAIL, FAKE_PASSWORD, FAKE_SHORT_PASSWORD, FAKE_SESSION_TOKEN, FAKE_CRASH_MESSAGE)
+PYPROJECT_FILE: Final = Path(__file__).parents[1] / "pyproject.toml"
+
+FAKE_SECRETS: Final = (FAKE_EMAIL, FAKE_NOT_AN_EMAIL, FAKE_PASSWORD, FAKE_SHORT_PASSWORD, FAKE_SESSION_TOKEN, FAKE_CRASH_MESSAGE)
 
 
 class OpenClient(Protocol):
     """The `open_client_with` fixture: a client for an app with some settings replaced."""
 
-    async def __call__(self, **setting_overrides: SecretStr) -> httpx2.AsyncClient: ...
+    async def __call__(self, **setting_overrides: object) -> httpx2.AsyncClient: ...
 
 
 def make_test_settings() -> Settings:
@@ -39,13 +42,19 @@ def make_test_settings() -> Settings:
     so the dev values in `backend/.env` are never used.
 
     Raises `ValueError` unless `TEST_DATABASE_URL` names a database ending in `_test` and has no query options
-    (`?dbname=` would override the name), since tests drop its tables.
+    (`?dbname=` would override the name), since tests drop its tables; and unless `TEST_VALKEY_URL` is the
+    compose valkey-test (`127.0.0.1:6382`), since tests empty it.
     """
-    test_settings = Settings(_env_prefix="TEST_", web_origin=WEB_ORIGIN)
+    test_settings = Settings(_env_prefix="TEST_", web_origin=WEB_ORIGIN, session_cookie_secure=False)
     test_database_url = make_url(test_settings.database_url.get_secret_value())
     database_name = test_database_url.database or ""
     if not database_name.endswith("_test") or test_database_url.query:
         message = f"TEST_DATABASE_URL must name a database ending in _test, with no query options; got {database_name!r}"
+        raise ValueError(message)
+    test_valkey_url = urlsplit(test_settings.valkey_url.get_secret_value())
+    test_valkey_address = (test_valkey_url.scheme, test_valkey_url.hostname, test_valkey_url.port)
+    if test_valkey_address not in TEST_VALKEY_ADDRESSES:
+        message = f"TEST_VALKEY_URL must be the compose valkey-test (redis://127.0.0.1:6382); got {test_valkey_address}"
         raise ValueError(message)
     return test_settings
 

@@ -1,7 +1,8 @@
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
-from typing import Annotated
+from dataclasses import dataclass
+from typing import Annotated, Final
 
 import anyio
 import httpx2
@@ -10,18 +11,20 @@ from alembic import command
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, SecretStr, field_validator
+from redis.asyncio import Redis
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.auth.dependencies import AdminUser
 from app.core.config import LogFormat, Settings
 from app.core.db import DatabaseEngine, create_database_engine
 from app.core.errors.codes import AppError, CoreError
 from app.core.logging import configure_logging
-from app.core.valkey import ValkeyClient
+from app.core.valkey import ValkeyClient, create_valkey_client
 from app.main import build_api, wrap_with_tracing_and_cors
 from tests.helpers import FAKE_CRASH_MESSAGE, OpenClient, alembic_config_for_test_database, make_test_settings
 
-TEAPOT_STATUS = 418
+TEAPOT_STATUS: Final = 418
 
 
 @pytest.fixture
@@ -60,16 +63,37 @@ async def database_engine(migrated_test_database_url: SecretStr) -> AsyncIterato
 
 
 @pytest.fixture
-async def database_session(database_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
-    """A session inside a transaction that is rolled back after the test, so tests never see each other's rows.
-
-    A commit inside the test only releases a savepoint, so it is rolled back too.
-    """
+async def database_connection(database_engine: AsyncEngine) -> AsyncIterator[AsyncConnection]:
+    """A connection inside a transaction that is rolled back after the test, so tests never see each other's rows."""
     async with database_engine.connect() as connection:
         test_transaction = await connection.begin()
-        async with AsyncSession(bind=connection, join_transaction_mode="create_savepoint", expire_on_commit=False) as session:
-            yield session
+        yield connection
         await test_transaction.rollback()
+
+
+@pytest.fixture
+async def database_session(database_connection: AsyncConnection) -> AsyncIterator[AsyncSession]:
+    """A session in the test's transaction. A commit inside the test only releases a savepoint, so it is rolled back too."""
+    async with _session_factory_joining(database_connection)() as session:
+        yield session
+
+
+@pytest.fixture
+async def valkey_client(settings: Settings) -> AsyncIterator[Redis]:
+    """The test Valkey, emptied before the test.
+
+    Raises `RuntimeError` instead of emptying a Valkey that saves to disk: only the memory-only valkey-test may be wiped.
+    """
+    test_valkey_client = create_valkey_client(settings.valkey_url)
+    try:
+        persistence = await test_valkey_client.config_get("appendonly")
+        if persistence.get("appendonly") != "no":
+            message = "TEST_VALKEY_URL must point at the memory-only valkey-test, which tests empty"
+            raise RuntimeError(message)
+        await test_valkey_client.flushdb()
+        yield test_valkey_client
+    finally:
+        await test_valkey_client.aclose()
 
 
 @pytest.fixture
@@ -80,8 +104,12 @@ def api(settings: Settings) -> FastAPI:
 
 
 @pytest.fixture
-async def client(api: FastAPI, settings: Settings) -> AsyncIterator[httpx2.AsyncClient]:
-    async with _client_for(api, settings) as test_client:
+async def client(
+    api: FastAPI, settings: Settings, database_connection: AsyncConnection, valkey_client: Redis
+) -> AsyncIterator[httpx2.AsyncClient]:
+    """A client for the full app, using the test's stores: its database sessions join the test's rolled-back
+    transaction, and it talks to the test Valkey through `valkey_client`, emptied before the test."""
+    async with _client_for(api, settings, _TestStores(database_connection, valkey_client)) as test_client:
         yield test_client
 
 
@@ -93,7 +121,7 @@ async def open_client_with(settings: Settings) -> AsyncIterator[OpenClient]:
     """
     async with AsyncExitStack() as exit_stack:
 
-        async def open_client(**setting_overrides: SecretStr) -> httpx2.AsyncClient:
+        async def open_client(**setting_overrides: object) -> httpx2.AsyncClient:
             changed_settings = settings.model_copy(update=setting_overrides)
             api = build_api(changed_settings)
             _add_test_routes(api)
@@ -103,14 +131,29 @@ async def open_client_with(settings: Settings) -> AsyncIterator[OpenClient]:
 
 
 @asynccontextmanager
-async def _client_for(api: FastAPI, settings: Settings) -> AsyncGenerator[httpx2.AsyncClient]:
+async def _client_for(api: FastAPI, settings: Settings, test_stores: _TestStores | None = None) -> AsyncGenerator[httpx2.AsyncClient]:
     """A client for the full production stack, inside the app's real startup and shutdown.
 
-    The test transport doesn't run them itself, so the client is opened inside the app's lifespan.
+    The test transport doesn't run them itself, so the client is opened inside the app's lifespan. Given test
+    stores, the app uses them in place of the ones it opened.
     """
     transport = httpx2.ASGITransport(app=wrap_with_tracing_and_cors(api, settings))
     async with api.router.lifespan_context(api), httpx2.AsyncClient(transport=transport, base_url="http://test") as test_client:
+        if test_stores is not None:
+            api.state.database_session_factory = _session_factory_joining(test_stores.database_connection)
+            api.state.valkey_client = test_stores.valkey_client
         yield test_client
+
+
+@dataclass(frozen=True)
+class _TestStores:
+    database_connection: AsyncConnection
+    valkey_client: Redis
+
+
+def _session_factory_joining(database_connection: AsyncConnection) -> async_sessionmaker[AsyncSession]:
+    """Sessions inside the connection's transaction: their commits and rollbacks only touch savepoints."""
+    return async_sessionmaker(bind=database_connection, join_transaction_mode="create_savepoint", expire_on_commit=False)
 
 
 def _add_test_routes(api: FastAPI) -> None:
@@ -133,6 +176,10 @@ def _add_store_routes(api: FastAPI) -> None:
         async with database_engine.connect() as connection:
             await connection.execute(text("SET LOCAL statement_timeout = 1"))
             await connection.execute(text("SELECT pg_sleep(1)"))
+
+    @api.get("/_test/admin")
+    async def admin_only(admin_user: AdminUser) -> dict[str, int]:
+        return {"admin_id": admin_user.id}
 
     @api.get("/_test/valkey")
     async def valkey_ping(valkey_client: ValkeyClient) -> dict[str, bool]:

@@ -5,17 +5,18 @@ import sys
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Final
 
 import structlog
 from structlog.typing import EventDict, Processor, WrappedLogger
 
 from app.core.config import LogFormat, LogLevel
 
-TRACING_STATE_KEY = "tracing"
+TRACING_STATE_KEY: Final = "tracing"
 
-UVICORN_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access")
+UVICORN_LOGGERS: Final = ("uvicorn", "uvicorn.error", "uvicorn.access")
 
-RENDERERS: dict[LogFormat, Callable[[], Processor]] = {
+RENDERERS: Final[dict[LogFormat, Callable[[], Processor]]] = {
     LogFormat.TEXT: structlog.dev.ConsoleRenderer,
     LogFormat.JSON: structlog.processors.JSONRenderer,
 }

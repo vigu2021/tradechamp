@@ -1,17 +1,18 @@
 """Postgres: the async SQLAlchemy engine, with timeouts and SQL values kept out of errors and logs."""
 
 import enum
-from typing import Annotated, ClassVar
+from collections.abc import AsyncIterator
+from typing import Annotated, ClassVar, Final
 
 from fastapi import Depends, Request
 from pydantic import SecretStr
 from sqlalchemy import Enum, MetaData
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
-CONNECT_TIMEOUT_SECONDS = 5
-POOL_CHECKOUT_TIMEOUT_SECONDS = 5
-CONSTRAINT_NAMING_CONVENTION = {
+CONNECT_TIMEOUT_SECONDS: Final = 5
+POOL_CHECKOUT_TIMEOUT_SECONDS: Final = 5
+CONSTRAINT_NAMING_CONVENTION: Final = {
     "pk": "%(table_name)s_pkey",
     "uq": "%(table_name)s_%(column_0_N_name)s_key",
     "ix": "%(table_name)s_%(column_0_N_name)s_idx",
@@ -40,7 +41,19 @@ async def get_database_engine(request: Request) -> AsyncEngine:
     return request.app.state.database_engine
 
 
-DatabaseEngine = Annotated[AsyncEngine, Depends(get_database_engine)]
+def create_database_session_factory(database_engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    """The factory for per-request sessions.
+
+    `expire_on_commit=False` keeps loaded rows readable after a commit; otherwise reading `user.id` after
+    signup's commit would try to reload it, which fails in async code.
+    """
+    return async_sessionmaker(database_engine, expire_on_commit=False)
+
+
+async def get_database_session(request: Request) -> AsyncIterator[AsyncSession]:
+    """A session for this request. Code commits it explicitly; anything not committed is rolled back at the end."""
+    async with request.app.state.database_session_factory() as database_session:
+        yield database_session
 
 
 class Base(DeclarativeBase):
@@ -67,3 +80,7 @@ class Base(DeclarativeBase):
             values_callable=lambda members: [member.value for member in members],
         )
     }
+
+
+DatabaseEngine = Annotated[AsyncEngine, Depends(get_database_engine)]
+DatabaseSession = Annotated[AsyncSession, Depends(get_database_session)]

@@ -3,20 +3,22 @@
 from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack, asynccontextmanager
 from functools import partial
+from typing import Final
 
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp
 
+from app.auth.router import router as auth_router
 from app.core.config import Settings, get_settings
-from app.core.db import create_database_engine
+from app.core.db import create_database_engine, create_database_session_factory
 from app.core.errors.handlers import register_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import CORRELATION_ID_HEADER, REQUEST_ID_HEADER, OriginCheckMiddleware, TracingMiddleware
 from app.core.valkey import create_valkey_client
 from app.health.router import router as health_router
 
-PREFLIGHT_CACHE_SECONDS = 600
+PREFLIGHT_CACHE_SECONDS: Final = 600
 
 
 def create_app() -> ASGIApp:
@@ -38,9 +40,11 @@ def build_api(settings: Settings) -> FastAPI:
     until first used) and closed when it stops.
     """
     api = FastAPI(title="Tradechamp", lifespan=partial(_open_and_close_stores, settings=settings))
+    api.state.settings = settings
     api.add_middleware(OriginCheckMiddleware, allowed_origin=settings.web_origin)
     register_error_handlers(api)
     api.include_router(health_router)
+    api.include_router(auth_router)
     return api
 
 
@@ -70,6 +74,7 @@ async def _open_and_close_stores(api: FastAPI, *, settings: Settings) -> AsyncGe
     async with AsyncExitStack() as close_on_exit:
         api.state.database_engine = create_database_engine(settings.database_url)
         close_on_exit.push_async_callback(api.state.database_engine.dispose)
+        api.state.database_session_factory = create_database_session_factory(api.state.database_engine)
         api.state.valkey_client = create_valkey_client(settings.valkey_url)
         close_on_exit.push_async_callback(api.state.valkey_client.aclose)
         yield

@@ -1,0 +1,99 @@
+import hashlib
+import time
+from typing import Final
+
+import anyio
+import pytest
+from redis.asyncio import Redis
+
+from app.auth.sessions import SESSION_LIFETIME_SECONDS, create_session, delete_all_sessions, delete_session, find_session_user_id
+
+pytestmark = pytest.mark.anyio
+
+USER_ID: Final = 42
+INDEX_KEY: Final = f"user:{USER_ID}:sessions"
+RACE_ROUNDS: Final = 20
+
+
+async def test_a_session_finds_its_user_and_stores_only_the_token_hash(valkey_client: Redis) -> None:
+    session_token = await create_session(valkey_client, USER_ID)
+
+    session_hash = hashlib.sha256(session_token.encode()).hexdigest()
+    session_key = f"session:{session_hash}"
+    assert await find_session_user_id(valkey_client, session_token) == USER_ID
+    assert sorted(await _keys_matching(valkey_client, "*")) == [session_key, INDEX_KEY]
+    stored_session = await valkey_client.hgetall(session_key)
+    assert sorted(stored_session) == ["created_at", "user_id"]
+    assert stored_session["user_id"] == str(USER_ID)
+    assert await valkey_client.zrange(INDEX_KEY, 0, -1) == [session_hash]
+    session_expires_at_ms = await valkey_client.pexpiretime(session_key)
+    assert await valkey_client.zscore(INDEX_KEY, session_hash) == session_expires_at_ms
+    assert await valkey_client.pexpiretime(INDEX_KEY) == session_expires_at_ms
+    assert SESSION_LIFETIME_SECONDS - 5 < await valkey_client.ttl(session_key) <= SESSION_LIFETIME_SECONDS
+
+
+async def test_an_unknown_token_has_no_user(valkey_client: Redis) -> None:
+    assert await find_session_user_id(valkey_client, "never-issued") is None
+
+
+async def test_deleting_a_session_twice_is_fine(valkey_client: Redis) -> None:
+    session_token = await create_session(valkey_client, USER_ID)
+
+    await delete_session(valkey_client, session_token)
+    await delete_session(valkey_client, session_token)
+
+    assert await find_session_user_id(valkey_client, session_token) is None
+    assert await valkey_client.zcard(INDEX_KEY) == 0
+
+
+async def test_deleting_all_sessions_ends_every_one(valkey_client: Redis) -> None:
+    session_tokens = [await create_session(valkey_client, USER_ID) for _ in range(3)]
+
+    ended_sessions = await delete_all_sessions(valkey_client, USER_ID)
+
+    assert ended_sessions == len(session_tokens)
+    assert [await find_session_user_id(valkey_client, session_token) for session_token in session_tokens] == [None] * 3
+    assert await valkey_client.exists(INDEX_KEY) == 0
+
+
+async def test_a_new_session_prunes_expired_entries_from_the_index(valkey_client: Redis) -> None:
+    await valkey_client.zadd(INDEX_KEY, {"long-expired-session": (time.time() - 60) * 1000})
+
+    await create_session(valkey_client, USER_ID)
+
+    assert await valkey_client.zscore(INDEX_KEY, "long-expired-session") is None
+    assert await valkey_client.zcard(INDEX_KEY) == 1
+
+
+async def test_a_new_session_never_shortens_the_index_expiry(valkey_client: Redis) -> None:
+    """If Valkey's clock steps back, a new session must not cut short the index of a longer-lived one."""
+    later_than_any_new_session_ms = int((time.time() + SESSION_LIFETIME_SECONDS + 3600) * 1000)
+    await valkey_client.zadd(INDEX_KEY, {"longer-lived-session": later_than_any_new_session_ms})
+    await valkey_client.pexpireat(INDEX_KEY, later_than_any_new_session_ms)
+
+    await create_session(valkey_client, USER_ID)
+
+    assert await valkey_client.pexpiretime(INDEX_KEY) == later_than_any_new_session_ms
+
+
+async def test_logging_out_everywhere_while_logging_in_leaves_no_session_outside_the_index(valkey_client: Redis) -> None:
+    """Every surviving session must be in the index, or a later "log out everywhere" would miss it.
+
+    Zero survivors is fine: "log out everywhere" may run after every login.
+    """
+    for _ in range(RACE_ROUNDS):
+        async with anyio.create_task_group() as task_group:
+            for _ in range(3):
+                task_group.start_soon(create_session, valkey_client, USER_ID)
+            task_group.start_soon(delete_all_sessions, valkey_client, USER_ID)
+            for _ in range(3):
+                task_group.start_soon(create_session, valkey_client, USER_ID)
+
+        surviving_session_keys = await _keys_matching(valkey_client, "session:*")
+        for session_key in surviving_session_keys:
+            assert await valkey_client.zscore(INDEX_KEY, session_key.removeprefix("session:")) is not None
+
+
+async def _keys_matching(valkey_client: Redis, pattern: str) -> list[str]:
+    """The client decodes responses to `str`; the library's type says `bytes | str`, so this narrows it."""
+    return [key.decode() if isinstance(key, bytes) else key for key in await valkey_client.keys(pattern)]

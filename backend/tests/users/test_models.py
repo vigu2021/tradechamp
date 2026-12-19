@@ -1,3 +1,5 @@
+from typing import Final
+
 import psycopg.errors
 import pytest
 from sqlalchemy import text
@@ -6,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.anyio
 
-FAKE_PASSWORD_HASH = "fake-password-hash-6e1f"
+FAKE_PASSWORD_HASH: Final = "fake-password-hash-6e1f"
 
 
 async def test_postgres_refuses_an_unknown_role(database_session: AsyncSession) -> None:
