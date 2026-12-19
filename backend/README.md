@@ -5,6 +5,7 @@ Python API and signal engine for Tradechamp. Built with FastAPI, managed with [u
 ## Prerequisites
 
 - [uv](https://docs.astral.sh/uv/getting-started/installation/). It installs the right Python (3.14) for you.
+- [Docker](https://docs.docker.com/get-started/get-docker/) with Compose, for Postgres and Valkey.
 
 ## Setup
 
@@ -12,7 +13,7 @@ Python API and signal engine for Tradechamp. Built with FastAPI, managed with [u
 cd backend
 uv sync
 cp .env.example .env    # required: holds the database URLs (gitignored)
-docker compose up -d    # from the repo root: Postgres, Valkey and valkey-test
+docker compose up -d --wait    # from the repo root: Postgres, Valkey and valkey-test, ready to use
 uv run alembic upgrade head
 ```
 

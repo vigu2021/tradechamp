@@ -4,7 +4,6 @@ from typing import Any, Protocol
 
 import httpx2
 from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import make_url
 
 from app.core.config import Settings
@@ -31,26 +30,20 @@ class OpenClient(Protocol):
     async def __call__(self, **setting_overrides: SecretStr) -> httpx2.AsyncClient: ...
 
 
-class StoreUrlsForTests(BaseSettings):
-    """The test Postgres and Valkey, from `TEST_DATABASE_URL` and `TEST_VALKEY_URL` (environment or `backend/.env`)."""
-
-    model_config = SettingsConfigDict(env_file=".env", env_prefix="TEST_", extra="ignore")
-
-    database_url: SecretStr
-    valkey_url: SecretStr
-
-
 def make_test_settings() -> Settings:
-    """Settings for tests: the `TEST_` store URLs, never the dev ones from `backend/.env`.
+    """Settings for tests: every setting is read with a `TEST_` prefix (`TEST_DATABASE_URL`, `TEST_VALKEY_URL`),
+    so the dev values in `backend/.env` are never used.
 
-    Raises `ValueError` unless `TEST_DATABASE_URL` names a database ending in `_test`, since tests drop its tables.
+    Raises `ValueError` unless `TEST_DATABASE_URL` names a database ending in `_test` and has no query options
+    (`?dbname=` would override the name), since tests drop its tables.
     """
-    store_urls = StoreUrlsForTests()
-    database_name = make_url(store_urls.database_url.get_secret_value()).database or ""
-    if not database_name.endswith("_test"):
-        message = f"TEST_DATABASE_URL must name a database ending in _test, got {database_name!r}"
+    test_settings = Settings(_env_prefix="TEST_", web_origin=WEB_ORIGIN)
+    test_database_url = make_url(test_settings.database_url.get_secret_value())
+    database_name = test_database_url.database or ""
+    if not database_name.endswith("_test") or test_database_url.query:
+        message = f"TEST_DATABASE_URL must name a database ending in _test, with no query options; got {database_name!r}"
         raise ValueError(message)
-    return Settings(_env_file=None, web_origin=WEB_ORIGIN, database_url=store_urls.database_url, valkey_url=store_urls.valkey_url)
+    return test_settings
 
 
 def assert_error(response: httpx2.Response, http_status: int, code: str) -> dict[str, Any]:

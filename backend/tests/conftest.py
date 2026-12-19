@@ -90,13 +90,19 @@ def _add_test_routes(api: FastAPI) -> None:
 
 
 def _add_store_routes(api: FastAPI) -> None:
-    """Routes that use Postgres or Valkey, to test what happens when one is unreachable."""
+    """Routes that use Postgres or Valkey, to test what happens when one is unreachable or a query fails."""
 
     @api.get("/_test/postgres")
     async def postgres_query(database_engine: DatabaseEngine) -> dict[str, int]:
         async with database_engine.connect() as connection:
             selected = await connection.execute(text("SELECT 1"))
             return {"value": selected.scalar_one()}
+
+    @api.get("/_test/postgres-cancelled-query")
+    async def postgres_cancelled_query(database_engine: DatabaseEngine) -> None:
+        async with database_engine.connect() as connection:
+            await connection.execute(text("SET LOCAL statement_timeout = 1"))
+            await connection.execute(text("SELECT pg_sleep(1)"))
 
     @api.get("/_test/valkey")
     async def valkey_ping(valkey_client: ValkeyClient) -> dict[str, bool]:
