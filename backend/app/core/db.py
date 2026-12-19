@@ -1,4 +1,4 @@
-"""Postgres: the async SQLAlchemy engine (timeouts, SQL values kept out of errors and logs) and telling outages from failed queries."""
+"""Postgres: the async SQLAlchemy engine (timeouts, SQL values kept out of errors and logs) and telling "unavailable" from failed queries."""
 
 import enum
 from collections.abc import AsyncIterator
@@ -101,13 +101,14 @@ async def get_database_session_factory(request: Request) -> async_sessionmaker[A
     return request.app.state.database_session_factory
 
 
-def is_postgres_outage(exception: Exception) -> bool:
-    """Postgres couldn't be reached, the connection dropped, or every pooled connection was busy.
+def is_postgres_unavailable(exception: Exception) -> bool:
+    """Postgres can't serve this request right now, so retrying shortly may work: it couldn't be reached, the
+    connection dropped (an outage), or every pooled connection stayed busy (our own overload, with Postgres fine).
 
-    An error Postgres answered with (a deadlock, a cancelled query, a broken constraint) is not an outage: it's a bug in
-    how we use it, told apart by its SQLSTATE code.
+    An error Postgres answered with (a deadlock, a cancelled query, a broken constraint) is not unavailability: it's a
+    bug in how we use it, told apart by its SQLSTATE code.
     """
-    # Every pooled connection was busy.
+    # Every pooled connection stayed busy for the whole wait: we're overloaded, Postgres itself is fine.
     if isinstance(exception, sqlalchemy.exc.TimeoutError):
         return True
 

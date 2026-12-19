@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.core.db import is_postgres_outage, postgres_sqlstate
+from app.core.db import is_postgres_unavailable, postgres_sqlstate
 from app.core.errors.codes import AppError, CoreError
 from app.core.errors.response import FieldError, error_response
 
@@ -65,9 +65,10 @@ async def _handle_http_exception(request: Request, http_exception: StarletteHTTP
 
 
 async def _handle_postgres_error(request: Request, exception: Exception) -> JSONResponse:
-    """Postgres couldn't be reached (an outage: 503), or answered with an error (a bug: 500)."""
-    # Postgres couldn't be reached, or every pooled connection was busy.
-    if is_postgres_outage(exception):
+    """Postgres can't serve the request right now (503: unreachable, or no free pooled connection), or answered with
+    an error (500: a bug). `exception_type` in the log tells the two 503s apart: `OperationalError` or `TimeoutError`."""
+    # Postgres couldn't be reached, or every pooled connection stayed busy.
+    if is_postgres_unavailable(exception):
         log.warning("store_unavailable", store="postgres", exception_type=type(exception).__name__)
         return error_response(request.scope, CoreError.SERVICE_UNAVAILABLE)
 

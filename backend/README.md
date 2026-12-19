@@ -112,6 +112,7 @@ uv run tradechamp create-admin you@example.com
 - Request bodies over 64 KiB are refused with 413 before they are parsed. That one answer is Starlette's plain text, not the error shape.
 - Every response has `X-Request-ID` and `X-Correlation-ID` headers, CORS preflights included. The same IDs appear on every log line of that request, so an error can be found in the logs.
 - Every request except `GET`, `HEAD` and `OPTIONS` needs an `Origin` header equal to `WEB_ORIGIN`. With curl: `-H "Origin: http://localhost:3000"`.
+- A 503 from Postgres logs `store_unavailable` with its `exception_type`: `OperationalError` means Postgres couldn't be reached; `TimeoutError` means every pooled connection stayed busy for 5 s, so look for slow requests or connections held too long, not at Postgres. Any other Postgres error is a bug: 500, logged as `unhandled_exception` with its `sqlstate`.
 - Logs never hold exception messages, request bodies or raw paths: exceptions are logged by type, the types of their causes and stack frames (plus the `sqlstate` code for a Postgres error, such as `40P01` for a deadlock), and the access line logs the route template (`/users/{user_id}`).
 
 ## Checks
