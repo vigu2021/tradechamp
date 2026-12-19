@@ -60,6 +60,19 @@ def register_error_handlers(api: FastAPI) -> None:
     api.exception_handler(Exception)(_handle_unexpected_error)
 
 
+def is_postgres_query_error(exception: Exception) -> bool:
+    """An error Postgres answered with that isn't an outage, such as a deadlock or a cancelled query: a bug, not an outage.
+
+    A refused connection has no SQLSTATE (Postgres never answered), so it stays an outage.
+    """
+    driver_error = getattr(exception, "orig", None)
+    return (
+        isinstance(driver_error, psycopg.Error)
+        and driver_error.sqlstate is not None
+        and not isinstance(driver_error, POSTGRES_OUTAGE_ERRORS)
+    )
+
+
 async def _handle_app_error(request: Request, app_error: AppError) -> JSONResponse:
     return error_response(request.scope, app_error.error_code)
 
@@ -90,7 +103,7 @@ async def _handle_store_outage(request: Request, exception: Exception) -> JSONRe
     A Postgres error carrying any other SQLSTATE (a deadlock, a cancelled query) is a bug, not an outage,
     so it gets the 500 answer and is logged with its stack frames.
     """
-    if _is_postgres_query_error(exception):
+    if is_postgres_query_error(exception):
         return await _handle_unexpected_error(request, exception)
     log.warning("store_unavailable", store=_store_name(exception), exception_type=type(exception).__name__)
     return error_response(request.scope, CoreError.SERVICE_UNAVAILABLE)
@@ -100,19 +113,6 @@ async def _handle_unexpected_error(request: Request, exception: Exception) -> JS
     """Log the exception (the logging setup keeps only its type and stack frames), then answer 500."""
     log.error("unhandled_exception", exc_info=exception)
     return error_response(request.scope, CoreError.INTERNAL_ERROR)
-
-
-def _is_postgres_query_error(exception: Exception) -> bool:
-    """An error Postgres answered with that isn't an outage, such as a deadlock or a cancelled query: a bug, not an outage.
-
-    A refused connection has no SQLSTATE (Postgres never answered), so it stays an outage.
-    """
-    driver_error = getattr(exception, "orig", None)
-    return (
-        isinstance(driver_error, psycopg.Error)
-        and driver_error.sqlstate is not None
-        and not isinstance(driver_error, POSTGRES_OUTAGE_ERRORS)
-    )
 
 
 def _store_name(exception: Exception) -> str:
