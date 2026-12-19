@@ -9,7 +9,10 @@ Signal generator + portfolio tracker. Big picture: `docs/specs/2026-12-18-tradec
 - Write a plan (`docs/plans/<date>-<task>.md`) only for big tasks: many files, several sessions, or a tricky order of steps. For small tasks, list the planned commits in chat instead.
 - The owner is learning the codebase: explain what each task builds and why, in plain words.
 - Size commits by judgment: a small task is usually one commit. Don't show tiny intermediate steps, but keep each review small: if a change would touch more than about 8 files, split it into smaller commits, or check with the owner before writing it.
+- Each task gets a GitHub issue and its own branch, `<issue number>-<short-slug>`, cut from an up-to-date `master`. Never commit to `master` directly.
+- Every issue has a type (Feature: new behaviour; Bug: something broken; Task: chores, upgrades, docs), area labels (`backend`, `web`, `infra`; `documentation` for doc-only work) and a milestone. Milestones follow the v1 spec's big steps (Foundation, then Signals, Portfolio, Deployment), each created when its work starts. The pull request gets the same labels and milestone.
 - Before each commit, tell the owner the change is ready to review; they review it themselves in GitHub Desktop. Never open the diff pane for them. Commit only after they approve.
+- When the branch is done, push it and open a pull request that says `Closes #<issue>`. The owner merges it on GitHub.
 - Don't start the next task until the owner says so.
 
 ## Code conventions (backend and web)
