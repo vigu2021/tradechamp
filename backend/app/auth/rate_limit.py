@@ -1,5 +1,6 @@
 """Login and signup rate limits: attempt counters in Valkey, counted before the slow password hash or check."""
 
+import ipaddress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -74,8 +75,28 @@ async def reserve_signup_attempt(valkey_client: Redis, *, ip: str) -> bool:
 
 
 def _login_keys(email: str, ip: str) -> list[str]:
-    return [f"login_attempts:ip:{ip}", f"login_attempts:email_and_ip:{email}:{ip}", f"login_attempts:email:{email}"]
+    client = _rate_limited_client(ip)
+    return [f"login_attempts:ip:{client}", f"login_attempts:email_and_ip:{email}:{client}", f"login_attempts:email:{email}"]
 
 
 def _signup_ip_key(ip: str) -> str:
-    return f"signup_attempts:ip:{ip}"
+    return f"signup_attempts:ip:{_rate_limited_client(ip)}"
+
+
+def _rate_limited_client(ip: str) -> str:
+    """The client an IP counts as: the IP itself, or for IPv6 its /64 network, the usual unit a provider assigns,
+    within which addresses can be rotated freely. Devices sharing a /64 share its limits, like devices behind one
+    IPv4 address. Anything that isn't an IP counts as given."""
+    try:
+        address = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+
+    if isinstance(address, ipaddress.IPv4Address):
+        return ip
+
+    # An IPv4 client on a dual-stack socket arrives as ::ffff:a.b.c.d: count it as that IPv4 address.
+    if address.ipv4_mapped is not None:
+        return str(address.ipv4_mapped)
+
+    return str(ipaddress.IPv6Network((address, 64), strict=False))

@@ -42,11 +42,12 @@ async def test_a_stranger_blocked_on_an_email_does_not_block_its_owner(valkey_cl
 
 
 async def test_an_email_is_blocked_from_every_ip_after_its_limit_across_ips(valkey_client: Redis) -> None:
-    for number in range(MAX_ATTEMPTS_PER_EMAIL // MAX_ATTEMPTS_PER_EMAIL_AND_IP):
-        for _ in range(MAX_ATTEMPTS_PER_EMAIL_AND_IP):
-            await reserve_login_attempt(valkey_client, email=EMAIL, ip=f"10.0.0.{number}")
+    allowed = [
+        (await reserve_login_attempt(valkey_client, email=EMAIL, ip=f"10.0.0.{number}")).allowed
+        for number in range(MAX_ATTEMPTS_PER_EMAIL + 1)
+    ]
 
-    assert not (await reserve_login_attempt(valkey_client, email=EMAIL, ip=OTHER_IP)).allowed
+    assert allowed == [True] * MAX_ATTEMPTS_PER_EMAIL + [False]
 
 
 async def test_attempts_refused_from_one_ip_do_not_count_against_the_email(valkey_client: Redis) -> None:
@@ -54,6 +55,47 @@ async def test_attempts_refused_from_one_ip_do_not_count_against_the_email(valke
         await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
 
     assert await valkey_client.get(EMAIL_KEY) == str(MAX_ATTEMPTS_PER_EMAIL_AND_IP)
+
+
+async def test_attempts_refused_during_an_outage_leave_no_lockout_once_taken_back(valkey_client: Redis) -> None:
+    """Logins that answered 503 are taken back; the ones refused meanwhile must not have counted either."""
+    let_through = [await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP) for _ in range(MAX_ATTEMPTS_PER_EMAIL_AND_IP)]
+    for _ in range(MAX_ATTEMPTS_PER_EMAIL_AND_IP):
+        await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
+
+    for login_attempt in let_through:
+        await take_back_login_attempt(valkey_client, login_attempt, email=EMAIL, ip=IP, succeeded=False)
+
+    assert (await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)).allowed
+
+
+async def test_a_counted_attempt_never_extends_its_window(valkey_client: Redis) -> None:
+    await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
+    for key in LOGIN_KEYS:
+        await valkey_client.pexpire(key, 60_000)
+
+    await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
+
+    for key in LOGIN_KEYS:
+        assert 0 < await valkey_client.pttl(key) <= 60_000
+
+
+@pytest.mark.parametrize(
+    ("first_ip", "second_ip", "shares_a_limit"),
+    [
+        ("2001:db8:1:2::1", "2001:db8:1:2:ffff::9", True),
+        ("::ffff:203.0.113.7", "203.0.113.7", True),
+        ("2001:db8:1:2::1", "2001:db8:1:3::1", False),
+    ],
+    ids=["ipv6-same-64-network", "ipv4-mapped-ipv6", "ipv6-other-64-network"],
+)
+async def test_ipv6_addresses_count_per_64_network(valkey_client: Redis, first_ip: str, second_ip: str, *, shares_a_limit: bool) -> None:
+    for number in range(MAX_ATTEMPTS_PER_IP):
+        await reserve_login_attempt(valkey_client, email=f"user{number}@example.com", ip=first_ip)
+
+    login_attempt = await reserve_login_attempt(valkey_client, email=EMAIL, ip=second_ip)
+
+    assert login_attempt.allowed is not shares_a_limit
 
 
 async def test_an_ip_is_blocked_after_its_limit_across_emails(valkey_client: Redis) -> None:
@@ -133,6 +175,19 @@ async def test_a_take_back_after_the_counters_expired_creates_no_negative_counte
     await take_back_login_attempt(valkey_client, login_attempt, email=EMAIL, ip=IP, succeeded=False)
 
     assert await valkey_client.exists(*LOGIN_KEYS) == 0
+
+
+@pytest.mark.parametrize("succeeded", [False, True], ids=["could-not-check", "succeeded"])
+async def test_a_take_back_checks_each_counters_window_on_its_own(valkey_client: Redis, *, succeeded: bool) -> None:
+    """Only the email-and-IP window has moved on: its new attempt stays, the other two counters give one back."""
+    login_attempt = await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
+    await valkey_client.pexpire(EMAIL_AND_IP_KEY, 1)
+    await anyio.sleep(0.05)
+    await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
+
+    await take_back_login_attempt(valkey_client, login_attempt, email=EMAIL, ip=IP, succeeded=succeeded)
+
+    assert [await valkey_client.get(key) for key in LOGIN_KEYS] == ["1", "1", "1"]
 
 
 async def test_a_take_back_never_takes_an_attempt_from_the_next_window(valkey_client: Redis) -> None:

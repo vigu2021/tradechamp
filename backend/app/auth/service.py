@@ -66,7 +66,8 @@ async def sign_up(database_session: AsyncSession, valkey_client: Redis, *, email
 async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email: str, password: str, browser: Browser) -> SignedInUser:
     """Check the password and create a session, ending the browser's previous session if it had one.
 
-    The attempt is counted before the password is checked, and stays counted only if the password is wrong.
+    The attempt is counted before the password is checked; once let through, it stays counted only if the password
+    is wrong.
     Raises `AppError` with `AuthError.TOO_MANY_ATTEMPTS` or `AuthError.INVALID_CREDENTIALS`.
     """
     normalized_email = normalize_email(email)

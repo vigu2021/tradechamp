@@ -29,7 +29,9 @@ erDiagram
 
 `<token_hash>` is the SHA-256 of the cookie token: the raw token is never stored.
 
-Login counters count an attempt before its password is checked. A login that succeeds, or whose password couldn't be checked (a 503), takes its attempt back, only from windows it was counted in.
+Login counters count an attempt before its password is checked; a counter already at its limit refuses without counting. A login that succeeds, or whose password couldn't be checked (a 503), takes its attempt back, only from windows it was counted in.
+
+In rate-limit keys, `<ip>` is the client's IPv4 address, or for IPv6 its /64 network (`2001:db8:1:2::/64`), the usual unit a provider assigns, within which addresses can be rotated freely. Devices sharing a /64 share its limits, like devices behind one IPv4 address.
 
 Multi-step logic that reads and then writes runs as Lua scripts (`app/<feature>/lua/*.lua`), so nothing can run in between.
 
