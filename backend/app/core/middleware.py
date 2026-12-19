@@ -82,9 +82,7 @@ class OriginCheckMiddleware:
             and scope["method"] not in SAFE_METHODS
             and Headers(scope=scope).get("origin") != self.allowed_origin
         ):
-            await error_response(scope, CoreError.ORIGIN_NOT_ALLOWED)(
-                scope, receive, send
-            )
+            await error_response(scope, CoreError.ORIGIN_NOT_ALLOWED)(scope, receive, send)
             return
         await self.app(scope, receive, send)
 
@@ -102,9 +100,7 @@ class _ResponseTracker:
         if is_response_start:
             response_headers = MutableHeaders(scope=message)
             response_headers.append(REQUEST_ID_HEADER, self._tracing_ids.request_id)
-            response_headers.append(
-                CORRELATION_ID_HEADER, self._tracing_ids.correlation_id
-            )
+            response_headers.append(CORRELATION_ID_HEADER, self._tracing_ids.correlation_id)
         await self._send(message)
         if is_response_start:
             self.status = message["status"]

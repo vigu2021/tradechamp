@@ -70,9 +70,7 @@ def configure_logging(log_format: LogFormat, log_level: LogLevel) -> None:
     logging.getLogger("uvicorn.access").disabled = True
 
 
-def _keep_only_exception_type_and_frames(
-    _logger: WrappedLogger, _method_name: str, event_dict: EventDict
-) -> EventDict:
+def _keep_only_exception_type_and_frames(_logger: WrappedLogger, _method_name: str, event_dict: EventDict) -> EventDict:
     exc_info = event_dict.pop("exc_info", None)
     if exc_info is True:
         exc_info = sys.exc_info()

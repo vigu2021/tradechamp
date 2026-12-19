@@ -81,9 +81,7 @@ def error_response(
             fields=field_errors,
         )
     )
-    return JSONResponse(
-        error_body.model_dump(exclude_none=True), status_code=error_code.http_status
-    )
+    return JSONResponse(error_body.model_dump(exclude_none=True), status_code=error_code.http_status)
 
 
 CUSTOM_VALIDATOR_ERROR_TYPES = frozenset({"value_error", "assertion_error"})
@@ -108,14 +106,9 @@ async def _handle_app_error(request: Request, app_error: AppError) -> JSONRespon
     return error_response(request.scope, app_error.error_code)
 
 
-async def _handle_validation_error(
-    request: Request, validation_exception: RequestValidationError
-) -> JSONResponse:
+async def _handle_validation_error(request: Request, validation_exception: RequestValidationError) -> JSONResponse:
     validation_errors = validation_exception.errors()
-    is_malformed_json = any(
-        validation_error["type"] == "json_invalid"
-        for validation_error in validation_errors
-    )
+    is_malformed_json = any(validation_error["type"] == "json_invalid" for validation_error in validation_errors)
     if is_malformed_json:
         return error_response(request.scope, CoreError.BAD_REQUEST)
     field_errors = [
@@ -125,26 +118,18 @@ async def _handle_validation_error(
         )
         for validation_error in validation_errors
     ]
-    return error_response(
-        request.scope, CoreError.VALIDATION_ERROR, field_errors=field_errors
-    )
+    return error_response(request.scope, CoreError.VALIDATION_ERROR, field_errors=field_errors)
 
 
-async def _handle_http_exception(
-    request: Request, http_exception: StarletteHTTPException
-) -> JSONResponse:
-    error_code = CORE_ERRORS_BY_HTTP_STATUS.get(
-        http_exception.status_code, CoreError.HTTP_ERROR
-    )
+async def _handle_http_exception(request: Request, http_exception: StarletteHTTPException) -> JSONResponse:
+    error_code = CORE_ERRORS_BY_HTTP_STATUS.get(http_exception.status_code, CoreError.HTTP_ERROR)
     http_error_response = error_response(request.scope, error_code)
     http_error_response.status_code = http_exception.status_code
     http_error_response.headers.update(http_exception.headers or {})
     return http_error_response
 
 
-async def _handle_unexpected_error(
-    request: Request, exception: Exception
-) -> JSONResponse:
+async def _handle_unexpected_error(request: Request, exception: Exception) -> JSONResponse:
     """Log the exception (the logging setup keeps only its type and stack frames), then answer 500."""
     log.error("unhandled_exception", exc_info=exception)
     return error_response(request.scope, CoreError.INTERNAL_ERROR)

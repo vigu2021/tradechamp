@@ -127,9 +127,7 @@ def test_error_codes_are_unique_across_features() -> None:
     _import_every_feature_errors_module()
 
     codes = [
-        member.code
-        for feature_errors in ErrorCode.__subclasses__()
-        for member in feature_errors.__members__.values()
+        member.code for feature_errors in ErrorCode.__subclasses__() for member in feature_errors.__members__.values()
     ]
 
     assert len(codes) == len(set(codes))
