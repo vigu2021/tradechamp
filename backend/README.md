@@ -82,7 +82,7 @@ Read from environment variables or `backend/.env` (gitignored); see `.env.exampl
 
 | Endpoint | Does |
 |---|---|
-| `POST /auth/signup` | Create a viewer account and log in. 409 `email_taken` if the email has an account |
+| `POST /auth/signup` | Create a viewer account and log in. 409 `email_taken` if the email has an account; 429 `too_many_attempts` after 10 signups per IP in an hour |
 | `POST /auth/login` | Log in. 401 `invalid_credentials`; 429 `too_many_attempts` after 5 tries per email or 20 per IP in 15 minutes |
 | `POST /auth/logout` | End this browser's session. Works even if it already ended |
 | `POST /auth/logout-all` | End every session of the logged-in user |
@@ -91,7 +91,7 @@ Read from environment variables or `backend/.env` (gitignored); see `.env.exampl
 - The session travels in the `__Host-tradechamp_session` cookie (`Secure`, `HttpOnly`, `SameSite=Lax`, 7 days from login); the `__Host-` prefix stops other subdomains from planting one. With `SESSION_COOKIE_SECURE=false` (local plain HTTP, where browsers refuse that prefix) it is `tradechamp_session`. A user keeps at most 20 sessions: a new login logs out the oldest. Logging in or signing up again ends the browser's previous session. Valkey stores only the token's SHA-256, so a leaked Valkey copy can't be used to log in. Keys: `docs/database.md`.
 - Routes that need a login take `CurrentUser`; admin-only routes take `AdminUser` (403 `forbidden` for viewers). Both are in `app/auth/dependencies.py`. Both give the route an `AuthenticatedUser` (`id`, `email`, `role`): a plain value, not the database row, looked up in a short session of its own. Both mark the response `Cache-Control: no-store`, so no logged-in page is ever cached.
 - If Valkey is down, auth answers 503 `service_unavailable`, never "logged out": the cookie is kept, so the session works again when Valkey is back.
-- Passwords are hashed with argon2 in worker threads, at most 4 at once, so hashing never slows other requests.
+- Passwords are hashed with argon2 in worker threads, at most 5 at once (each takes 64 MiB), so hashing never slows other requests. A request waits at most 5 s for a free slot, then gets 503 `service_unavailable`.
 
 ## Admin accounts
 
@@ -112,7 +112,7 @@ uv run tradechamp create-admin you@example.com
 - Request bodies over 64 KiB are refused with 413 before they are parsed. That one answer is Starlette's plain text, not the error shape.
 - Every response has `X-Request-ID` and `X-Correlation-ID` headers, CORS preflights included. The same IDs appear on every log line of that request, so an error can be found in the logs.
 - Every request except `GET`, `HEAD` and `OPTIONS` needs an `Origin` header equal to `WEB_ORIGIN`. With curl: `-H "Origin: http://localhost:3000"`.
-- Logs never hold exception messages, request bodies or raw paths: exceptions are logged by type and stack frames, and the access line logs the route template (`/users/{user_id}`).
+- Logs never hold exception messages, request bodies or raw paths: exceptions are logged by type, the types of their causes and stack frames (plus the `sqlstate` code for a Postgres error, such as `40P01` for a deadlock), and the access line logs the route template (`/users/{user_id}`).
 
 ## Checks
 

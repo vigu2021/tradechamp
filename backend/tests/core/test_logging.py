@@ -62,6 +62,22 @@ async def test_access_line_carries_the_route_and_tracing_ids(client: httpx2.Asyn
     assert crash_line["exception_type"] == "RuntimeError"
 
 
+async def test_a_postgres_error_is_logged_with_its_code_and_cause_types(
+    client: httpx2.AsyncClient, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Codes and class names tell a deadlock from a timeout, without any message text that could hold values."""
+    configure_logging(LogFormat.JSON, "INFO")
+
+    await client.get("/_test/postgres-cancelled-query")
+
+    log_lines = [json.loads(log_line) for log_line in capsys.readouterr().err.splitlines()]
+    error_line = next(log_line for log_line in log_lines if log_line["event"] == "unhandled_exception")
+    assert error_line["exception_type"] == "OperationalError"
+    assert error_line["exception_causes"] == ["QueryCanceled"]
+    assert error_line["sqlstate"] == "57014"
+    assert "statement timeout" not in json.dumps(error_line)
+
+
 async def test_auth_events_and_the_access_line_carry_the_user_id(client: httpx2.AsyncClient, capsys: pytest.CaptureFixture[str]) -> None:
     configure_logging(LogFormat.JSON, "INFO")
 

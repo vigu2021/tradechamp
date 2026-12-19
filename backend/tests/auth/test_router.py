@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from app.auth import service
 from app.auth.dependencies import SECURE_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME, SessionCookieWriter
 from app.auth.passwords import hash_password, password_matches
-from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL
+from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL, MAX_SIGNUPS_PER_IP
 from app.auth.sessions import MAX_SESSIONS_PER_USER, create_login_session, find_login_session_user_id
 from app.core.config import Settings
 from app.users.models import Role, User
@@ -52,6 +52,14 @@ async def test_signup_refuses_a_taken_email(client: httpx2.AsyncClient) -> None:
     await _sign_up(client, EMAIL, PASSWORD)
 
     assert_error(await _sign_up(client, "BOB@example.com", PASSWORD), 409, "email_taken")
+
+
+async def test_signup_is_refused_past_the_signups_allowed_per_ip(client: httpx2.AsyncClient, database_session: AsyncSession) -> None:
+    for signup_number in range(MAX_SIGNUPS_PER_IP):
+        await _sign_up(client, f"user{signup_number}@example.com", PASSWORD)
+
+    assert_error(await _sign_up(client, EMAIL, PASSWORD), 429, "too_many_attempts")
+    assert await database_session.scalar(select(User.id).where(User.email == EMAIL)) is None
 
 
 async def test_signup_refuses_a_short_password(client: httpx2.AsyncClient) -> None:
@@ -291,7 +299,7 @@ async def test_the_login_check_leaves_the_routes_session_untouched_and_is_never_
 @pytest.mark.parametrize(
     ("path", "method", "error_statuses"),
     [
-        ("/auth/signup", "post", {"403", "409", "422", "503"}),
+        ("/auth/signup", "post", {"403", "409", "422", "429", "503"}),
         ("/auth/login", "post", {"401", "403", "422", "429", "503"}),
         ("/auth/logout", "post", {"403", "503"}),
         ("/auth/logout-all", "post", {"401", "403", "503"}),

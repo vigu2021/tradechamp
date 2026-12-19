@@ -1,4 +1,4 @@
-"""Login rate limit: attempt counters per email and per IP in Valkey, counted before the password check."""
+"""Login and signup rate limits: attempt counters in Valkey, counted before the slow password hash or check."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,6 +9,8 @@ from redis.asyncio import Redis
 MAX_ATTEMPTS_PER_EMAIL: Final = 5
 MAX_ATTEMPTS_PER_IP: Final = 20
 ATTEMPT_WINDOW_SECONDS: Final = 15 * 60
+MAX_SIGNUPS_PER_IP: Final = 10
+SIGNUP_WINDOW_SECONDS: Final = 60 * 60
 
 RESERVE_LOGIN_ATTEMPT_SCRIPT: Final = (Path(__file__).parent / "lua" / "reserve_login_attempt.lua").read_text()
 RELEASE_LOGIN_ATTEMPTS_SCRIPT: Final = (Path(__file__).parent / "lua" / "release_login_attempts.lua").read_text()
@@ -43,9 +45,26 @@ async def release_login_attempts(valkey_client: Redis, login_attempt: LoginAttem
     )
 
 
+async def reserve_signup_attempt(valkey_client: Redis, *, ip: str) -> bool:
+    """Count one signup attempt for the IP, before the password is hashed. False if over `MAX_SIGNUPS_PER_IP`.
+
+    Every attempt counts, successful or not: this limits how fast accounts are created, not password guessing.
+    The window starts at the first attempt; counting and starting it are one step (MULTI/EXEC).
+    """
+    async with valkey_client.pipeline(transaction=True) as pipeline:
+        pipeline.incr(_signup_ip_key(ip))
+        pipeline.expire(_signup_ip_key(ip), SIGNUP_WINDOW_SECONDS, nx=True)
+        signup_attempts, _ = await pipeline.execute()
+    return signup_attempts <= MAX_SIGNUPS_PER_IP
+
+
 def _email_key(email: str) -> str:
     return f"login_attempts:email:{email}"
 
 
 def _ip_key(ip: str) -> str:
     return f"login_attempts:ip:{ip}"
+
+
+def _signup_ip_key(ip: str) -> str:
+    return f"signup_attempts:ip:{ip}"

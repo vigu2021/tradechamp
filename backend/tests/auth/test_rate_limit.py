@@ -4,7 +4,15 @@ import anyio
 import pytest
 from redis.asyncio import Redis
 
-from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL, MAX_ATTEMPTS_PER_IP, release_login_attempts, reserve_login_attempt
+from app.auth.rate_limit import (
+    MAX_ATTEMPTS_PER_EMAIL,
+    MAX_ATTEMPTS_PER_IP,
+    MAX_SIGNUPS_PER_IP,
+    SIGNUP_WINDOW_SECONDS,
+    release_login_attempts,
+    reserve_login_attempt,
+    reserve_signup_attempt,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -101,3 +109,11 @@ async def test_a_release_never_takes_an_attempt_from_the_next_window(valkey_clie
     await release_login_attempts(valkey_client, login_attempt, email=EMAIL, ip=IP)
 
     assert await valkey_client.get(IP_KEY) == "1"
+
+
+async def test_signups_are_limited_per_ip_within_one_window(valkey_client: Redis) -> None:
+    allowed_signups = [await reserve_signup_attempt(valkey_client, ip=IP) for _ in range(MAX_SIGNUPS_PER_IP + 1)]
+
+    assert allowed_signups == [True] * MAX_SIGNUPS_PER_IP + [False]
+    assert await reserve_signup_attempt(valkey_client, ip="10.0.0.2")
+    assert 0 < await valkey_client.ttl(f"signup_attempts:ip:{IP}") <= SIGNUP_WINDOW_SECONDS
