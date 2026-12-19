@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.errors import AuthError
 from app.auth.passwords import hash_password, password_matches
 from app.auth.rate_limit import release_login_attempts, reserve_login_attempt
-from app.auth.sessions import create_session, delete_all_sessions, delete_session
+from app.auth.sessions import create_login_session, delete_all_login_sessions, delete_login_session
 from app.core.errors.codes import AppError
 from app.users.models import Role, User
 from app.users.service import create_user, find_user_by_email, normalize_email
@@ -22,31 +22,43 @@ log = structlog.get_logger()
 
 
 @dataclass(frozen=True)
+class Browser:
+    """The browser making the request: its IP, and the session token its cookie holds, if any."""
+
+    ip: str
+    session_token: str | None
+
+
+@dataclass(frozen=True)
 class SignedInUser:
     user: User
     session_token: str
 
 
-async def sign_up(database_session: AsyncSession, valkey_client: Redis, *, email: str, password: str, ip: str) -> SignedInUser:
-    """Create a viewer and log them in.
+async def sign_up(database_session: AsyncSession, valkey_client: Redis, *, email: str, password: str, browser: Browser) -> SignedInUser:
+    """Create a viewer and log them in, ending the browser's previous session if it had one.
 
-    The user is committed only after the session exists in Valkey: if Valkey fails, the request ends
-    without a commit, so no user is left behind and a retry works. Raises `AppError(UserError.EMAIL_TAKEN)`.
+    The user is committed only after every Valkey step: if Valkey fails, the request ends without a commit, so
+    no user is left behind and a retry works. Raises `AppError(UserError.EMAIL_TAKEN)`.
     """
     password_hash = await hash_password(password)
     user = await create_user(database_session, email=email, password_hash=password_hash, role=Role.VIEWER)
 
-    # Commit only once the session exists, so a Valkey failure leaves no user behind.
-    session_token = await create_session(valkey_client, user.id)
+    # End the session the browser's cookie holds before creating the new one: nothing could end it later, and a user
+    # at the session limit keeps every other device.
+    await end_login_session(valkey_client, session_token=browser.session_token, ip=browser.ip)
+
+    # Commit only once the Valkey steps are done, so a Valkey failure leaves no user behind.
+    session_token = await create_login_session(valkey_client, user.id)
     await database_session.commit()
 
     structlog.contextvars.bind_contextvars(user_id=user.id)
-    log.info("signup", user_id=user.id, ip=ip)
+    log.info("signup", user_id=user.id, ip=browser.ip)
     return SignedInUser(user=user, session_token=session_token)
 
 
-async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email: str, password: str, ip: str) -> SignedInUser:
-    """Check the password and create a session.
+async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email: str, password: str, browser: Browser) -> SignedInUser:
+    """Check the password and create a session, ending the browser's previous session if it had one.
 
     The attempt is counted before the password is checked, and stays counted if the login fails.
     An unknown email still runs a password check, so timing doesn't reveal which emails have accounts.
@@ -56,9 +68,9 @@ async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email:
     normalized_email = normalize_email(email)
 
     # Count the attempt first, so parallel attempts can't all slip under the limit.
-    login_attempt = await reserve_login_attempt(valkey_client, email=normalized_email, ip=ip)
+    login_attempt = await reserve_login_attempt(valkey_client, email=normalized_email, ip=browser.ip)
     if not login_attempt.allowed:
-        log.info("login_blocked", ip=ip)
+        log.info("login_blocked", ip=browser.ip)
         raise AppError(AuthError.TOO_MANY_ATTEMPTS)
 
     # Load the user, then close the session: the password check is slow CPU work, and holding a pooled connection
@@ -70,26 +82,31 @@ async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email:
     password_verified = await password_matches(password, user.password_hash if user is not None else None)
 
     if user is None:
-        log.info("login_failed", ip=ip)
+        log.info("login_failed", ip=browser.ip)
         raise AppError(AuthError.INVALID_CREDENTIALS)
 
     if not password_verified:
-        log.info("login_failed", user_id=user.id, ip=ip)
+        log.info("login_failed", user_id=user.id, ip=browser.ip)
         raise AppError(AuthError.INVALID_CREDENTIALS)
 
-    await release_login_attempts(valkey_client, login_attempt, email=normalized_email, ip=ip)
-    session_token = await create_session(valkey_client, user.id)
+    await release_login_attempts(valkey_client, login_attempt, email=normalized_email, ip=browser.ip)
+
+    # End the session the browser's cookie holds before creating the new one: nothing could end it later, and a user
+    # at the session limit keeps every other device.
+    await end_login_session(valkey_client, session_token=browser.session_token, ip=browser.ip)
+    session_token = await create_login_session(valkey_client, user.id)
+
     structlog.contextvars.bind_contextvars(user_id=user.id)
-    log.info("login", user_id=user.id, ip=ip)
+    log.info("login", user_id=user.id, ip=browser.ip)
     return SignedInUser(user=user, session_token=session_token)
 
 
-async def log_out(valkey_client: Redis, *, session_token: str | None, ip: str) -> None:
+async def end_login_session(valkey_client: Redis, *, session_token: str | None, ip: str) -> None:
     """End one browser's session. Does nothing if there is none, and only a session it really ended is logged."""
     if session_token is None:
         return
 
-    ended_user_id = await delete_session(valkey_client, session_token)
+    ended_user_id = await delete_login_session(valkey_client, session_token)
     if ended_user_id is None:
         return
 
@@ -97,9 +114,9 @@ async def log_out(valkey_client: Redis, *, session_token: str | None, ip: str) -
     log.info("logout", user_id=ended_user_id, ip=ip)
 
 
-async def log_out_everywhere(valkey_client: Redis, *, user_id: int, ip: str) -> None:
+async def end_all_login_sessions(valkey_client: Redis, *, user_id: int, ip: str) -> None:
     """End every session of the user, in all browsers."""
-    ended_sessions = await delete_all_sessions(valkey_client, user_id)
+    ended_sessions = await delete_all_login_sessions(valkey_client, user_id)
     log.info("logout_all", user_id=user_id, ip=ip, ended_sessions=ended_sessions)
 
 

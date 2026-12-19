@@ -2,8 +2,9 @@
 # They run on every push to master, and on pull requests that change the backend.
 name: Backend
 
-# No `paths` filter here: `checks` is required for merging, and a workflow skipped by a filter never reports.
-# The `changes` job decides instead. When `checks` is skipped, GitHub counts it as passed.
+# No `paths` filter here: a workflow skipped by a filter never reports, so it can't be required for merging.
+# The `changes` job decides whether `checks` runs, and `backend-required` (the check required for merging) always
+# runs and reports the outcome.
 on:
   pull_request:
   push:
@@ -11,6 +12,8 @@ on:
 
 permissions:
   contents: read
+
+# Actions are pinned by commit SHA, with the version in a comment: a tag can be moved to other code.
 
 # A newer push to the same pull request cancels its older run. Each push to master gets a group of its own (its
 # commit), so no merge's run is ever cancelled or made to wait.
@@ -26,7 +29,7 @@ jobs:
     outputs:
       backend_changed: ${{ steps.compare.outputs.backend_changed }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - id: compare
@@ -78,8 +81,8 @@ jobs:
           --health-cmd "valkey-cli ping"
           --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2, pinned: a tag can be moved
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           working-directory: backend
           enable-cache: true
@@ -88,3 +91,20 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run ty check
       - run: uv run pytest
+
+  # The check required for merging. It always runs, and passes only if `changes` worked and `checks` passed or was
+  # skipped because the backend didn't change. Requiring `checks` itself would let a failed `changes` job through:
+  # `checks` would then be skipped, which GitHub counts as passed.
+  backend-required:
+    needs: [changes, checks]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          CHECKS_RESULT: ${{ needs.checks.result }}
+        run: |
+          echo "changes: $CHANGES_RESULT, checks: $CHECKS_RESULT"
+          [ "$CHANGES_RESULT" = "success" ] || exit 1
+          [ "$CHECKS_RESULT" = "success" ] || [ "$CHECKS_RESULT" = "skipped" ]

@@ -8,16 +8,16 @@ import anyio
 import httpx2
 import pytest
 from alembic import command
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, SecretStr, field_validator
 from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.auth.dependencies import AdminUser
+from app.auth.dependencies import AdminUser, get_current_user
 from app.core.config import LogFormat, Settings
-from app.core.db import DatabaseEngine, create_database_engine
+from app.core.db import DatabaseEngine, DatabaseSession, create_database_engine
 from app.core.errors.codes import AppError, CoreError
 from app.core.logging import configure_logging
 from app.core.valkey import ValkeyClient, create_valkey_client
@@ -180,6 +180,11 @@ def _add_store_routes(api: FastAPI) -> None:
     @api.get("/_test/admin")
     async def admin_only(admin_user: AdminUser) -> dict[str, int]:
         return {"admin_id": admin_user.id}
+
+    @api.get("/_test/logged-in-transaction", dependencies=[Depends(get_current_user)])
+    async def logged_in_transaction(database_session: DatabaseSession) -> dict[str, bool]:
+        """Whether the route's own session has a transaction open once the login check has run (it shouldn't)."""
+        return {"in_transaction": database_session.in_transaction()}
 
     @api.get("/_test/valkey")
     async def valkey_ping(valkey_client: ValkeyClient) -> dict[str, bool]:

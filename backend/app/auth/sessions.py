@@ -19,7 +19,7 @@ CREATE_SESSION_SCRIPT: Final = (Path(__file__).parent / "lua" / "create_session.
 LOGOUT_ALL_SCRIPT: Final = (Path(__file__).parent / "lua" / "logout_all.lua").read_text()
 
 
-async def create_session(valkey_client: Redis, user_id: int) -> str:
+async def create_login_session(valkey_client: Redis, user_id: int) -> str:
     """Store a new session for the user and return its token, for the cookie.
 
     One step (`create_session.lua`), timed by Valkey's clock: the session and its index entry expire at the
@@ -35,7 +35,7 @@ async def create_session(valkey_client: Redis, user_id: int) -> str:
     return session_token
 
 
-async def find_session_user_id(valkey_client: Redis, session_token: str) -> int | None:
+async def find_login_session_user_id(valkey_client: Redis, session_token: str) -> int | None:
     """The user ID the session belongs to, or None if it expired, was logged out or never existed."""
     session_hash = _hash_token(session_token)
     user_id = await valkey_client.hget(_session_key(session_hash), "user_id")
@@ -44,7 +44,7 @@ async def find_session_user_id(valkey_client: Redis, session_token: str) -> int 
     return int(user_id)
 
 
-async def delete_session(valkey_client: Redis, session_token: str) -> int | None:
+async def delete_login_session(valkey_client: Redis, session_token: str) -> int | None:
     """Log out one session. Returns the ID of the user it belonged to, or None if it was already gone."""
     session_hash = _hash_token(session_token)
     stored_user_id = await valkey_client.hget(_session_key(session_hash), "user_id")
@@ -63,8 +63,8 @@ async def delete_session(valkey_client: Redis, session_token: str) -> int | None
     return user_id
 
 
-async def delete_all_sessions(valkey_client: Redis, user_id: int) -> int:
-    """Log out every session of the user, in one step (`logout_all.lua`). Returns how many there were."""
+async def delete_all_login_sessions(valkey_client: Redis, user_id: int) -> int:
+    """Log out every session of the user, in one step (`logout_all.lua`). Returns how many sessions it ended."""
     return await valkey_client.register_script(LOGOUT_ALL_SCRIPT)(keys=[_index_key(user_id)])
 
 
