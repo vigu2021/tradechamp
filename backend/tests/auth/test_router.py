@@ -1,0 +1,181 @@
+import httpx2
+import pytest
+from redis.asyncio import Redis
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+
+from app.auth.dependencies import SESSION_COOKIE_NAME
+from app.auth.passwords import hash_password
+from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL
+from app.users.models import Role, User
+from app.users.service import create_user
+from tests.helpers import ORIGIN_HEADERS, UNREACHABLE_VALKEY_URL, OpenClient, assert_error
+
+pytestmark = pytest.mark.anyio
+
+EMAIL = "bob@example.com"
+PASSWORD = "a long enough password"
+
+
+async def test_signup_creates_a_viewer_and_logs_in(client: httpx2.AsyncClient) -> None:
+    response = await _sign_up(client, EMAIL, PASSWORD)
+
+    assert response.status_code == 201
+    assert response.json() == {"id": response.json()["id"], "email": EMAIL, "role": "viewer"}
+    set_cookie = response.headers["set-cookie"]
+    assert set_cookie.startswith(f"{SESSION_COOKIE_NAME}=")
+    for cookie_attribute in ("HttpOnly", "Max-Age=2592000", "Path=/", "SameSite=lax"):
+        assert cookie_attribute in set_cookie
+    assert "Secure" not in set_cookie
+    assert (await client.get("/auth/me")).json()["email"] == EMAIL
+
+
+async def test_signup_cannot_choose_a_role(client: httpx2.AsyncClient) -> None:
+    response = await client.post("/auth/signup", json={"email": EMAIL, "password": PASSWORD, "role": "admin"}, headers=ORIGIN_HEADERS)
+
+    assert response.json()["role"] == "viewer"
+
+
+async def test_signup_refuses_a_taken_email(client: httpx2.AsyncClient) -> None:
+    await _sign_up(client, EMAIL, PASSWORD)
+
+    assert_error(await _sign_up(client, "BOB@example.com", PASSWORD), 409, "email_taken")
+
+
+async def test_signup_refuses_a_short_password(client: httpx2.AsyncClient) -> None:
+    error_object = assert_error(await _sign_up(client, EMAIL, "too short"), 422, "validation_error")
+
+    assert [field_error["field"] for field_error in error_object["fields"]] == ["password"]
+
+
+async def test_the_session_cookie_is_secure_when_the_setting_is_on(open_client_with: OpenClient) -> None:
+    """Checked on logout, which writes the cookie without touching a store: this app isn't in the test's transaction."""
+    secure_client = await open_client_with(session_cookie_secure=True)
+
+    response = await secure_client.post("/auth/logout", headers=ORIGIN_HEADERS)
+
+    assert "Secure" in response.headers["set-cookie"]
+
+
+async def test_login_with_the_right_password_sets_a_new_session(client: httpx2.AsyncClient) -> None:
+    await _sign_up(client, EMAIL, PASSWORD)
+    client.cookies.clear()
+
+    response = await _log_in(client, " Bob@Example.com", PASSWORD)
+
+    assert response.status_code == 200
+    assert response.json()["email"] == EMAIL
+    assert (await client.get("/auth/me")).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("email", "password"), [(EMAIL, "the wrong password"), ("nobody@example.com", PASSWORD)], ids=["wrong-password", "unknown-email"]
+)
+async def test_login_refuses_wrong_credentials_the_same_way(client: httpx2.AsyncClient, email: str, password: str) -> None:
+    await _sign_up(client, EMAIL, PASSWORD)
+    client.cookies.clear()
+
+    assert_error(await _log_in(client, email, password), 401, "invalid_credentials")
+
+
+async def test_login_is_blocked_after_too_many_attempts_even_with_the_right_password(client: httpx2.AsyncClient) -> None:
+    await _sign_up(client, EMAIL, PASSWORD)
+    for _ in range(MAX_ATTEMPTS_PER_EMAIL):
+        await _log_in(client, EMAIL, "the wrong password")
+
+    assert_error(await _log_in(client, EMAIL, PASSWORD), 429, "too_many_attempts")
+
+
+async def test_me_without_a_valid_session_is_not_authenticated(client: httpx2.AsyncClient) -> None:
+    assert_error(await client.get("/auth/me"), 401, "not_authenticated")
+    client.cookies.set(SESSION_COOKIE_NAME, "never-issued")
+    assert_error(await client.get("/auth/me"), 401, "not_authenticated")
+
+
+async def test_me_is_never_cached(client: httpx2.AsyncClient) -> None:
+    await _sign_up(client, EMAIL, PASSWORD)
+
+    assert (await client.get("/auth/me")).headers["cache-control"] == "no-store"
+
+
+async def test_an_expired_session_is_not_authenticated(client: httpx2.AsyncClient, valkey_client: Redis) -> None:
+    await _sign_up(client, EMAIL, PASSWORD)
+
+    for session_key in await valkey_client.keys("session:*"):
+        await valkey_client.delete(session_key)
+
+    assert_error(await client.get("/auth/me"), 401, "not_authenticated")
+
+
+async def test_logout_ends_the_session_and_works_twice(client: httpx2.AsyncClient) -> None:
+    await _sign_up(client, EMAIL, PASSWORD)
+    session_token = client.cookies[SESSION_COOKIE_NAME]
+
+    first_logout = await client.post("/auth/logout", headers=ORIGIN_HEADERS)
+    client.cookies.set(SESSION_COOKIE_NAME, session_token)
+    second_logout = await client.post("/auth/logout", headers=ORIGIN_HEADERS)
+
+    assert [first_logout.status_code, second_logout.status_code] == [204, 204]
+    assert "Max-Age=0" in first_logout.headers["set-cookie"]
+    assert_error(await client.get("/auth/me"), 401, "not_authenticated")
+
+
+async def test_logout_all_ends_every_session_of_the_user(client: httpx2.AsyncClient) -> None:
+    await _sign_up(client, EMAIL, PASSWORD)
+    first_token = client.cookies[SESSION_COOKIE_NAME]
+    await _log_in(client, EMAIL, PASSWORD)
+
+    response = await client.post("/auth/logout-all", headers=ORIGIN_HEADERS)
+
+    assert response.status_code == 204
+    client.cookies.set(SESSION_COOKIE_NAME, first_token)
+    assert_error(await client.get("/auth/me"), 401, "not_authenticated")
+
+
+async def test_logout_all_needs_a_login(client: httpx2.AsyncClient) -> None:
+    assert_error(await client.post("/auth/logout-all", headers=ORIGIN_HEADERS), 401, "not_authenticated")
+
+
+async def test_admin_routes_refuse_viewers_and_accept_admins(client: httpx2.AsyncClient, database_session: AsyncSession) -> None:
+    await _sign_up(client, EMAIL, PASSWORD)
+    assert_error(await client.get("/_test/admin"), 403, "forbidden")
+
+    admin = await create_user(database_session, email="admin@example.com", password_hash=await hash_password(PASSWORD), role=Role.ADMIN)
+    await _log_in(client, "admin@example.com", PASSWORD)
+
+    assert (await client.get("/_test/admin")).json() == {"admin_id": admin.id}
+
+
+async def test_auth_answers_503_and_keeps_the_cookie_when_valkey_is_down(open_client_with: OpenClient) -> None:
+    """An outage is never treated as "logged out": the cookie stays, so the session works again when Valkey is back."""
+    valkey_down_client = await open_client_with(valkey_url=UNREACHABLE_VALKEY_URL)
+    valkey_down_client.cookies.set(SESSION_COOKIE_NAME, "a-session-token")
+
+    me_response = await valkey_down_client.get("/auth/me")
+    login_response = await _log_in(valkey_down_client, EMAIL, PASSWORD)
+
+    assert_error(me_response, 503, "service_unavailable")
+    assert_error(login_response, 503, "service_unavailable")
+    assert "set-cookie" not in me_response.headers
+
+
+async def test_signup_with_valkey_down_leaves_no_user_behind(open_client_with: OpenClient, database_engine: AsyncEngine) -> None:
+    """This app commits for real (not in a test transaction), so a user left behind would really be saved."""
+    email = "valkey-down@example.com"
+    valkey_down_client = await open_client_with(valkey_url=UNREACHABLE_VALKEY_URL)
+    try:
+        assert_error(await _sign_up(valkey_down_client, email, PASSWORD), 503, "service_unavailable")
+
+        async with database_engine.connect() as connection:
+            assert await connection.scalar(select(User.id).where(User.email == email)) is None
+    finally:
+        async with database_engine.begin() as connection:
+            await connection.execute(delete(User).where(User.email == email))
+
+
+async def _sign_up(client: httpx2.AsyncClient, email: str, password: str) -> httpx2.Response:
+    return await client.post("/auth/signup", json={"email": email, "password": password}, headers=ORIGIN_HEADERS)
+
+
+async def _log_in(client: httpx2.AsyncClient, email: str, password: str) -> httpx2.Response:
+    return await client.post("/auth/login", json={"email": email, "password": password}, headers=ORIGIN_HEADERS)

@@ -31,7 +31,7 @@ FAKE_SECRETS = (FAKE_EMAIL, FAKE_NOT_AN_EMAIL, FAKE_PASSWORD, FAKE_SHORT_PASSWOR
 class OpenClient(Protocol):
     """The `open_client_with` fixture: a client for an app with some settings replaced."""
 
-    async def __call__(self, **setting_overrides: SecretStr) -> httpx2.AsyncClient: ...
+    async def __call__(self, **setting_overrides: object) -> httpx2.AsyncClient: ...
 
 
 def make_test_settings() -> Settings:
@@ -41,7 +41,7 @@ def make_test_settings() -> Settings:
     Raises `ValueError` unless `TEST_DATABASE_URL` names a database ending in `_test` and has no query options
     (`?dbname=` would override the name), since tests drop its tables.
     """
-    test_settings = Settings(_env_prefix="TEST_", web_origin=WEB_ORIGIN)
+    test_settings = Settings(_env_prefix="TEST_", web_origin=WEB_ORIGIN, session_cookie_secure=False)
     test_database_url = make_url(test_settings.database_url.get_secret_value())
     database_name = test_database_url.database or ""
     if not database_name.endswith("_test") or test_database_url.query:

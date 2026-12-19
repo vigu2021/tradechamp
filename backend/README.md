@@ -68,6 +68,22 @@ Read from environment variables or `backend/.env` (gitignored); see `.env.exampl
 | `TEST_DATABASE_URL`, `TEST_VALKEY_URL` | required by the tests | The test database and `valkey-test`; tests never use the two above |
 | `LOG_FORMAT` | `text` | `text` (coloured console) or `json` (one object per line) |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+| `SESSION_COOKIE_SECURE` | `true` | Send the session cookie only over HTTPS. Set `false` locally, where the API runs on plain HTTP |
+
+## Auth
+
+| Endpoint | Does |
+|---|---|
+| `POST /auth/signup` | Create a viewer account and log in. 409 `email_taken` if the email has an account |
+| `POST /auth/login` | Log in. 401 `invalid_credentials`; 429 `too_many_attempts` after 5 tries per email or 20 per IP in 15 minutes |
+| `POST /auth/logout` | End this browser's session. Works even if it already ended |
+| `POST /auth/logout-all` | End every session of the logged-in user |
+| `GET /auth/me` | The logged-in user, or 401 `not_authenticated` |
+
+- The session travels in the `tradechamp_session` cookie (`HttpOnly`, `SameSite=Lax`, 30 days). Valkey stores only the token's SHA-256, so a leaked Valkey copy can't be used to log in. Keys: `docs/database.md`.
+- Routes that need a login take `CurrentUser`; admin-only routes take `AdminUser` (403 `forbidden` for viewers). Both are in `app/auth/dependencies.py`.
+- If Valkey is down, auth answers 503 `service_unavailable`, never "logged out": the cookie is kept, so the session works again when Valkey is back.
+- Passwords are hashed with argon2 in worker threads, at most 4 at once, so hashing never slows other requests.
 
 ## Errors and logging
 
@@ -92,6 +108,7 @@ backend/
 ├── app/                # application code (installed as the `app` package)
 │   ├── main.py         # `create_app()`: the FastAPI app wrapped in CORS, then tracing
 │   ├── core/           # shared plumbing: settings, errors, logging, middleware
+│   ├── auth/           # signup, login, sessions, rate limit; Lua scripts in auth/lua/
 │   ├── health/         # /health: checks Postgres and Valkey
 │   └── users/          # the users table, its queries (crud.py), and creating and finding users
 ├── migrations/         # Alembic: `env.py`, and `versions/` with one file per database change

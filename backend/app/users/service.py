@@ -27,5 +27,9 @@ async def create_user(database_session: AsyncSession, *, email: str, password_ha
     return created_user
 
 
+async def find_user_by_id(database_session: AsyncSession, user_id: int) -> User | None:
+    return await crud.select_user_by_id(database_session, user_id)
+
+
 async def find_user_by_email(database_session: AsyncSession, email: str) -> User | None:
     return await crud.select_user_by_email(database_session, normalize_email(email))

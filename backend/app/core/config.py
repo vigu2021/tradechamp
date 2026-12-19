@@ -2,8 +2,9 @@
 
 from enum import StrEnum
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
+from fastapi import Depends, Request
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -32,9 +33,18 @@ class Settings(BaseSettings):
     valkey_url: SecretStr
     log_format: LogFormat = LogFormat.TEXT
     log_level: LogLevel = "INFO"
+    session_cookie_secure: bool = True
 
 
 @lru_cache
 def get_settings() -> Settings:
     """Return the settings, loaded once per process."""
     return Settings()
+
+
+async def get_app_settings(request: Request) -> Settings:
+    """The settings the app was built with (see `main.py`), so tests can run it with their own."""
+    return request.app.state.settings
+
+
+AppSettings = Annotated[Settings, Depends(get_app_settings)]

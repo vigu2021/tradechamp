@@ -52,6 +52,21 @@ async def test_access_line_carries_the_route_and_tracing_ids(client: httpx2.Asyn
     assert crash_line["exception_type"] == "RuntimeError"
 
 
+async def test_auth_events_and_the_access_line_carry_the_user_id(client: httpx2.AsyncClient, capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(LogFormat.JSON, "INFO")
+
+    signup_response = await client.post("/auth/signup", json={"email": FAKE_EMAIL, "password": FAKE_PASSWORD}, headers=ORIGIN_HEADERS)
+    await client.get("/auth/me")
+
+    user_id = signup_response.json()["id"]
+    log_lines = [json.loads(log_line) for log_line in capsys.readouterr().err.splitlines()]
+    signup_line = next(log_line for log_line in log_lines if log_line["event"] == "signup")
+    me_access_line = next(log_line for log_line in log_lines if log_line.get("route") == "/auth/me")
+    assert signup_line["user_id"] == user_id
+    assert signup_line["ip"] == "127.0.0.1"
+    assert me_access_line["user_id"] == user_id
+
+
 def test_log_level_also_applies_to_uvicorn_loggers(capsys: pytest.CaptureFixture[str]) -> None:
     uvicorn_error_logger = logging.getLogger("uvicorn.error")
     uvicorn_error_logger.setLevel(logging.INFO)
@@ -77,8 +92,12 @@ async def _trigger_every_kind_of_failure(client: httpx2.AsyncClient) -> None:
         ),
         await client.get("/_test/crash", headers=SECRET_HEADERS),
         await client.get(f"/users/{FAKE_EMAIL}", headers=SECRET_HEADERS),
+        await client.post("/auth/signup", json={"email": FAKE_EMAIL, "password": FAKE_PASSWORD}, headers=SECRET_HEADERS),
+        await client.post("/auth/signup", json={"email": FAKE_EMAIL, "password": FAKE_PASSWORD}, headers=SECRET_HEADERS),
+        await client.post("/auth/login", json={"email": FAKE_EMAIL, "password": f"wrong-{FAKE_PASSWORD}"}, headers=SECRET_HEADERS),
+        await client.get("/auth/me", headers={"Cookie": f"tradechamp_session={FAKE_SESSION_TOKEN}"}),
     ]
-    assert [response.status_code for response in responses] == [422, 422, 400, 500, 404]
+    assert [response.status_code for response in responses] == [422, 422, 400, 500, 404, 201, 409, 401, 401]
 
 
 def _log_a_library_exception() -> None:
