@@ -56,6 +56,14 @@ Rules for migrations:
 - **Write renames by hand** (`op.alter_column(..., new_column_name=...)`, `op.rename_table(...)`). Autogenerate sees a rename as "drop the old one, add a new one", which deletes the data.
 - **Write CHECK constraint changes and data changes by hand.** Autogenerate never detects a changed CHECK, and it can't move data between shapes.
 
+## Database sessions
+
+- **One session per request.** A route takes `DatabaseSession`; its transaction starts at the first query. Anything not committed is rolled back when the request ends.
+- **Only the outermost step of a user action commits** (`sign_up`, `log_in`, `create_admin`: what a route, job or the CLI calls). Building blocks that other services call (`create_user`, `find_user_by_email`) take the caller's session and never commit or close it, so they can be combined: the caller commits once every step has worked.
+- **Short transactions.** Never keep one open across slow work that isn't Postgres (a password check, an HTTP call, a long computation): the service ends it first, as `log_in` does before checking the password. Postgres ends any transaction left idle for 10 s, so a mistake fails loudly instead of starving the connection pool.
+- **Long work runs as a job**, not inside a request: backtests, Binance snapshots, notifications. The request starts it and answers at once; the job opens its own short sessions.
+- **Auth hands routes a value, not a row.** `CurrentUser` is an `AuthenticatedUser`, looked up in its own short session, so the route's session is untouched. Most routes only need `current_user.id`; code that changes the user loads the row through `users/service.py`.
+
 ## Settings
 
 Read from environment variables or `backend/.env` (gitignored); see `.env.example`. Settings that differ per environment have no default and must be set: the app refuses to start without them. In deployment they come from the environment, never a file in the repo.
@@ -81,7 +89,7 @@ Read from environment variables or `backend/.env` (gitignored); see `.env.exampl
 | `GET /auth/me` | The logged-in user, or 401 `not_authenticated` |
 
 - The session travels in the `__Host-tradechamp_session` cookie (`Secure`, `HttpOnly`, `SameSite=Lax`, 7 days from login); the `__Host-` prefix stops other subdomains from planting one. With `SESSION_COOKIE_SECURE=false` (local plain HTTP, where browsers refuse that prefix) it is `tradechamp_session`. A user keeps at most 20 sessions: a new login logs out the oldest. Logging in or signing up again ends the browser's previous session. Valkey stores only the token's SHA-256, so a leaked Valkey copy can't be used to log in. Keys: `docs/database.md`.
-- Routes that need a login take `CurrentUser`; admin-only routes take `AdminUser` (403 `forbidden` for viewers). Both are in `app/auth/dependencies.py`. Either one ends the user lookup's database transaction before the route runs, and marks the response `Cache-Control: no-store`, so no logged-in page is ever cached.
+- Routes that need a login take `CurrentUser`; admin-only routes take `AdminUser` (403 `forbidden` for viewers). Both are in `app/auth/dependencies.py`. Both give the route an `AuthenticatedUser` (`id`, `email`, `role`): a plain value, not the database row, looked up in a short session of its own. Both mark the response `Cache-Control: no-store`, so no logged-in page is ever cached.
 - If Valkey is down, auth answers 503 `service_unavailable`, never "logged out": the cookie is kept, so the session works again when Valkey is back.
 - Passwords are hashed with argon2 in worker threads, at most 4 at once, so hashing never slows other requests.
 

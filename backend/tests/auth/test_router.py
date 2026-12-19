@@ -213,8 +213,9 @@ async def test_over_https_the_session_cookie_has_the_host_prefix(
     assert_error(await client.get("/auth/me", headers={"Cookie": f"{SESSION_COOKIE_NAME}={session_token}"}), 401, "not_authenticated")
 
 
-async def test_logged_in_requests_end_their_lookup_transaction_and_are_never_cached(client: httpx2.AsyncClient) -> None:
-    """A slow logged-in route must not hold a pooled connection, and one user's page must never be cached for the next."""
+async def test_the_login_check_leaves_the_routes_session_untouched_and_is_never_cached(client: httpx2.AsyncClient) -> None:
+    """The user lookup uses a session of its own, so it opens no transaction a slow route would then hold; and one
+    user's page must never be cached for the next."""
     await _sign_up(client, EMAIL, PASSWORD)
 
     response = await client.get("/_test/logged-in-transaction")

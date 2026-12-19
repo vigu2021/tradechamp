@@ -1,5 +1,6 @@
 """Route dependencies: who is logged in, and whether they are an admin."""
 
+from dataclasses import dataclass
 from typing import Annotated, Final
 
 import structlog
@@ -9,10 +10,10 @@ from app.auth.errors import AuthError
 from app.auth.service import Browser
 from app.auth.sessions import SESSION_LIFETIME_SECONDS, find_session_user_id
 from app.core.config import AppSettings, Settings
-from app.core.db import DatabaseSession
+from app.core.db import DatabaseSessionFactory
 from app.core.errors.codes import AppError
 from app.core.valkey import ValkeyClient
-from app.users.models import Role, User
+from app.users.models import Role
 from app.users.service import find_user_by_id
 
 SESSION_COOKIE_NAME: Final = "tradechamp_session"
@@ -20,13 +21,27 @@ SECURE_SESSION_COOKIE_NAME: Final = f"__Host-{SESSION_COOKIE_NAME}"
 UNKNOWN_CLIENT_IP: Final = "unknown"
 
 
+@dataclass(frozen=True)
+class AuthenticatedUser:
+    """Who is logged in, as auth vouches for it: a plain value, not a database row.
+
+    Routes use it to know who is calling (`id`, mostly to filter by owner). Code that changes the user itself
+    loads the row through `users/service.py`.
+    """
+
+    id: int
+    email: str
+    role: Role
+
+
 async def get_current_user(
-    response: Response, database_session: DatabaseSession, valkey_client: ValkeyClient, session_token: SessionToken
-) -> User:
+    response: Response, database_session_factory: DatabaseSessionFactory, valkey_client: ValkeyClient, session_token: SessionToken
+) -> AuthenticatedUser:
     """The logged-in user. Their ID is added to every log line of the request, including the access line.
 
-    The lookup's transaction is ended at once, so a slow route never holds a pooled connection for it, and the
-    response is marked `no-store`: a page for one user is never cached for the next.
+    The user is looked up in a short session of its own, closed before the route runs, so the route's own
+    `DatabaseSession` is untouched until the route queries. The response is marked `no-store`: a page for one
+    user is never cached for the next.
 
     Raises `AppError(AuthError.NOT_AUTHENTICATED)` when there is no valid session. If Valkey is down, its
     connection error propagates and becomes a 503: an outage is never treated as "logged out".
@@ -40,20 +55,18 @@ async def get_current_user(
         raise AppError(AuthError.NOT_AUTHENTICATED)
 
     # The session points at a user that no longer exists (deleted, or signup's commit failed).
-    user = await find_user_by_id(database_session, user_id)
+    async with database_session_factory() as lookup_session:
+        user = await find_user_by_id(lookup_session, user_id)
     if user is None:
         raise AppError(AuthError.NOT_AUTHENTICATED)
 
-    # End the lookup's transaction (the user stays loaded: `expire_on_commit=False`); later queries start a new one.
-    await database_session.commit()
+    # Logged in: never cache the answer, and tag every log line of this request with the user.
     response.headers["Cache-Control"] = "no-store"
-
-    # Logged in: tag every log line of this request with the user.
     structlog.contextvars.bind_contextvars(user_id=user.id)
-    return user
+    return AuthenticatedUser(id=user.id, email=user.email, role=user.role)
 
 
-async def require_admin(current_user: CurrentUser) -> User:
+async def require_admin(current_user: CurrentUser) -> AuthenticatedUser:
     """The logged-in user, if an admin. Raises `AppError(AuthError.FORBIDDEN)` for anyone else."""
     if current_user.role is not Role.ADMIN:
         raise AppError(AuthError.FORBIDDEN)
@@ -100,7 +113,7 @@ class SessionCookieWriter:
 
 # What routes put in their signatures. Annotations are read lazily (Python 3.14), so these can sit below their use.
 SessionToken = Annotated[str | None, Depends(get_session_token)]
-CurrentUser = Annotated[User, Depends(get_current_user)]
-AdminUser = Annotated[User, Depends(require_admin)]
+CurrentUser = Annotated[AuthenticatedUser, Depends(get_current_user)]
+AdminUser = Annotated[AuthenticatedUser, Depends(require_admin)]
 SessionCookie = Annotated[SessionCookieWriter, Depends()]
 BrowserMakingRequest = Annotated[Browser, Depends(browser_from_request)]

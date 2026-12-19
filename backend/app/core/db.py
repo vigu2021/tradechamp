@@ -78,6 +78,11 @@ async def get_database_session(request: Request) -> AsyncIterator[AsyncSession]:
         yield database_session
 
 
+async def get_database_session_factory(request: Request) -> async_sessionmaker[AsyncSession]:
+    """The app's session factory, for code that needs a short session of its own, apart from the request's."""
+    return request.app.state.database_session_factory
+
+
 def is_postgres_query_error(exception: Exception) -> bool:
     """An error Postgres answered with that isn't an outage, such as a deadlock or a cancelled query: a bug, not an outage.
 
@@ -119,3 +124,4 @@ class Base(DeclarativeBase):
 
 DatabaseEngine = Annotated[AsyncEngine, Depends(get_database_engine)]
 DatabaseSession = Annotated[AsyncSession, Depends(get_database_session)]
+DatabaseSessionFactory = Annotated[async_sessionmaker[AsyncSession], Depends(get_database_session_factory)]

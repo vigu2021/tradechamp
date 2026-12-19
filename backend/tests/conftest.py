@@ -183,7 +183,7 @@ def _add_store_routes(api: FastAPI) -> None:
 
     @api.get("/_test/logged-in-transaction", dependencies=[Depends(get_current_user)])
     async def logged_in_transaction(database_session: DatabaseSession) -> dict[str, bool]:
-        """Whether the user lookup's transaction is still open once the route runs (FastAPI gives both the same session)."""
+        """Whether the route's own session has a transaction open once the login check has run (it shouldn't)."""
         return {"in_transaction": database_session.in_transaction()}
 
     @api.get("/_test/valkey")
