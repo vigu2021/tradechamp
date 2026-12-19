@@ -1,4 +1,4 @@
-"""The Tradechamp API: `api` is the FastAPI app, `app` is what Uvicorn serves (`api` plus its outer layers)."""
+"""The Tradechamp API. Uvicorn serves `create_app()`: the FastAPI app (`build_api`) plus its outer layers."""
 
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
@@ -16,6 +16,18 @@ from app.core.middleware import (
 from app.health.router import router as health_router
 
 PREFLIGHT_CACHE_SECONDS = 600
+
+
+def create_app() -> ASGIApp:
+    """Build the app Uvicorn serves: `uvicorn app.main:create_app --factory`.
+
+    Settings are read and logging set up only here, when the server starts, so importing this
+    module (as the tests do) needs no `.env`. Raises a validation error if a setting is missing.
+    """
+    settings = get_settings()
+    configure_logging(settings.log_format, settings.log_level)
+    api = build_api(settings)
+    return wrap_with_tracing_and_cors(api, settings)
 
 
 def build_api(settings: Settings) -> FastAPI:
@@ -45,9 +57,3 @@ def wrap_with_tracing_and_cors(api: FastAPI, settings: Settings) -> ASGIApp:
         max_age=PREFLIGHT_CACHE_SECONDS,
     )
     return TracingMiddleware(cors_api)
-
-
-settings = get_settings()
-configure_logging(settings.log_format, settings.log_level)
-api = build_api(settings)
-app = wrap_with_tracing_and_cors(api, settings)
