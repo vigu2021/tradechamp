@@ -1,8 +1,10 @@
 """Shared test values and assertions."""
 
+from pathlib import Path
 from typing import Any, Protocol
 
 import httpx2
+from alembic.config import Config
 from pydantic import SecretStr
 from sqlalchemy import make_url
 
@@ -20,6 +22,8 @@ FAKE_CRASH_MESSAGE = "fake-crash-detail-e8d0"
 UNREACHABLE_STORE_CREDENTIALS = "nobody:nothing"
 UNREACHABLE_DATABASE_URL = SecretStr(f"postgresql+psycopg://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/nothing")
 UNREACHABLE_VALKEY_URL = SecretStr(f"redis://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/0")
+
+PYPROJECT_FILE = Path(__file__).parents[1] / "pyproject.toml"
 
 FAKE_SECRETS = (FAKE_EMAIL, FAKE_NOT_AN_EMAIL, FAKE_PASSWORD, FAKE_SHORT_PASSWORD, FAKE_SESSION_TOKEN, FAKE_CRASH_MESSAGE)
 
@@ -44,6 +48,11 @@ def make_test_settings() -> Settings:
         message = f"TEST_DATABASE_URL must name a database ending in _test, with no query options; got {database_name!r}"
         raise ValueError(message)
     return test_settings
+
+
+def alembic_config_for_test_database() -> Config:
+    """Alembic's settings from `pyproject.toml`, pointed at the test database (see `migrations/env.py`)."""
+    return Config(toml_file=PYPROJECT_FILE, attributes={"database_url": make_test_settings().database_url})
 
 
 def assert_error(response: httpx2.Response, http_status: int, code: str) -> dict[str, Any]:
