@@ -47,13 +47,14 @@ class Base(DeclarativeBase):
     """Base for every table model, in `app/<feature>/models.py`. Each model is also listed in `app/models.py`.
 
     Constraints and indexes are named by `CONSTRAINT_NAMING_CONVENTION`, in Postgres's own style (`users_pkey`,
-    `users_email_key`), so migrations can always find them by name to change or drop them.
+    `users_email_key`), so migrations can always find them by name to change or drop them. Never change the
+    convention: migrations compute enum CHECK names from it when they run, so a change would give new databases
+    different names than existing ones.
 
     A column typed with a Python enum (`role: Mapped[Role]`) is a `VARCHAR` with no length limit (the same as `text`
     in Postgres) holding the members' values, with a CHECK allowing only those values. Not a native Postgres enum,
     whose values are hard to change. The CHECK is named after the enum class (`Role` gives `users_role_check`), so
     two columns of the same enum in one table each need their own name: `mapped_column(Enum(Role, name="..."))`.
-    Migrations write the name out (`op.f("users_role_check")`), so they don't depend on this convention later.
     """
 
     metadata = MetaData(naming_convention=CONSTRAINT_NAMING_CONVENTION)

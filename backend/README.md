@@ -46,7 +46,7 @@ uv run alembic downgrade -1                                  # undo the last one
 
 - Settings are under `[tool.alembic]` in `pyproject.toml`. The database URL comes from `DATABASE_URL`, like the app.
 - Tables are SQLAlchemy models in `app/<feature>/models.py`, each also imported in `app/models.py` (Alembic only sees models imported there); `--autogenerate` compares them with the database.
-- Constraints and indexes get names from the naming convention in `app/core/db.py` (`users_pkey`, `users_email_key`, `users_role_check`), so don't name them by hand.
+- Constraints and indexes get names from the naming convention in `app/core/db.py` (`users_pkey`, `users_email_key`, `users_role_check`), so don't name them by hand, and never change the convention.
 - New migration files are tidied by ruff automatically.
 - The tests run every migration up, down and up again on the test database, check the models match the migrations, and refuse any database whose name doesn't end in `_test`.
 
