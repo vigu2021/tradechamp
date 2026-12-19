@@ -1,5 +1,6 @@
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Annotated
 
 import anyio
@@ -7,13 +8,16 @@ import httpx2
 import pytest
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator
+from sqlalchemy import text
 
 from app.core.config import LogFormat, Settings
-from app.core.errors import AppError, CoreError
+from app.core.db import DatabaseEngine
+from app.core.errors.codes import AppError, CoreError
 from app.core.logging import configure_logging
+from app.core.valkey import ValkeyClient
 from app.main import build_api, wrap_with_tracing_and_cors
-from tests.helpers import FAKE_CRASH_MESSAGE, WEB_ORIGIN
+from tests.helpers import FAKE_CRASH_MESSAGE, OpenClient, make_test_settings
 
 TEAPOT_STATUS = 418
 
@@ -35,7 +39,7 @@ def text_logging() -> None:
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(_env_file=None, web_origin=WEB_ORIGIN)
+    return make_test_settings()
 
 
 @pytest.fixture
@@ -47,15 +51,60 @@ def api(settings: Settings) -> FastAPI:
 
 @pytest.fixture
 async def client(api: FastAPI, settings: Settings) -> AsyncIterator[httpx2.AsyncClient]:
+    async with _client_for(api, settings) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+async def open_client_with(settings: Settings) -> AsyncIterator[OpenClient]:
+    """Open clients for apps with some settings replaced, such as an unreachable store.
+
+    Every client it opens is closed, with its app's stores, after the test.
+    """
+    async with AsyncExitStack() as exit_stack:
+
+        async def open_client(**setting_overrides: SecretStr) -> httpx2.AsyncClient:
+            changed_settings = settings.model_copy(update=setting_overrides)
+            api = build_api(changed_settings)
+            _add_test_routes(api)
+            return await exit_stack.enter_async_context(_client_for(api, changed_settings))
+
+        yield open_client
+
+
+@asynccontextmanager
+async def _client_for(api: FastAPI, settings: Settings) -> AsyncGenerator[httpx2.AsyncClient]:
+    """A client for the full production stack, inside the app's real startup and shutdown.
+
+    The test transport doesn't run them itself, so the client is opened inside the app's lifespan.
+    """
     transport = httpx2.ASGITransport(app=wrap_with_tracing_and_cors(api, settings))
-    async with httpx2.AsyncClient(
-        transport=transport, base_url="http://test"
-    ) as test_client:
+    async with api.router.lifespan_context(api), httpx2.AsyncClient(transport=transport, base_url="http://test") as test_client:
         yield test_client
 
 
 def _add_test_routes(api: FastAPI) -> None:
-    """Routes that trigger each kind of error, under `/_test`."""
+    """Test-only routes, under `/_test`."""
+    _add_error_routes(api)
+    _add_store_routes(api)
+
+
+def _add_store_routes(api: FastAPI) -> None:
+    """Routes that use Postgres or Valkey, to test what happens when one is unreachable."""
+
+    @api.get("/_test/postgres")
+    async def postgres_query(database_engine: DatabaseEngine) -> dict[str, int]:
+        async with database_engine.connect() as connection:
+            selected = await connection.execute(text("SELECT 1"))
+            return {"value": selected.scalar_one()}
+
+    @api.get("/_test/valkey")
+    async def valkey_ping(valkey_client: ValkeyClient) -> dict[str, bool]:
+        return {"pong": await valkey_client.ping()}
+
+
+def _add_error_routes(api: FastAPI) -> None:
+    """Routes that trigger each kind of error."""
 
     @api.get("/_test/app-error")
     async def app_error() -> None:
@@ -79,9 +128,7 @@ def _add_test_routes(api: FastAPI) -> None:
 
     @api.get("/_test/teapot")
     async def teapot() -> None:
-        raise HTTPException(
-            TEAPOT_STATUS, detail=FAKE_CRASH_MESSAGE, headers={"Retry-After": "5"}
-        )
+        raise HTTPException(TEAPOT_STATUS, detail=FAKE_CRASH_MESSAGE, headers={"Retry-After": "5"})
 
     @api.post("/_test/echo")
     async def echo(credentials: _Credentials) -> dict[str, bool]:

@@ -41,10 +41,7 @@ def configure_logging(log_format: LogFormat, log_level: LogLevel) -> None:
         _keep_only_exception_type_and_frames,
     ]
     structlog.configure(
-        processors=[
-            *shared_processors,
-            structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
-        ],
+        processors=[*shared_processors, structlog.stdlib.ProcessorFormatter.wrap_for_formatter],
         logger_factory=structlog.stdlib.LoggerFactory(),
         wrapper_class=structlog.stdlib.BoundLogger,
         cache_logger_on_first_use=True,
@@ -53,10 +50,7 @@ def configure_logging(log_format: LogFormat, log_level: LogLevel) -> None:
     stderr_handler.setFormatter(
         structlog.stdlib.ProcessorFormatter(
             foreign_pre_chain=shared_processors,
-            processors=[
-                structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-                RENDERERS[log_format](),
-            ],
+            processors=[structlog.stdlib.ProcessorFormatter.remove_processors_meta, RENDERERS[log_format]()],
         )
     )
     root_logger = logging.getLogger()
@@ -70,9 +64,7 @@ def configure_logging(log_format: LogFormat, log_level: LogLevel) -> None:
     logging.getLogger("uvicorn.access").disabled = True
 
 
-def _keep_only_exception_type_and_frames(
-    _logger: WrappedLogger, _method_name: str, event_dict: EventDict
-) -> EventDict:
+def _keep_only_exception_type_and_frames(_logger: WrappedLogger, _method_name: str, event_dict: EventDict) -> EventDict:
     exc_info = event_dict.pop("exc_info", None)
     if exc_info is True:
         exc_info = sys.exc_info()

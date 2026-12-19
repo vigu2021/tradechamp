@@ -9,7 +9,8 @@ import structlog
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.core.errors import CoreError, error_response
+from app.core.errors.codes import CoreError
+from app.core.errors.response import error_response
 from app.core.logging import TRACING_STATE_KEY, TracingIds
 
 REQUEST_ID_HEADER = "X-Request-ID"
@@ -43,10 +44,7 @@ class TracingMiddleware:
             return
         tracing_ids = _tracing_ids_for(Headers(scope=scope))
         scope.setdefault("state", {})[TRACING_STATE_KEY] = tracing_ids
-        structlog.contextvars.bind_contextvars(
-            request_id=tracing_ids.request_id,
-            correlation_id=tracing_ids.correlation_id,
-        )
+        structlog.contextvars.bind_contextvars(request_id=tracing_ids.request_id, correlation_id=tracing_ids.correlation_id)
         response_tracker = _ResponseTracker(send, tracing_ids)
         started_at = time.perf_counter()
         try:
@@ -77,14 +75,8 @@ class OriginCheckMiddleware:
         self.allowed_origin = allowed_origin
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if (
-            scope["type"] == "http"
-            and scope["method"] not in SAFE_METHODS
-            and Headers(scope=scope).get("origin") != self.allowed_origin
-        ):
-            await error_response(scope, CoreError.ORIGIN_NOT_ALLOWED)(
-                scope, receive, send
-            )
+        if scope["type"] == "http" and scope["method"] not in SAFE_METHODS and Headers(scope=scope).get("origin") != self.allowed_origin:
+            await error_response(scope, CoreError.ORIGIN_NOT_ALLOWED)(scope, receive, send)
             return
         await self.app(scope, receive, send)
 
@@ -102,9 +94,7 @@ class _ResponseTracker:
         if is_response_start:
             response_headers = MutableHeaders(scope=message)
             response_headers.append(REQUEST_ID_HEADER, self._tracing_ids.request_id)
-            response_headers.append(
-                CORRELATION_ID_HEADER, self._tracing_ids.correlation_id
-            )
+            response_headers.append(CORRELATION_ID_HEADER, self._tracing_ids.correlation_id)
         await self._send(message)
         if is_response_start:
             self.status = message["status"]
