@@ -1,5 +1,8 @@
 """Postgres: the async SQLAlchemy engine, with timeouts and SQL values kept out of errors and logs."""
 
+from typing import Annotated
+
+from fastapi import Depends, Request
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
@@ -20,3 +23,11 @@ def create_database_engine(database_url: SecretStr) -> AsyncEngine:
         pool_pre_ping=True,
         hide_parameters=True,
     )
+
+
+def get_database_engine(request: Request) -> AsyncEngine:
+    """The app's one engine, created in `build_api`."""
+    return request.app.state.database_engine
+
+
+DatabaseEngine = Annotated[AsyncEngine, Depends(get_database_engine)]

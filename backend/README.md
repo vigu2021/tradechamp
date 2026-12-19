@@ -22,7 +22,7 @@ cp .env.example .env    # required: holds the database URLs (gitignored)
 uv run uvicorn app.main:create_app --factory --reload --no-proxy-headers --no-access-log
 ```
 
-- http://localhost:8000/health returns `{"status": "ok"}`
+- http://localhost:8000/health returns `{"status": "ok", "postgres": "ok", "valkey": "ok"}`, or 503 with `"status": "degraded"` and the unreachable store marked `"down"` (start them with `docker compose up -d` from the repo root)
 - http://localhost:8000/docs shows interactive API docs
 
 Flags:
@@ -67,7 +67,7 @@ backend/
 ├── app/                # application code (installed as the `app` package)
 │   ├── main.py         # `api` (FastAPI + Origin check) and `app` (api wrapped in CORS, then tracing)
 │   ├── core/           # shared plumbing: settings, errors, logging, middleware
-│   └── health/         # /health
+│   └── health/         # /health: checks Postgres and Valkey
 ├── tests/              # pytest tests, mirroring app/
 │   ├── conftest.py     # fixtures: `client` (async HTTP client), test-only routes
 │   └── helpers.py      # shared test values and assertions

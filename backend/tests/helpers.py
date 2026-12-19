@@ -1,6 +1,6 @@
 """Shared test values and assertions."""
 
-from typing import Any
+from typing import Any, Protocol
 
 import httpx2
 from pydantic import SecretStr
@@ -17,7 +17,17 @@ FAKE_PASSWORD = "fake-password-9c1e"
 FAKE_SHORT_PASSWORD = "fake-pw-3d"
 FAKE_SESSION_TOKEN = "fake-session-token-4b2d"
 FAKE_CRASH_MESSAGE = "fake-crash-detail-e8d0"
+UNREACHABLE_STORE_CREDENTIALS = "nobody:nothing"
+UNREACHABLE_DATABASE_URL = SecretStr(f"postgresql+psycopg://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/nothing")
+UNREACHABLE_VALKEY_URL = SecretStr(f"redis://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/0")
+
 FAKE_SECRETS = (FAKE_EMAIL, FAKE_NOT_AN_EMAIL, FAKE_PASSWORD, FAKE_SHORT_PASSWORD, FAKE_SESSION_TOKEN, FAKE_CRASH_MESSAGE)
+
+
+class OpenClient(Protocol):
+    """The `open_client_with` fixture: a client for an app with some settings replaced."""
+
+    async def __call__(self, **setting_overrides: SecretStr) -> httpx2.AsyncClient: ...
 
 
 class StoreUrlsForTests(BaseSettings):
@@ -29,10 +39,10 @@ class StoreUrlsForTests(BaseSettings):
     valkey_url: SecretStr
 
 
-def make_test_settings(web_origin: str = WEB_ORIGIN) -> Settings:
+def make_test_settings() -> Settings:
     """Settings for tests: the `TEST_` store URLs, never the dev ones from `backend/.env`."""
     store_urls = StoreUrlsForTests()
-    return Settings(_env_file=None, web_origin=web_origin, database_url=store_urls.database_url, valkey_url=store_urls.valkey_url)
+    return Settings(_env_file=None, web_origin=WEB_ORIGIN, database_url=store_urls.database_url, valkey_url=store_urls.valkey_url)
 
 
 def assert_error(response: httpx2.Response, http_status: int, code: str) -> dict[str, Any]:
