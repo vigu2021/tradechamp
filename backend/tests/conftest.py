@@ -2,7 +2,7 @@ import logging
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Final
 
 import anyio
 import httpx2
@@ -24,7 +24,7 @@ from app.core.valkey import ValkeyClient, create_valkey_client
 from app.main import build_api, wrap_with_tracing_and_cors
 from tests.helpers import FAKE_CRASH_MESSAGE, OpenClient, alembic_config_for_test_database, make_test_settings
 
-TEAPOT_STATUS = 418
+TEAPOT_STATUS: Final = 418
 
 
 @pytest.fixture

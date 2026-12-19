@@ -3,6 +3,7 @@
 from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack, asynccontextmanager
 from functools import partial
+from typing import Final
 
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
@@ -17,7 +18,7 @@ from app.core.middleware import CORRELATION_ID_HEADER, REQUEST_ID_HEADER, Origin
 from app.core.valkey import create_valkey_client
 from app.health.router import router as health_router
 
-PREFLIGHT_CACHE_SECONDS = 600
+PREFLIGHT_CACHE_SECONDS: Final = 600
 
 
 def create_app() -> ASGIApp:

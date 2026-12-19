@@ -8,13 +8,14 @@ import hashlib
 import secrets
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Final
 
 from redis.asyncio import Redis
 
-SESSION_LIFETIME_SECONDS = 30 * 24 * 60 * 60
+SESSION_LIFETIME_SECONDS: Final = 30 * 24 * 60 * 60
 
-_CREATE_SESSION_SCRIPT = (Path(__file__).parent / "lua" / "create_session.lua").read_text()
-_LOGOUT_ALL_SCRIPT = (Path(__file__).parent / "lua" / "logout_all.lua").read_text()
+CREATE_SESSION_SCRIPT: Final = (Path(__file__).parent / "lua" / "create_session.lua").read_text()
+LOGOUT_ALL_SCRIPT: Final = (Path(__file__).parent / "lua" / "logout_all.lua").read_text()
 
 
 async def create_session(valkey_client: Redis, user_id: int) -> str:
@@ -25,7 +26,7 @@ async def create_session(valkey_client: Redis, user_id: int) -> str:
     """
     session_token = secrets.token_urlsafe(32)
     session_hash = _hash_token(session_token)
-    await valkey_client.register_script(_CREATE_SESSION_SCRIPT)(
+    await valkey_client.register_script(CREATE_SESSION_SCRIPT)(
         keys=[_session_key(session_hash), _index_key(user_id)],
         args=[user_id, session_hash, SESSION_LIFETIME_SECONDS * 1000, datetime.now(UTC).isoformat()],
     )
@@ -52,7 +53,7 @@ async def delete_session(valkey_client: Redis, session_token: str) -> None:
 
 async def delete_all_sessions(valkey_client: Redis, user_id: int) -> int:
     """Log out every session of the user, in one step (`logout_all.lua`). Returns how many there were."""
-    return await valkey_client.register_script(_LOGOUT_ALL_SCRIPT)(keys=[_index_key(user_id)])
+    return await valkey_client.register_script(LOGOUT_ALL_SCRIPT)(keys=[_index_key(user_id)])
 
 
 def _hash_token(session_token: str) -> str:

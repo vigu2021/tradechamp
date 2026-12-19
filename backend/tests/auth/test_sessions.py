@@ -1,5 +1,6 @@
 import hashlib
 import time
+from typing import Final
 
 import anyio
 import pytest
@@ -9,9 +10,9 @@ from app.auth.sessions import SESSION_LIFETIME_SECONDS, create_session, delete_a
 
 pytestmark = pytest.mark.anyio
 
-USER_ID = 42
-INDEX_KEY = f"user:{USER_ID}:sessions"
-RACE_ROUNDS = 20
+USER_ID: Final = 42
+INDEX_KEY: Final = f"user:{USER_ID}:sessions"
+RACE_ROUNDS: Final = 20
 
 
 async def test_a_session_finds_its_user_and_stores_only_the_token_hash(valkey_client: Redis) -> None:

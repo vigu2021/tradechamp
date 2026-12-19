@@ -1,7 +1,7 @@
 """Shared test values and assertions."""
 
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 from urllib.parse import urlsplit
 
 import httpx2
@@ -11,24 +11,24 @@ from sqlalchemy import make_url
 
 from app.core.config import Settings
 
-WEB_ORIGIN = "http://localhost:3000"
-ORIGIN_HEADERS = {"Origin": WEB_ORIGIN}
+WEB_ORIGIN: Final = "http://localhost:3000"
+ORIGIN_HEADERS: Final = {"Origin": WEB_ORIGIN}
 
-FAKE_EMAIL = "fake-email-7f3a@example.com"
-FAKE_NOT_AN_EMAIL = "fake-not-an-email-5a1b"
-FAKE_PASSWORD = "fake-password-9c1e"
-FAKE_SHORT_PASSWORD = "fake-pw-3d"
-FAKE_SESSION_TOKEN = "fake-session-token-4b2d"
-FAKE_CRASH_MESSAGE = "fake-crash-detail-e8d0"
-UNREACHABLE_STORE_CREDENTIALS = "nobody:nothing"
-UNREACHABLE_DATABASE_URL = SecretStr(f"postgresql+psycopg://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/nothing")
-UNREACHABLE_VALKEY_URL = SecretStr(f"redis://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/0")
+FAKE_EMAIL: Final = "fake-email-7f3a@example.com"
+FAKE_NOT_AN_EMAIL: Final = "fake-not-an-email-5a1b"
+FAKE_PASSWORD: Final = "fake-password-9c1e"
+FAKE_SHORT_PASSWORD: Final = "fake-pw-3d"
+FAKE_SESSION_TOKEN: Final = "fake-session-token-4b2d"
+FAKE_CRASH_MESSAGE: Final = "fake-crash-detail-e8d0"
+UNREACHABLE_STORE_CREDENTIALS: Final = "nobody:nothing"
+UNREACHABLE_DATABASE_URL: Final = SecretStr(f"postgresql+psycopg://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/nothing")
+UNREACHABLE_VALKEY_URL: Final = SecretStr(f"redis://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/0")
 
-TEST_VALKEY_ADDRESSES = {("127.0.0.1", 6382), ("localhost", 6382)}
+TEST_VALKEY_ADDRESSES: Final = {("127.0.0.1", 6382), ("localhost", 6382)}
 
-PYPROJECT_FILE = Path(__file__).parents[1] / "pyproject.toml"
+PYPROJECT_FILE: Final = Path(__file__).parents[1] / "pyproject.toml"
 
-FAKE_SECRETS = (FAKE_EMAIL, FAKE_NOT_AN_EMAIL, FAKE_PASSWORD, FAKE_SHORT_PASSWORD, FAKE_SESSION_TOKEN, FAKE_CRASH_MESSAGE)
+FAKE_SECRETS: Final = (FAKE_EMAIL, FAKE_NOT_AN_EMAIL, FAKE_PASSWORD, FAKE_SHORT_PASSWORD, FAKE_SESSION_TOKEN, FAKE_CRASH_MESSAGE)
 
 
 class OpenClient(Protocol):

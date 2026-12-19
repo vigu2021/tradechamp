@@ -1,4 +1,5 @@
 import asyncio
+from typing import Final
 from uuid import uuid4
 
 import anyio
@@ -13,9 +14,9 @@ from app.users.service import create_user, find_user_by_email
 
 pytestmark = pytest.mark.anyio
 
-FAKE_PASSWORD_HASH = "fake-password-hash-6e1f"
-OTHER_FAKE_PASSWORD_HASH = "fake-password-hash-0b7c"
-LOCK_WAIT_TIMEOUT_SECONDS = 5
+FAKE_PASSWORD_HASH: Final = "fake-password-hash-6e1f"
+OTHER_FAKE_PASSWORD_HASH: Final = "fake-password-hash-0b7c"
+LOCK_WAIT_TIMEOUT_SECONDS: Final = 5
 
 
 async def test_create_user_stores_a_trimmed_lowercase_email(database_session: AsyncSession) -> None:

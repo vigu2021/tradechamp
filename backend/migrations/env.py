@@ -5,6 +5,7 @@ The URL is `DATABASE_URL` (environment or `backend/.env`), unless the caller pas
 """
 
 import asyncio
+from typing import Final
 
 from alembic import context
 from pydantic import SecretStr
@@ -15,7 +16,7 @@ from app.core.db import create_database_engine
 from app.core.logging import configure_logging
 from app.models import Base
 
-DATABASE_URL_ATTRIBUTE = "database_url"
+DATABASE_URL_ATTRIBUTE: Final = "database_url"
 
 
 def run_migrations() -> None:

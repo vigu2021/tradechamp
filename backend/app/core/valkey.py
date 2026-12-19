@@ -1,6 +1,6 @@
 """Valkey: the async client, with short timeouts and no automatic retries."""
 
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import Depends, Request
 from pydantic import SecretStr
@@ -8,7 +8,7 @@ from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 
-VALKEY_TIMEOUT_SECONDS = 2
+VALKEY_TIMEOUT_SECONDS: Final = 2
 
 
 def create_valkey_client(valkey_url: SecretStr) -> Redis:

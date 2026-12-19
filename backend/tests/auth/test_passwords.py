@@ -1,3 +1,5 @@
+from typing import Final
+
 import anyio
 import httpx2
 import pytest
@@ -6,7 +8,7 @@ from app.auth.passwords import hash_password, password_matches
 
 pytestmark = pytest.mark.anyio
 
-CONCURRENT_HASHES = 8
+CONCURRENT_HASHES: Final = 8
 
 
 async def test_a_hashed_password_matches_only_itself() -> None:

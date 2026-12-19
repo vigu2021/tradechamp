@@ -1,11 +1,13 @@
 """Request and response shapes for auth."""
 
+from typing import Final
+
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.users.models import Role
 
-MIN_PASSWORD_LENGTH = 12
-MAX_PASSWORD_LENGTH = 128
+MIN_PASSWORD_LENGTH: Final = 12
+MAX_PASSWORD_LENGTH: Final = 128
 
 
 class SignupRequest(BaseModel):

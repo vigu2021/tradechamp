@@ -1,6 +1,6 @@
 """Route dependencies: who is logged in, and whether they are an admin."""
 
-from typing import Annotated
+from typing import Annotated, Final
 
 import structlog
 from fastapi import Cookie, Depends, Request, Response
@@ -14,10 +14,8 @@ from app.core.valkey import ValkeyClient
 from app.users.models import Role, User
 from app.users.service import find_user_by_id
 
-SESSION_COOKIE_NAME = "tradechamp_session"
-UNKNOWN_CLIENT_IP = "unknown"
-
-SessionToken = Annotated[str | None, Cookie(alias=SESSION_COOKIE_NAME)]
+SESSION_COOKIE_NAME: Final = "tradechamp_session"
+UNKNOWN_CLIENT_IP: Final = "unknown"
 
 
 async def get_current_user(database_session: DatabaseSession, valkey_client: ValkeyClient, session_token: SessionToken = None) -> User:
@@ -26,15 +24,22 @@ async def get_current_user(database_session: DatabaseSession, valkey_client: Val
     Raises `AppError(AuthError.NOT_AUTHENTICATED)` when there is no valid session. If Valkey is down, its
     connection error propagates and becomes a 503: an outage is never treated as "logged out".
     """
-    user_id = await find_session_user_id(valkey_client, session_token) if session_token is not None else None
-    user = await find_user_by_id(database_session, user_id) if user_id is not None else None
+    if session_token is None:
+        raise AppError(AuthError.NOT_AUTHENTICATED)
+
+    # The session expired, was ended, or never existed.
+    user_id = await find_session_user_id(valkey_client, session_token)
+    if user_id is None:
+        raise AppError(AuthError.NOT_AUTHENTICATED)
+
+    # The session points at a user that no longer exists (deleted, or signup's commit failed).
+    user = await find_user_by_id(database_session, user_id)
     if user is None:
         raise AppError(AuthError.NOT_AUTHENTICATED)
+
+    # Logged in: tag every log line of this request with the user.
     structlog.contextvars.bind_contextvars(user_id=user.id)
     return user
-
-
-CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
 async def require_admin(current_user: CurrentUser) -> User:
@@ -44,15 +49,9 @@ async def require_admin(current_user: CurrentUser) -> User:
     return current_user
 
 
-AdminUser = Annotated[User, Depends(require_admin)]
-
-
 async def get_client_ip(request: Request) -> str:
     """The caller's IP, for the login rate limit. Uvicorn trusts forwarding headers only from the front door."""
     return request.client.host if request.client is not None else UNKNOWN_CLIENT_IP
-
-
-ClientIp = Annotated[str, Depends(get_client_ip)]
 
 
 class SessionCookieWriter:
@@ -78,4 +77,9 @@ class SessionCookieWriter:
         self._response.delete_cookie(SESSION_COOKIE_NAME, path="/", secure=self._secure, httponly=True, samesite="lax")
 
 
+# What routes put in their signatures. Annotations are read lazily (Python 3.14), so these can sit below their use.
+SessionToken = Annotated[str | None, Cookie(alias=SESSION_COOKIE_NAME)]
+CurrentUser = Annotated[User, Depends(get_current_user)]
+AdminUser = Annotated[User, Depends(require_admin)]
+ClientIp = Annotated[str, Depends(get_client_ip)]
 SessionCookie = Annotated[SessionCookieWriter, Depends()]

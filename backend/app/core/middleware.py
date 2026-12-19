@@ -4,6 +4,7 @@ import re
 import time
 import uuid
 from http import HTTPStatus
+from typing import Final
 
 import structlog
 from starlette.datastructures import Headers, MutableHeaders
@@ -13,11 +14,11 @@ from app.core.errors.codes import CoreError
 from app.core.errors.response import error_response
 from app.core.logging import TRACING_STATE_KEY, TracingIds
 
-REQUEST_ID_HEADER = "X-Request-ID"
-CORRELATION_ID_HEADER = "X-Correlation-ID"
-TRACING_ID_PATTERN = re.compile(r"[A-Za-z0-9-]{1,64}")
-SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
-UNMATCHED_ROUTE = "<unmatched>"
+REQUEST_ID_HEADER: Final = "X-Request-ID"
+CORRELATION_ID_HEADER: Final = "X-Correlation-ID"
+TRACING_ID_PATTERN: Final = re.compile(r"[A-Za-z0-9-]{1,64}")
+SAFE_METHODS: Final = frozenset({"GET", "HEAD", "OPTIONS"})
+UNMATCHED_ROUTE: Final = "<unmatched>"
 
 log = structlog.get_logger()
 

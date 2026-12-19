@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from typing import Final
 
 import httpx2
 import pytest
@@ -11,14 +12,16 @@ from app.auth.dependencies import SESSION_COOKIE_NAME, SessionCookieWriter
 from app.auth.passwords import hash_password
 from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL
 from app.auth.service import log_in
+from app.auth.sessions import create_session
 from app.users.models import Role, User
 from app.users.service import create_user
 from tests.helpers import ORIGIN_HEADERS, UNREACHABLE_VALKEY_URL, OpenClient, assert_error, make_test_settings
 
 pytestmark = pytest.mark.anyio
 
-EMAIL = "bob@example.com"
-PASSWORD = "a long enough password"
+EMAIL: Final = "bob@example.com"
+PASSWORD: Final = "a long enough password"
+MISSING_USER_ID: Final = 999_999
 
 
 async def test_signup_creates_a_viewer_and_logs_in(client: httpx2.AsyncClient) -> None:
@@ -114,6 +117,12 @@ async def test_login_is_blocked_after_too_many_attempts_even_with_the_right_pass
 async def test_me_without_a_valid_session_is_not_authenticated(client: httpx2.AsyncClient) -> None:
     assert_error(await client.get("/auth/me"), 401, "not_authenticated")
     client.cookies.set(SESSION_COOKIE_NAME, "never-issued")
+    assert_error(await client.get("/auth/me"), 401, "not_authenticated")
+
+
+async def test_a_session_whose_user_no_longer_exists_is_not_authenticated(client: httpx2.AsyncClient, valkey_client: Redis) -> None:
+    client.cookies.set(SESSION_COOKIE_NAME, await create_session(valkey_client, MISSING_USER_ID))
+
     assert_error(await client.get("/auth/me"), 401, "not_authenticated")
 
 

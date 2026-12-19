@@ -1,6 +1,7 @@
 import hashlib
 import json
 import logging
+from typing import Final
 
 import httpx2
 import pytest
@@ -22,7 +23,7 @@ from tests.helpers import (
 
 pytestmark = pytest.mark.anyio
 
-SECRET_HEADERS = {**ORIGIN_HEADERS, "Cookie": f"tradechamp_session={FAKE_SESSION_TOKEN}"}
+SECRET_HEADERS: Final = {**ORIGIN_HEADERS, "Cookie": f"tradechamp_session={FAKE_SESSION_TOKEN}"}
 
 
 @pytest.mark.parametrize("log_format", list(LogFormat))

@@ -2,7 +2,7 @@
 
 import enum
 from collections.abc import AsyncIterator
-from typing import Annotated, ClassVar
+from typing import Annotated, ClassVar, Final
 
 from fastapi import Depends, Request
 from pydantic import SecretStr
@@ -10,9 +10,9 @@ from sqlalchemy import Enum, MetaData
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
-CONNECT_TIMEOUT_SECONDS = 5
-POOL_CHECKOUT_TIMEOUT_SECONDS = 5
-CONSTRAINT_NAMING_CONVENTION = {
+CONNECT_TIMEOUT_SECONDS: Final = 5
+POOL_CHECKOUT_TIMEOUT_SECONDS: Final = 5
+CONSTRAINT_NAMING_CONVENTION: Final = {
     "pk": "%(table_name)s_pkey",
     "uq": "%(table_name)s_%(column_0_N_name)s_key",
     "ix": "%(table_name)s_%(column_0_N_name)s_idx",

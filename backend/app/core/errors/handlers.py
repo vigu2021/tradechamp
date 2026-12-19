@@ -1,7 +1,7 @@
 """Exception handlers that turn every error the API meets into the standard error response."""
 
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Final
 
 import psycopg
 import psycopg.errors
@@ -19,17 +19,17 @@ from app.core.errors.response import FieldError, error_response
 log = structlog.get_logger()
 
 
-CUSTOM_VALIDATOR_ERROR_TYPES = frozenset({"value_error", "assertion_error"})
-CUSTOM_VALIDATOR_MESSAGE = "Invalid value."
+CUSTOM_VALIDATOR_ERROR_TYPES: Final = frozenset({"value_error", "assertion_error"})
+CUSTOM_VALIDATOR_MESSAGE: Final = "Invalid value."
 
-STORES_BY_OUTAGE_EXCEPTION: dict[type[Exception], str] = {
+STORES_BY_OUTAGE_EXCEPTION: Final[dict[type[Exception], str]] = {
     sqlalchemy.exc.OperationalError: "postgres",
     sqlalchemy.exc.TimeoutError: "postgres",
     redis.exceptions.ConnectionError: "valkey",
     redis.exceptions.TimeoutError: "valkey",
 }
 
-POSTGRES_OUTAGE_ERRORS = (
+POSTGRES_OUTAGE_ERRORS: Final = (
     psycopg.errors.ConnectionException,
     psycopg.errors.SqlclientUnableToEstablishSqlconnection,
     psycopg.errors.ConnectionDoesNotExist,
@@ -43,7 +43,11 @@ POSTGRES_OUTAGE_ERRORS = (
     psycopg.errors.CannotConnectNow,
 )
 
-CORE_ERRORS_BY_HTTP_STATUS: dict[int, CoreError] = {400: CoreError.BAD_REQUEST, 404: CoreError.NOT_FOUND, 405: CoreError.METHOD_NOT_ALLOWED}
+CORE_ERRORS_BY_HTTP_STATUS: Final[dict[int, CoreError]] = {
+    400: CoreError.BAD_REQUEST,
+    404: CoreError.NOT_FOUND,
+    405: CoreError.METHOD_NOT_ALLOWED,
+}
 
 
 def register_error_handlers(api: FastAPI) -> None:

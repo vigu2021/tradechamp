@@ -2,7 +2,7 @@
 
 import asyncio
 from http import HTTPStatus
-from typing import Literal
+from typing import Final, Literal
 
 import anyio
 import structlog
@@ -16,8 +16,8 @@ from app.core.db import DatabaseEngine
 from app.core.errors.handlers import STORES_BY_OUTAGE_EXCEPTION
 from app.core.valkey import ValkeyClient
 
-STORE_CHECK_TIMEOUT_SECONDS = 1
-STORE_DOWN_EXCEPTIONS = (*STORES_BY_OUTAGE_EXCEPTION, TimeoutError)
+STORE_CHECK_TIMEOUT_SECONDS: Final = 1
+STORE_DOWN_EXCEPTIONS: Final = (*STORES_BY_OUTAGE_EXCEPTION, TimeoutError)
 
 log = structlog.get_logger()
 router = APIRouter()

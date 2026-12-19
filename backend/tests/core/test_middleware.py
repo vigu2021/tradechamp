@@ -1,5 +1,6 @@
 import json
 import re
+from typing import Final
 
 import anyio
 import httpx2
@@ -11,7 +12,7 @@ from tests.helpers import FAKE_EMAIL, FAKE_PASSWORD, ORIGIN_HEADERS, WEB_ORIGIN,
 
 pytestmark = pytest.mark.anyio
 
-VALID_CREDENTIALS = {"email": FAKE_EMAIL, "password": FAKE_PASSWORD}
+VALID_CREDENTIALS: Final = {"email": FAKE_EMAIL, "password": FAKE_PASSWORD}
 
 
 async def test_request_id_is_generated_and_doubles_as_correlation_id(client: httpx2.AsyncClient) -> None:

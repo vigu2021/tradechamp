@@ -1,3 +1,5 @@
+from typing import Final
+
 import anyio
 import pytest
 from redis.asyncio import Redis
@@ -6,10 +8,10 @@ from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL, MAX_ATTEMPTS_PER_IP, rel
 
 pytestmark = pytest.mark.anyio
 
-EMAIL = "bob@example.com"
-IP = "203.0.113.7"
-EMAIL_KEY = f"login_attempts:email:{EMAIL}"
-IP_KEY = f"login_attempts:ip:{IP}"
+EMAIL: Final = "bob@example.com"
+IP: Final = "203.0.113.7"
+EMAIL_KEY: Final = f"login_attempts:email:{EMAIL}"
+IP_KEY: Final = f"login_attempts:ip:{IP}"
 
 
 async def test_an_email_is_blocked_after_its_limit(valkey_client: Redis) -> None:
