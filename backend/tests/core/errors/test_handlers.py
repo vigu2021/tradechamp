@@ -1,14 +1,10 @@
-import importlib
 import json
-from pathlib import Path
 
 import httpx2
 import pytest
 from pydantic import SecretStr
 
-import app
 from app.core.config import LogFormat
-from app.core.errors import ErrorCode
 from app.core.logging import configure_logging
 from tests.helpers import (
     FAKE_CRASH_MESSAGE,
@@ -124,18 +120,3 @@ async def test_unreachable_store_returns_service_unavailable(
     assert warning["store"] == store
     assert UNREACHABLE_STORE_CREDENTIALS not in response.text
     assert UNREACHABLE_STORE_CREDENTIALS not in output
-
-
-def test_error_codes_are_unique_across_features() -> None:
-    _import_every_feature_errors_module()
-
-    codes = [member.code for feature_errors in ErrorCode.__subclasses__() for member in feature_errors.__members__.values()]
-
-    assert len(codes) == len(set(codes))
-
-
-def _import_every_feature_errors_module() -> None:
-    """Import each `app/<feature>/errors.py`, so features no test touched are checked too."""
-    app_folder = Path(app.__path__[0])
-    for errors_file in app_folder.glob("*/errors.py"):
-        importlib.import_module(f"app.{errors_file.parent.name}.errors")

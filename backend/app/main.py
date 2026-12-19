@@ -10,7 +10,7 @@ from starlette.types import ASGIApp
 
 from app.core.config import Settings, get_settings
 from app.core.db import create_database_engine
-from app.core.errors import register_error_handlers
+from app.core.errors.handlers import register_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import CORRELATION_ID_HEADER, REQUEST_ID_HEADER, OriginCheckMiddleware, TracingMiddleware
 from app.core.valkey import create_valkey_client

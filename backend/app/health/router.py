@@ -12,7 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.db import DatabaseEngine
-from app.core.errors import STORES_BY_OUTAGE_EXCEPTION
+from app.core.errors.handlers import STORES_BY_OUTAGE_EXCEPTION
 from app.core.valkey import ValkeyClient
 
 STORE_CHECK_TIMEOUT_SECONDS = 1

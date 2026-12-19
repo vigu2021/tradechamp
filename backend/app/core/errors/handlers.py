@@ -1,7 +1,6 @@
-"""One error shape for every API error: error codes, `AppError`, and the handlers that build responses."""
+"""Exception handlers that turn every error the API meets into the standard error response."""
 
 from collections.abc import Mapping, Sequence
-from enum import Enum
 from typing import Any
 
 import redis.exceptions
@@ -10,76 +9,12 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from starlette.types import Scope
 
-from app.core.logging import TRACING_STATE_KEY, TracingIds
+from app.core.errors.codes import AppError, CoreError
+from app.core.errors.response import FieldError, error_response
 
 log = structlog.get_logger()
-
-
-class ErrorCode(Enum):
-    """Base for error codes. Each feature subclasses it in its own `errors.py`.
-
-    Members are `(code, http_status, default_message)`; `code` is the stable string clients branch on.
-    """
-
-    def __init__(self, code: str, http_status: int, default_message: str) -> None:
-        self.code = code
-        self.http_status = http_status
-        self.default_message = default_message
-
-
-class CoreError(ErrorCode):
-    VALIDATION_ERROR = ("validation_error", 422, "Some fields are invalid.")
-    BAD_REQUEST = ("bad_request", 400, "The request couldn't be read.")
-    NOT_FOUND = ("not_found", 404, "Not found.")
-    METHOD_NOT_ALLOWED = ("method_not_allowed", 405, "This method isn't allowed here.")
-    ORIGIN_NOT_ALLOWED = ("origin_not_allowed", 403, "Request origin not allowed.")
-    SERVICE_UNAVAILABLE = ("service_unavailable", 503, "A service we depend on is unavailable. Try again shortly.")
-    HTTP_ERROR = ("http_error", 500, "Request failed.")
-    INTERNAL_ERROR = ("internal_error", 500, "Something went wrong.")
-
-
-class AppError(Exception):
-    """The one exception the app raises on purpose. Handlers turn it into the error shape."""
-
-    def __init__(self, error_code: ErrorCode) -> None:
-        self.error_code = error_code
-        super().__init__(error_code.code)
-
-
-class FieldError(BaseModel):
-    field: str
-    message: str
-
-
-class ErrorDetail(BaseModel):
-    code: str
-    message: str
-    request_id: str | None
-    correlation_id: str | None
-    fields: list[FieldError] | None = None
-
-
-class ErrorBody(BaseModel):
-    error: ErrorDetail
-
-
-def error_response(scope: Scope, error_code: ErrorCode, *, field_errors: list[FieldError] | None = None) -> JSONResponse:
-    """Build the standard error response, filling in the request's tracing IDs."""
-    tracing_ids: TracingIds | None = scope.get("state", {}).get(TRACING_STATE_KEY)
-    error_body = ErrorBody(
-        error=ErrorDetail(
-            code=error_code.code,
-            message=error_code.default_message,
-            request_id=tracing_ids.request_id if tracing_ids else None,
-            correlation_id=tracing_ids.correlation_id if tracing_ids else None,
-            fields=field_errors,
-        )
-    )
-    return JSONResponse(error_body.model_dump(exclude_none=True), status_code=error_code.http_status)
 
 
 CUSTOM_VALIDATOR_ERROR_TYPES = frozenset({"value_error", "assertion_error"})

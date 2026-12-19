@@ -13,7 +13,7 @@ from sqlalchemy import text
 
 from app.core.config import LogFormat, Settings
 from app.core.db import DatabaseEngine
-from app.core.errors import AppError, CoreError
+from app.core.errors.codes import AppError, CoreError
 from app.core.logging import configure_logging
 from app.core.valkey import ValkeyClient
 from app.main import build_api, wrap_with_tracing_and_cors
