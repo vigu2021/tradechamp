@@ -1,10 +1,11 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Final
 
 import httpx2
 import pytest
 from fastapi import FastAPI, Response
 from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as ValkeyConnectionError
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
@@ -12,7 +13,7 @@ from app.auth import service
 from app.auth.dependencies import SECURE_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME, SessionCookieWriter
 from app.auth.passwords import hash_password, password_matches
 from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL
-from app.auth.sessions import create_session
+from app.auth.sessions import MAX_SESSIONS_PER_USER, create_session, find_session_user_id
 from app.core.config import Settings
 from app.users.models import Role, User
 from app.users.service import create_user
@@ -21,6 +22,8 @@ from tests.helpers import ORIGIN_HEADERS, UNREACHABLE_VALKEY_URL, OpenClient, as
 pytestmark = pytest.mark.anyio
 
 EMAIL: Final = "bob@example.com"
+OTHER_EMAIL: Final = "alice@example.com"
+SECURE_COOKIE_NAME_BROWSERS_ENFORCE: Final = "__Host-tradechamp_session"
 PASSWORD: Final = "a long enough password"
 MISSING_USER_ID: Final = 999_999
 TEST_CLIENT_IP: Final = "127.0.0.1"
@@ -198,6 +201,67 @@ async def test_logging_in_again_ends_the_previous_session(client: httpx2.AsyncCl
     assert_error(await client.get("/auth/me"), 401, "not_authenticated")
 
 
+async def test_switching_accounts_ends_the_other_accounts_session(client: httpx2.AsyncClient, valkey_client: Redis) -> None:
+    """Signing up or logging in as someone else removes the old session from its own user's index."""
+    first_user_id = (await _sign_up(client, EMAIL, PASSWORD)).json()["id"]
+    first_token = client.cookies[SESSION_COOKIE_NAME]
+
+    second_user_id = (await _sign_up(client, OTHER_EMAIL, PASSWORD)).json()["id"]
+    second_token = client.cookies[SESSION_COOKIE_NAME]
+    await _log_in(client, EMAIL, PASSWORD)
+
+    assert await find_session_user_id(valkey_client, first_token) is None
+    assert await find_session_user_id(valkey_client, second_token) is None
+    assert await valkey_client.zcard(f"user:{first_user_id}:sessions") == 1
+    assert await valkey_client.zcard(f"user:{second_user_id}:sessions") == 0
+
+
+@pytest.mark.parametrize(
+    "refused_attempt",
+    [lambda client: _log_in(client, EMAIL, "a wrong password"), lambda client: _sign_up(client, EMAIL, PASSWORD)],
+    ids=["failed login", "taken email"],
+)
+async def test_a_refused_login_or_signup_keeps_the_current_session(
+    client: httpx2.AsyncClient, refused_attempt: Callable[[httpx2.AsyncClient], Awaitable[httpx2.Response]]
+) -> None:
+    await _sign_up(client, EMAIL, PASSWORD)
+
+    assert (await refused_attempt(client)).status_code in {401, 409}
+
+    assert (await client.get("/auth/me")).status_code == 200
+
+
+async def test_logging_in_again_at_the_session_limit_keeps_every_other_session(client: httpx2.AsyncClient, valkey_client: Redis) -> None:
+    """The browser's old session is ended before the new one is created, so no other device is logged out to make room."""
+    user_id = (await _sign_up(client, EMAIL, PASSWORD)).json()["id"]
+    other_device_tokens = [client.cookies[SESSION_COOKIE_NAME]]
+    other_device_tokens += [await create_session(valkey_client, user_id) for _ in range(MAX_SESSIONS_PER_USER - 2)]
+    client.cookies.clear()
+    client.cookies.set(SESSION_COOKIE_NAME, await create_session(valkey_client, user_id))
+
+    await _log_in(client, EMAIL, PASSWORD)
+
+    assert await valkey_client.zcard(f"user:{user_id}:sessions") == MAX_SESSIONS_PER_USER
+    for other_device_token in other_device_tokens:
+        assert await find_session_user_id(valkey_client, other_device_token) == user_id
+
+
+async def test_signup_leaves_no_user_behind_when_valkey_fails_ending_the_previous_session(
+    client: httpx2.AsyncClient, database_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The previous session is ended before the commit, so a Valkey failure there can't leave the account saved."""
+    await _sign_up(client, EMAIL, PASSWORD)
+
+    async def fail_like_a_valkey_outage(*_args: object) -> None:
+        raise ValkeyConnectionError
+
+    monkeypatch.setattr(service, "delete_session", fail_like_a_valkey_outage)
+    signup_response = await _sign_up(client, OTHER_EMAIL, PASSWORD)
+
+    assert_error(signup_response, 503, "service_unavailable")
+    assert await database_session.scalar(select(User.id).where(User.email == OTHER_EMAIL)) is None
+
+
 async def test_over_https_the_session_cookie_has_the_host_prefix(
     client: httpx2.AsyncClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -206,7 +270,7 @@ async def test_over_https_the_session_cookie_has_the_host_prefix(
 
     signup_response = await _sign_up(client, EMAIL, PASSWORD)
 
-    assert signup_response.headers["set-cookie"].startswith(f"{SECURE_SESSION_COOKIE_NAME}=")
+    assert signup_response.headers["set-cookie"].startswith(f"{SECURE_COOKIE_NAME_BROWSERS_ENFORCE}=")
     session_token = signup_response.cookies[SECURE_SESSION_COOKIE_NAME]
     me_response = await client.get("/auth/me", headers={"Cookie": f"{SECURE_SESSION_COOKIE_NAME}={session_token}"})
     assert me_response.status_code == 200
@@ -227,9 +291,10 @@ async def test_the_login_check_leaves_the_routes_session_untouched_and_is_never_
 @pytest.mark.parametrize(
     ("path", "method", "error_statuses"),
     [
-        ("/auth/signup", "post", {"409", "422", "503"}),
-        ("/auth/login", "post", {"401", "422", "429", "503"}),
-        ("/auth/logout-all", "post", {"401", "503"}),
+        ("/auth/signup", "post", {"403", "409", "422", "503"}),
+        ("/auth/login", "post", {"401", "403", "422", "429", "503"}),
+        ("/auth/logout", "post", {"403", "503"}),
+        ("/auth/logout-all", "post", {"401", "403", "503"}),
         ("/auth/me", "get", {"401", "503"}),
     ],
 )

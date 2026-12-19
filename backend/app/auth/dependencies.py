@@ -40,8 +40,9 @@ async def get_current_user(
     """The logged-in user. Their ID is added to every log line of the request, including the access line.
 
     The user is looked up in a short session of its own, closed before the route runs, so the route's own
-    `DatabaseSession` is untouched until the route queries. The response is marked `no-store`: a page for one
-    user is never cached for the next.
+    `DatabaseSession` is untouched until the route queries. The response built from the route's return value is
+    marked `no-store`, so a page for one user is never cached for the next; error responses and a `Response` the
+    route returns itself don't get it.
 
     Raises `AppError(AuthError.NOT_AUTHENTICATED)` when there is no valid session. If Valkey is down, its
     connection error propagates and becomes a 503: an outage is never treated as "logged out".

@@ -64,7 +64,7 @@ async def delete_session(valkey_client: Redis, session_token: str) -> int | None
 
 
 async def delete_all_sessions(valkey_client: Redis, user_id: int) -> int:
-    """Log out every session of the user, in one step (`logout_all.lua`). Returns how many there were."""
+    """Log out every session of the user, in one step (`logout_all.lua`). Returns how many sessions it ended."""
     return await valkey_client.register_script(LOGOUT_ALL_SCRIPT)(keys=[_index_key(user_id)])
 
 

@@ -38,18 +38,19 @@ class SignedInUser:
 async def sign_up(database_session: AsyncSession, valkey_client: Redis, *, email: str, password: str, browser: Browser) -> SignedInUser:
     """Create a viewer and log them in, ending the browser's previous session if it had one.
 
-    The user is committed only after the session exists in Valkey: if Valkey fails, the request ends
-    without a commit, so no user is left behind and a retry works. Raises `AppError(UserError.EMAIL_TAKEN)`.
+    The user is committed only after every Valkey step: if Valkey fails, the request ends without a commit, so
+    no user is left behind and a retry works. Raises `AppError(UserError.EMAIL_TAKEN)`.
     """
     password_hash = await hash_password(password)
     user = await create_user(database_session, email=email, password_hash=password_hash, role=Role.VIEWER)
 
-    # Commit only once the session exists, so a Valkey failure leaves no user behind.
+    # End the session the browser's cookie holds before creating the new one: nothing could end it later, and a user
+    # at the session limit keeps every other device.
+    await log_out(valkey_client, session_token=browser.session_token, ip=browser.ip)
+
+    # Commit only once the Valkey steps are done, so a Valkey failure leaves no user behind.
     session_token = await create_session(valkey_client, user.id)
     await database_session.commit()
-
-    # The browser's cookie is about to be replaced: end the session it held, which nothing could end later.
-    await log_out(valkey_client, session_token=browser.session_token, ip=browser.ip)
 
     structlog.contextvars.bind_contextvars(user_id=user.id)
     log.info("signup", user_id=user.id, ip=browser.ip)
@@ -89,10 +90,11 @@ async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email:
         raise AppError(AuthError.INVALID_CREDENTIALS)
 
     await release_login_attempts(valkey_client, login_attempt, email=normalized_email, ip=browser.ip)
-    session_token = await create_session(valkey_client, user.id)
 
-    # The browser's cookie is about to be replaced: end the session it held, which nothing could end later.
+    # End the session the browser's cookie holds before creating the new one: nothing could end it later, and a user
+    # at the session limit keeps every other device.
     await log_out(valkey_client, session_token=browser.session_token, ip=browser.ip)
+    session_token = await create_session(valkey_client, user.id)
 
     structlog.contextvars.bind_contextvars(user_id=user.id)
     log.info("login", user_id=user.id, ip=browser.ip)
