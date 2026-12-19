@@ -1,9 +1,9 @@
-# Backend checks on every pull request and every push to master: lint, format, types and tests.
-# The tests need Postgres and Valkey, started as services matching what the test settings insist on:
-# a database ending in _test, and Valkey at 127.0.0.1:6382. Passwords here are throwaway CI-only values.
+# Backend checks: lint, format, types and tests.
+# They run on every push to master, and on pull requests that change the backend.
 name: Backend
 
-# No `paths` filter: the check is required for merging, and a required check that a filter skips never reports.
+# No `paths` filter here: `checks` is required for merging, and a workflow skipped by a filter never reports.
+# The `changes` job decides instead. When `checks` is skipped, GitHub counts it as passed.
 on:
   pull_request:
   push:
@@ -12,8 +12,46 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request cancels its older run. Each push to master gets a group of its own (its
+# commit), so no merge's run is ever cancelled or made to wait.
+concurrency:
+  group: backend-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
 jobs:
+  changes:
+    name: Did the backend change?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend_changed: ${{ steps.compare.outputs.backend_changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: compare
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_BRANCH: ${{ github.base_ref }}
+        run: |
+          # A push to master always runs the checks.
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "backend_changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # A pull request runs them only if it changes backend/ or this workflow.
+          if git diff --quiet "origin/$BASE_BRANCH...HEAD" -- backend .github/workflows/backend.yml; then
+            echo "backend_changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend_changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The tests need Postgres and Valkey, set up the way the test settings insist on: a database ending in _test,
+  # and Valkey at 127.0.0.1:6382. The passwords are throwaway values that only exist in CI.
   checks:
+    needs: changes
+    if: needs.changes.outputs.backend_changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -41,7 +79,7 @@ jobs:
           --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2, pinned: a tag can be moved
         with:
           working-directory: backend
           enable-cache: true
