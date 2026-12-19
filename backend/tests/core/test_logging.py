@@ -6,6 +6,7 @@ from typing import Final
 
 import httpx2
 import pytest
+import structlog
 
 from app.auth.dependencies import SESSION_COOKIE_NAME
 from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL
@@ -37,10 +38,12 @@ async def test_logs_never_contain_secrets(client: httpx2.AsyncClient, capsys: py
 
     issued_session_tokens = await _trigger_every_kind_of_auth_path(client)
     _log_a_library_exception()
+    _log_our_own_exception_with_exc_info_true()
 
     output = capsys.readouterr().err
     assert "unhandled_exception" in output
     assert "library_exception" in output
+    assert "own_exception" in output
     issued_token_hashes = [hashlib.sha256(session_token.encode()).hexdigest() for session_token in issued_session_tokens]
     for secret in (*FAKE_SECRETS, *issued_session_tokens, *issued_token_hashes):
         assert secret not in output
@@ -164,5 +167,21 @@ async def _trigger_every_kind_of_auth_path(client: httpx2.AsyncClient) -> list[s
 
 
 def _log_a_library_exception() -> None:
-    """Log an exception the way Uvicorn and other libraries do, through standard logging."""
-    logging.getLogger("uvicorn.error").error("library_exception", exc_info=RuntimeError(FAKE_CRASH_MESSAGE))
+    """Log an exception the way libraries usually do: through standard logging, from inside `except`, with
+    `exc_info=True` (what `logger.exception` sets), so the logging setup has to find the exception itself."""
+    try:
+        _crash()
+    except RuntimeError:
+        logging.getLogger("uvicorn.error").exception("library_exception")
+
+
+def _log_our_own_exception_with_exc_info_true() -> None:
+    """Our own code logging from inside `except` with `exc_info=True`: the logging setup finds the exception itself."""
+    try:
+        _crash()
+    except RuntimeError:
+        structlog.get_logger().error("own_exception", exc_info=True)
+
+
+def _crash() -> None:
+    raise RuntimeError(FAKE_CRASH_MESSAGE)

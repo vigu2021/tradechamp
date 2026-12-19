@@ -122,6 +122,18 @@ async def test_unreachable_store_returns_service_unavailable(
     assert UNREACHABLE_STORE_CREDENTIALS not in output
 
 
+async def test_a_busy_connection_pool_returns_service_unavailable(client: httpx2.AsyncClient, capsys: pytest.CaptureFixture[str]) -> None:
+    """Every pooled connection stayed busy: our own overload, not a bug, so retrying shortly may work."""
+    configure_logging(LogFormat.JSON, "INFO")
+
+    response = await client.get("/_test/postgres-pool-exhausted")
+
+    assert_error(response, 503, "service_unavailable")
+    log_lines = [json.loads(log_line) for log_line in capsys.readouterr().err.splitlines()]
+    warning = next(log_line for log_line in log_lines if log_line["event"] == "store_unavailable")
+    assert (warning["store"], warning["exception_type"]) == ("postgres", "TimeoutError")
+
+
 async def test_postgres_query_error_is_a_bug_not_an_outage(client: httpx2.AsyncClient, capsys: pytest.CaptureFixture[str]) -> None:
     configure_logging(LogFormat.JSON, "INFO")
 
