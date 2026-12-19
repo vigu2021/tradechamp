@@ -85,6 +85,19 @@ Read from environment variables or `backend/.env` (gitignored); see `.env.exampl
 - If Valkey is down, auth answers 503 `service_unavailable`, never "logged out": the cookie is kept, so the session works again when Valkey is back.
 - Passwords are hashed with argon2 in worker threads, at most 4 at once, so hashing never slows other requests.
 
+## Admin accounts
+
+Signup only makes viewers. An admin is created on the server, by someone with shell access there:
+
+```bash
+uv run tradechamp create-admin you@example.com
+```
+
+- It asks for the password twice without showing it (same 12 to 128 character rule as signup), then prints the new admin's id. It needs a terminal: it never reads a password from a pipe.
+- It refuses an email that already has an account, whatever its role: it never promotes an existing account, since anyone could have signed up with that email first.
+- It uses the server's settings and `DATABASE_URL`; run the migrations first. Exit codes: `0` created, `1` email taken or a database problem, `2` bad email or password, `130` Ctrl+C.
+- `uv run tradechamp --help` lists the commands. They live in `app/cli.py`.
+
 ## Errors and logging
 
 - Every error has one shape: `{"error": {"code", "message", "request_id", "correlation_id"}}`, plus `fields` for validation errors. The message always comes from the error code.
@@ -109,6 +122,7 @@ GitHub Actions runs the same checks (format with `--check`) on every push to `ma
 backend/
 ├── app/                # application code (installed as the `app` package)
 │   ├── main.py         # `create_app()`: the FastAPI app wrapped in CORS, then tracing
+│   ├── cli.py          # the `tradechamp` command: `create-admin`
 │   ├── core/           # shared plumbing: settings, errors, logging, middleware
 │   ├── auth/           # signup, login, sessions, rate limit; Lua scripts in auth/lua/
 │   ├── health/         # /health: checks Postgres and Valkey

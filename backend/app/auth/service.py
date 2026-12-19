@@ -1,6 +1,8 @@
 """Signup, login and logout: the steps across Postgres (who you are) and Valkey (that you're logged in).
+Also creating admins, for the `create-admin` command.
 
-Every change to who is logged in is logged here as one auth event, with `user_id` and `ip`."""
+Every change to who is logged in is logged here as one auth event, with `user_id` and `ip`; creating an admin
+is logged with `user_id` only, since it comes from the server's shell, not a request."""
 
 from dataclasses import dataclass
 
@@ -99,3 +101,17 @@ async def log_out_everywhere(valkey_client: Redis, *, user_id: int, ip: str) -> 
     """End every session of the user, in all browsers."""
     ended_sessions = await delete_all_sessions(valkey_client, user_id)
     log.info("logout_all", user_id=user_id, ip=ip, ended_sessions=ended_sessions)
+
+
+async def create_admin(database_session: AsyncSession, *, email: str, password: str) -> User:
+    """Create and commit an admin account. Only the `create-admin` command calls this: signup never makes admins.
+
+    Raises `AppError(UserError.EMAIL_TAKEN)` if the email already has an account, whatever its role: an existing
+    account is never promoted, since anyone could have signed up with that email first.
+    """
+    password_hash = await hash_password(password)
+    admin = await create_user(database_session, email=email, password_hash=password_hash, role=Role.ADMIN)
+    await database_session.commit()
+
+    log.info("admin_created", user_id=admin.id)
+    return admin

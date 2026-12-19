@@ -15,6 +15,9 @@ dependencies = [
     "uvicorn>=0.58.0",
 ]
 
+[project.scripts]
+tradechamp = "app.cli:main"
+
 [build-system]
 requires = ["uv_build>=0.9.26,<0.10.0"]
 build-backend = "uv_build"
@@ -68,6 +71,8 @@ split-on-trailing-comma = false
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "PLR2004"]
+# The command's output is what it prints.
+"app/cli.py" = ["T20"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
