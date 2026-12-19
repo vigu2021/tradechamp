@@ -12,6 +12,8 @@ from sqlalchemy.orm import DeclarativeBase
 
 CONNECT_TIMEOUT_SECONDS: Final = 5
 POOL_CHECKOUT_TIMEOUT_SECONDS: Final = 5
+QUERY_TIMEOUTS_MS: Final = {"statement_timeout": 5000, "lock_timeout": 2000, "idle_in_transaction_session_timeout": 10_000}
+QUERY_TIMEOUT_OPTIONS: Final = " ".join(f"-c {setting}={milliseconds}" for setting, milliseconds in QUERY_TIMEOUTS_MS.items())
 CONSTRAINT_NAMING_CONVENTION: Final = {
     "pk": "%(table_name)s_pkey",
     "uq": "%(table_name)s_%(column_0_N_name)s_key",
@@ -21,15 +23,20 @@ CONSTRAINT_NAMING_CONVENTION: Final = {
 }
 
 
-def create_database_engine(database_url: SecretStr) -> AsyncEngine:
+def create_database_engine(database_url: SecretStr, *, with_query_timeouts: bool = True) -> AsyncEngine:
     """Create the engine. No connection opens until the first query.
+
+    With query timeouts (the default), each connection is opened with limits on how long a statement may run, how
+    long it may wait for a lock, and how long a transaction may sit idle (Postgres then ends it, releasing its locks),
+    so one stuck request can't hold a pooled connection or a lock for long. Migrations turn them off: rebuilding a
+    table can rightly take minutes.
 
     `hide_parameters` keeps SQL values (emails, password hashes) out of error messages and logs.
     `pool_pre_ping` replaces pooled connections that died, for example after a Postgres restart.
     """
     return create_async_engine(
         database_url.get_secret_value(),
-        connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS},
+        connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS, "options": QUERY_TIMEOUT_OPTIONS if with_query_timeouts else ""},
         pool_timeout=POOL_CHECKOUT_TIMEOUT_SECONDS,
         pool_pre_ping=True,
         hide_parameters=True,

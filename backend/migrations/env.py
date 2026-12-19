@@ -30,7 +30,7 @@ def run_migrations() -> None:
 
 
 async def _run_migrations_async(database_url: SecretStr) -> None:
-    database_engine = create_database_engine(database_url)
+    database_engine = create_database_engine(database_url, with_query_timeouts=False)
     try:
         async with database_engine.connect() as connection:
             await connection.run_sync(_run_migrations_on)
