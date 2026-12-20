@@ -1,20 +1,24 @@
-import importlib
-from pathlib import Path
+from typing import Final
 
-import app
-from app.core.errors.codes import ErrorCode
+from app.auth.errors import AuthError
+from app.core.errors.codes import CoreError, all_error_codes
+from app.users.errors import UserError
+
+WEB_UNKNOWN_CODE: Final = "unknown"
 
 
 def test_error_codes_are_unique_across_features() -> None:
-    _import_every_feature_errors_module()
-
-    codes = [member.code for feature_errors in ErrorCode.__subclasses__() for member in feature_errors.__members__.values()]
+    codes = all_error_codes()
 
     assert len(codes) == len(set(codes))
 
 
-def _import_every_feature_errors_module() -> None:
-    """Import each `app/<feature>/errors.py`, so features no test touched are checked too."""
-    app_folder = Path(app.__path__[0])
-    for errors_file in app_folder.glob("*/errors.py"):
-        importlib.import_module(f"app.{errors_file.parent.name}.errors")
+def test_every_feature_s_codes_are_found() -> None:
+    codes = set(all_error_codes())
+
+    for error_enum in (CoreError, AuthError, UserError):
+        assert {member.code for member in error_enum} <= codes
+
+
+def test_no_code_is_the_one_the_web_reserves_for_codes_it_does_not_know() -> None:
+    assert WEB_UNKNOWN_CODE not in all_error_codes()

@@ -1,6 +1,11 @@
 """Error codes and `AppError`, the exception code raises to answer with an error."""
 
+import importlib
 from enum import Enum
+from pathlib import Path
+from typing import Final
+
+APP_FOLDER: Final = Path(__file__).resolve().parents[2]
 
 
 class ErrorCode(Enum):
@@ -32,3 +37,14 @@ class AppError(Exception):
     def __init__(self, error_code: ErrorCode) -> None:
         self.error_code = error_code
         super().__init__(error_code.code)
+
+
+def all_error_codes() -> list[str]:
+    """Every code the API can answer with, sorted, duplicates kept so the uniqueness test can catch them.
+
+    Features are found by convention, `app/<feature>/errors.py`, and imported here rather than at the top of
+    this module, which each of them imports. So the list never depends on what a process happened to import.
+    """
+    for errors_file in APP_FOLDER.glob("*/errors.py"):
+        importlib.import_module(f"app.{errors_file.parent.name}.errors")
+    return sorted(member.code for error_enum in ErrorCode.__subclasses__() for member in error_enum.__members__.values())

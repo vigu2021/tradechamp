@@ -12,7 +12,7 @@ from app.core.valkey import ValkeyClient, valkey_is_reachable
 
 STORE_CHECK_TIMEOUT_SECONDS: Final = 1
 
-router = APIRouter()
+router = APIRouter(tags=["health"])
 
 type StoreStatus = Literal["ok", "down"]
 
@@ -23,7 +23,7 @@ class HealthReport(BaseModel):
     valkey: StoreStatus
 
 
-@router.get("/health")
+@router.get("/health", responses={503: {"model": HealthReport, "description": "Postgres or Valkey is down: `status` is `degraded`."}})
 async def health(response: Response, database_engine: DatabaseEngine, valkey_client: ValkeyClient) -> HealthReport:
     """Check Postgres and Valkey at the same time, each for at most 1 s. Answers 503 when either is down."""
     postgres_reachable, valkey_reachable = await asyncio.gather(

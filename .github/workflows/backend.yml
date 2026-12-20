@@ -76,6 +76,16 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run ty check
       - run: uv run pytest
+      # The web generates its types from openapi.json, so it must match the code. `git status --porcelain` also
+      # catches the file being deleted or never committed, which `git diff` would miss.
+      - name: Check openapi.json is current
+        run: |
+          uv run tradechamp export-openapi
+          if [ -n "$(git status --porcelain --untracked-files=all -- openapi.json)" ]; then
+            git diff -- openapi.json
+            echo "::error file=backend/openapi.json::openapi.json is out of date: run 'uv run tradechamp export-openapi' in backend/ and commit it."
+            exit 1
+          fi
 
   # The check required for merging. It always runs, and passes only if `changes` worked and `checks` passed or was
   # skipped because the backend didn't change. Requiring `checks` itself would let a failed `changes` job through:

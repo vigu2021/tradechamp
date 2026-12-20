@@ -4,10 +4,10 @@ from collections import defaultdict
 from typing import Any
 
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.types import Scope
 
-from app.core.errors.codes import ErrorCode
+from app.core.errors.codes import ErrorCode, all_error_codes
 from app.core.logging import TRACING_STATE_KEY, TracingIds
 
 
@@ -17,7 +17,9 @@ class FieldError(BaseModel):
 
 
 class ErrorDetail(BaseModel):
-    code: str
+    """`code` is a plain string on the wire; the schema lists every code, so the web's generated types know them all."""
+
+    code: str = Field(json_schema_extra={"enum": [*sorted(set(all_error_codes()))]})
     message: str
     request_id: str | None
     correlation_id: str | None
