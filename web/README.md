@@ -23,7 +23,7 @@ Start the backend first (see `../backend/README.md`), then:
 bun run dev
 ```
 
-http://localhost:3000 shows "API: ok" when the backend is reachable, "API: down" when not.
+http://localhost:3000 shows "API: ok" when the backend is healthy, and "API: down" when it can't be reached or reports itself degraded (Postgres or Valkey down).
 
 ## Talking to the backend
 

@@ -1,12 +1,18 @@
 import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
+import { ZodError } from "zod";
 import { ApiError, ApiUnavailableError } from "@/lib/api/errors";
-import { apiFetch, CORRELATION_ID_HEADER } from "@/lib/api/fetcher";
+import {
+  apiFetch,
+  CORRELATION_ID_HEADER,
+  REQUEST_TIMEOUT_MS,
+} from "@/lib/api/fetcher";
 
 const TRACING_IDS = { request_id: "req-1", correlation_id: "corr-1" };
 const UUID_PATTERN = /^[0-9a-f-]{36}$/;
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("apiFetch", () => {
@@ -46,15 +52,30 @@ describe("apiFetch", () => {
     expect(new Headers(init.headers).has("Content-Type")).toBe(false);
   });
 
-  it("turns a timeout into ApiUnavailableError", async () => {
-    stubFetch().mockRejectedValue(
-      new DOMException("The operation timed out.", "TimeoutError"),
+  it("throws a body that can't be sent as JSON as the bug it is, without calling the API", async () => {
+    const fetchMock = stubFetch();
+
+    await expect(
+      apiFetch("/auth/login", { method: "POST", body: { id: BigInt(1) } }),
+    ).rejects.toBeInstanceOf(TypeError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("turns the 10 s timeout into ApiUnavailableError, even with a caller's signal", async () => {
+    const timeout = stubTimeout();
+    stubFetch().mockImplementation(rejectWhenAborted);
+    const caller = new AbortController();
+
+    const pending = apiFetch("/health", { signal: caller.signal }).catch(
+      (error: unknown) => error,
     );
+    timeout.abort(new DOMException("The operation timed out.", "TimeoutError"));
+    const failure = await pending;
 
-    const failure = await apiFetch("/health").catch((error: unknown) => error);
-
+    expect(AbortSignal.timeout).toHaveBeenCalledWith(REQUEST_TIMEOUT_MS);
     expect(failure).toBeInstanceOf(ApiUnavailableError);
     expect(failure).toMatchObject({ status: null });
+    expect(caller.signal.aborted).toBe(false);
   });
 
   it("aborts the call when the caller's signal aborts", () => {
@@ -70,13 +91,16 @@ describe("apiFetch", () => {
     expect(init.signal.aborted).toBe(true);
   });
 
-  it("gives back the caller's own reason when the caller aborts", async () => {
+  it("gives back the caller's own reason when the caller aborts the request", async () => {
     const caller = new AbortController();
-    caller.abort();
-    stubFetch().mockRejectedValue(caller.signal.reason);
+    const callerReason = new Error("left the page");
+    stubFetch().mockImplementation(async () => {
+      caller.abort(callerReason);
+      throw new DOMException("The operation was aborted.", "AbortError");
+    });
 
     await expect(apiFetch("/health", { signal: caller.signal })).rejects.toBe(
-      caller.signal.reason,
+      callerReason,
     );
   });
 
@@ -123,22 +147,27 @@ describe("apiFetch", () => {
     );
 
     expect(failure).toBeInstanceOf(ApiUnavailableError);
-    expect(failure).toMatchObject({ status: 409 });
-    expect(failure).toHaveProperty("cause");
+    expect(failure).toMatchObject({
+      status: 409,
+      cause: expect.any(ZodError),
+    });
   });
 
   it("gives back the caller's own reason when the caller aborts while the body is read", async () => {
     const caller = new AbortController();
-    caller.abort();
+    const callerReason = new Error("left the page");
     const bodyCutOff = new ReadableStream({
-      start(controller) {
-        controller.error(caller.signal.reason);
+      pull(controller) {
+        caller.abort(callerReason);
+        controller.error(
+          new DOMException("The operation was aborted.", "AbortError"),
+        );
       },
     });
     stubFetch().mockResolvedValue(new Response(bodyCutOff, { status: 200 }));
 
     await expect(apiFetch("/health", { signal: caller.signal })).rejects.toBe(
-      caller.signal.reason,
+      callerReason,
     );
   });
 
@@ -167,7 +196,12 @@ describe("apiFetch", () => {
     [
       "an error shape with bad fields",
       jsonResponse(422, {
-        error: { code: "x", message: "m", ...TRACING_IDS, fields: [1] },
+        error: {
+          code: "validation_error",
+          message: "m",
+          ...TRACING_IDS,
+          fields: [1],
+        },
       }),
       422,
     ],
@@ -204,6 +238,23 @@ function stubFetch(): FetchMock {
   const fetchMock: FetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
+}
+
+/** Make `AbortSignal.timeout` return a signal the test aborts itself, instead of waiting 10 s. */
+function stubTimeout(): AbortController {
+  const timeout = new AbortController();
+  vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal);
+  return timeout;
+}
+
+/** A `fetch` that never answers, and rejects like the real one once its signal aborts. */
+function rejectWhenAborted(
+  _url: string,
+  init: RequestInit & { signal: AbortSignal },
+): Promise<Response> {
+  return new Promise((_resolve, reject) => {
+    init.signal.addEventListener("abort", () => reject(init.signal.reason));
+  });
 }
 
 function jsonResponse(status: number, body: unknown): Response {

@@ -1,4 +1,5 @@
-import { cleanup, screen } from "@testing-library/react";
+import { onlineManager } from "@tanstack/react-query";
+import { screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { ApiStatus } from "@/features/health/components/api-status";
@@ -13,8 +14,8 @@ const DEGRADED: HealthReport = {
 };
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
+  onlineManager.setOnline(true);
 });
 
 describe("ApiStatus", () => {
@@ -41,6 +42,18 @@ describe("ApiStatus", () => {
   it("shows down at once, without a retry, when the backend reports itself degraded", async () => {
     const fetchMock = stubFetch().mockResolvedValue(
       Response.json(DEGRADED, { status: 503 }),
+    );
+
+    renderWithQueryClient(<ApiStatus />);
+
+    expect(await screen.findByText("API: down")).toBeDefined();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("still asks, and shows down, when the browser thinks it's offline", async () => {
+    onlineManager.setOnline(false);
+    const fetchMock = stubFetch().mockRejectedValue(
+      new TypeError("fetch failed"),
     );
 
     renderWithQueryClient(<ApiStatus />);

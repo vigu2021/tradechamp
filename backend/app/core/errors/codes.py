@@ -43,7 +43,9 @@ def all_error_codes() -> list[str]:
     """Every code the API can answer with, sorted, duplicates kept so the uniqueness test can catch them.
 
     Features are found by convention, `app/<feature>/errors.py`, and imported here rather than at the top of
-    this module, which each of them imports. So the list never depends on what a process happened to import.
+    this module, which each of them imports. So a fresh process gets every feature's codes without importing any
+    feature first. `response.py` calls this while it loads, so a feature's `errors.py` (and its `__init__.py`)
+    must import nothing but this module.
     """
     for errors_file in APP_FOLDER.glob("*/errors.py"):
         importlib.import_module(f"app.{errors_file.parent.name}.errors")

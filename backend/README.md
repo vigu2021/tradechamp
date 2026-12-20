@@ -146,12 +146,13 @@ GitHub Actions runs the same checks (format with `--check`) on every push to `ma
 backend/
 ├── app/                # application code (installed as the `app` package)
 │   ├── main.py         # `create_app()`: the FastAPI app wrapped in CORS, then tracing
-│   ├── cli.py          # the `tradechamp` command: `create-admin`
+│   ├── cli/            # the `tradechamp` command, one module per command: `create-admin`, `export-openapi`
 │   ├── core/           # shared plumbing: settings, errors, logging, middleware
 │   ├── auth/           # signup, login, sessions, rate limit; Lua scripts in auth/lua/
 │   ├── health/         # /health: checks Postgres and Valkey
 │   └── users/          # the users table, its queries (crud.py), and creating and finding users
 ├── migrations/         # Alembic: `env.py`, and `versions/` with one file per database change
+├── openapi.json        # the API's schema, written by `export-openapi`; the web generates its types from it
 ├── tests/              # pytest tests, mirroring app/
 │   ├── conftest.py     # fixtures: `client` (async HTTP client), test-only routes
 │   └── helpers.py      # shared test values and assertions

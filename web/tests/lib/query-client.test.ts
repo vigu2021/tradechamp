@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { ApiError, ApiUnavailableError } from "@/lib/api/errors";
 import type { ErrorDetailOutput } from "@/lib/api/generated";
-import { getQueryClient, MAX_RETRIES, shouldRetry } from "@/lib/query-client";
+import {
+  getQueryClient,
+  MAX_RETRIES,
+  makeQueryClient,
+  shouldRetry,
+} from "@/lib/query-client";
 
 describe("shouldRetry", () => {
   it.each([
@@ -31,6 +36,14 @@ describe("shouldRetry", () => {
 
     expect(shouldRetry(MAX_RETRIES - 1, unreachable)).toBe(true);
     expect(shouldRetry(MAX_RETRIES, unreachable)).toBe(false);
+  });
+});
+
+describe("makeQueryClient", () => {
+  it("uses the retry rule for every query", () => {
+    expect(makeQueryClient().getDefaultOptions().queries?.retry).toBe(
+      shouldRetry,
+    );
   });
 });
 

@@ -1,9 +1,9 @@
-import { isServer, QueryClient } from "@tanstack/react-query";
+import { environmentManager, QueryClient } from "@tanstack/react-query";
 
 import { ApiError, ApiUnavailableError } from "@/lib/api/errors";
 
 export const MAX_RETRIES = 2;
-export const SERVER_ERROR_STATUS = 500;
+const SERVER_ERROR_STATUS = 500;
 
 let browserQueryClient: QueryClient | undefined;
 
@@ -12,7 +12,7 @@ let browserQueryClient: QueryClient | undefined;
  * tab, kept in a module variable rather than `useState`, which React can throw away when a component suspends.
  */
 export function getQueryClient(): QueryClient {
-  if (isServer) {
+  if (environmentManager.isServer()) {
     return makeQueryClient();
   }
   browserQueryClient ??= makeQueryClient();

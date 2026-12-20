@@ -1,7 +1,7 @@
 import { ApiError, ApiUnavailableError } from "@/lib/api/errors";
 import { ErrorBody } from "@/lib/api/generated";
 
-export const API_BASE_PATH = "/api";
+const API_BASE_PATH = "/api";
 export const REQUEST_TIMEOUT_MS = 10_000;
 export const CORRELATION_ID_HEADER = "X-Correlation-ID";
 
@@ -13,6 +13,7 @@ export type ApiRequestInit = Omit<RequestInit, "body"> & { body?: unknown };
  * its own correlation ID and a 10 s timeout, combined with the caller's own `signal` if it passes one.
  *
  * @throws ApiError when the backend answers non-2xx with its error schema.
+ * @throws TypeError when `body` can't be sent as JSON (a `BigInt` or a circular reference): a bug, not the API.
  * @throws ApiUnavailableError when there is no usable answer: a network error, a timeout, a body that isn't
  * JSON, or one that doesn't match the error schema (such as a code this build doesn't know).
  * @throws the caller's abort reason, unchanged, when the caller's `signal` aborts the call.
@@ -52,17 +53,19 @@ async function send(path: string, init: ApiRequestInit): Promise<Response> {
   if (body !== undefined) {
     requestHeaders.set("Content-Type", "application/json");
   }
+  const jsonBody = body === undefined ? undefined : JSON.stringify(body);
 
   const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   try {
     return await fetch(`${API_BASE_PATH}${path}`, {
       ...requestInit,
       headers: requestHeaders,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: jsonBody,
       signal: signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal,
     });
   } catch (fetchError) {
-    throwIfCallerCancelled(signal, fetchError);
+    // The caller cancelled: not the API's fault, so the caller gets its own reason back.
+    signal?.throwIfAborted();
     throw new ApiUnavailableError("The API could not be reached", null, {
       cause: fetchError,
     });
@@ -77,21 +80,11 @@ async function readJsonBody(
   try {
     return await response.json();
   } catch (readError) {
-    throwIfCallerCancelled(callerSignal, readError);
+    callerSignal?.throwIfAborted();
     throw new ApiUnavailableError(
       `HTTP ${response.status} without a JSON body`,
       response.status,
       { cause: readError },
     );
-  }
-}
-
-/** The caller cancelled: not the API's fault, so the caller gets its own reason back. */
-function throwIfCallerCancelled(
-  callerSignal: AbortSignal | null | undefined,
-  error: unknown,
-): void {
-  if (callerSignal?.aborted) {
-    throw error;
   }
 }

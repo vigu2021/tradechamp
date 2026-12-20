@@ -94,7 +94,11 @@ jobs:
             echo "::error::next build succeeded without BACKEND_URL."
             exit 1
           fi
-          grep --quiet "BACKEND_URL is required" "$RUNNER_TEMP/build-without-backend-url.log"
+          if ! grep --quiet "BACKEND_URL is required" "$RUNNER_TEMP/build-without-backend-url.log"; then
+            cat "$RUNNER_TEMP/build-without-backend-url.log"
+            echo "::error::next build failed, but not with the BACKEND_URL guard's message."
+            exit 1
+          fi
 
   # The check required for merging. It always runs, and passes only if `changes` worked and `checks` passed or was
   # skipped because the web app didn't change. Requiring `checks` itself would let a failed `changes` job through:
