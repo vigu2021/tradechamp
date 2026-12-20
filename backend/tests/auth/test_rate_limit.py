@@ -50,6 +50,20 @@ async def test_an_email_is_blocked_from_every_ip_after_its_limit_across_ips(valk
     assert allowed == [True] * MAX_ATTEMPTS_PER_EMAIL + [False]
 
 
+async def test_attempts_refused_by_the_email_wide_limit_do_not_count_against_the_owners_ip(valkey_client: Redis) -> None:
+    for number in range(MAX_ATTEMPTS_PER_EMAIL):
+        await reserve_login_attempt(valkey_client, email=EMAIL, ip=f"10.0.0.{number}")
+    for _ in range(MAX_ATTEMPTS_PER_EMAIL_AND_IP + 1):
+        await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
+
+    assert await valkey_client.exists(EMAIL_AND_IP_KEY) == 0
+
+    await valkey_client.pexpire(EMAIL_KEY, 1)
+    await anyio.sleep(0.05)
+
+    assert (await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)).allowed
+
+
 async def test_attempts_refused_from_one_ip_do_not_count_against_the_email(valkey_client: Redis) -> None:
     for _ in range(MAX_ATTEMPTS_PER_EMAIL_AND_IP * 2):
         await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
