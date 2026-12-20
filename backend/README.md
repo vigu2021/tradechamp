@@ -104,12 +104,24 @@ uv run tradechamp create-admin you@example.com
 - It asks for the password twice without showing it (same 12 to 128 character rule as signup), then prints the new admin's id. It needs a terminal: it never reads a password from a pipe.
 - It refuses an email that already has an account, whatever its role: it never promotes an existing account, since anyone could have signed up with that email first.
 - It uses the server's settings and `DATABASE_URL`; run the migrations first. Exit codes: `0` created, `1` email taken or a database problem, `2` bad email or password, `130` Ctrl+C.
-- `uv run tradechamp --help` lists the commands. They live in `app/cli.py`.
+- `uv run tradechamp --help` lists the commands. They live in `app/cli/`, one module per command, listed in `app/cli/main.py`.
+
+## The API schema (`openapi.json`)
+
+`backend/openapi.json` is the API's OpenAPI schema, committed so the web can generate its types from it. After changing a route, a request or response model, or an error code, export it again and commit it with the change:
+
+```bash
+uv run tradechamp export-openapi    # writes openapi.json here; --output PATH writes elsewhere
+```
+
+- It needs no `.env` and no running database: it builds the app without starting it.
+- CI exports it again and fails if the committed file differs, so the web's types never drift from the API.
+- Operations are named `<tag>-<function>` (`auth-signup`), which the web's generated names follow. A new router needs `tags=[...]`.
 
 ## Errors and logging
 
-- Every error has one shape: `{"error": {"code", "message", "request_id", "correlation_id"}}`, plus `fields` for validation errors. The message always comes from the error code. `/docs` lists each route's error statuses with this shape (`error_responses` in `app/core/errors/response.py`).
-- Request bodies over 64 KiB are refused with 413 before they are parsed. That one answer is Starlette's plain text, not the error shape.
+- Every error has one shape: `{"error": {"code", "message", "request_id", "correlation_id"}}`, plus `fields` for validation errors. The message always comes from the error code. `/docs` lists each route's error statuses with this shape (`documented_errors` in `app/core/errors/response.py`), plus the 400, 413 and 500 any route can give, and `code` lists every error code.
+- Request bodies over 64 KiB are refused with 413 before they are parsed. That one answer is Starlette's plain text, not the error shape, and the schema documents it so.
 - Every response has `X-Request-ID` and `X-Correlation-ID` headers, CORS preflights included. The same IDs appear on every log line of that request, so an error can be found in the logs.
 - Every request except `GET`, `HEAD` and `OPTIONS` needs an `Origin` header equal to `WEB_ORIGIN`. With curl: `-H "Origin: http://localhost:3000"`.
 - A 503 from Postgres logs `store_unavailable` with its `exception_type`: `OperationalError` means Postgres couldn't be reached; `TimeoutError` means every pooled connection stayed busy for 5 s, so look for slow requests or connections held too long, not at Postgres. Any other Postgres error is a bug: 500, logged as `unhandled_exception` with its `sqlstate`.
@@ -134,12 +146,13 @@ GitHub Actions runs the same checks (format with `--check`) on every push to `ma
 backend/
 ├── app/                # application code (installed as the `app` package)
 │   ├── main.py         # `create_app()`: the FastAPI app wrapped in CORS, then tracing
-│   ├── cli.py          # the `tradechamp` command: `create-admin`
+│   ├── cli/            # the `tradechamp` command, one module per command: `create-admin`, `export-openapi`
 │   ├── core/           # shared plumbing: settings, errors, logging, middleware
 │   ├── auth/           # signup, login, sessions, rate limit; Lua scripts in auth/lua/
 │   ├── health/         # /health: checks Postgres and Valkey
 │   └── users/          # the users table, its queries (crud.py), and creating and finding users
 ├── migrations/         # Alembic: `env.py`, and `versions/` with one file per database change
+├── openapi.json        # the API's schema, written by `export-openapi`; the web generates its types from it
 ├── tests/              # pytest tests, mirroring app/
 │   ├── conftest.py     # fixtures: `client` (async HTTP client), test-only routes
 │   └── helpers.py      # shared test values and assertions

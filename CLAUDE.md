@@ -30,3 +30,11 @@ Signal generator + portfolio tracker. Big picture: `docs/specs/2026-12-18-tradec
 - **Logging:** `log = structlog.get_logger()`; calls are a fixed `snake_case` event name plus keyword fields: `log.info("login_failed", user_id=42)`. Never log passwords, tokens, cookies, request bodies, emails, or exception messages from validation or database errors.
 - **Constants:** annotated `Final` (`MAX_ATTEMPTS_PER_EMAIL: Final = 5`; `Final[dict[str, int]]` when the type needs spelling out), so ty rejects any reassignment. Tests too.
 - **Tests:** async (`pytestmark = pytest.mark.anyio`), using the `client` fixture; `tests/` mirrors `app/`.
+
+## Web conventions
+
+- **By feature:** `features/<name>/` holds `api.ts` (its calls, through `apiFetch`), `query-keys.ts`, `hooks/` (one hook per file) and `components/`. Pages in `app/` only compose. A shared component or hook starts in its feature and moves to the root `components/` or `hooks/` once a second feature needs it. Features never import each other. Plumbing with no business rules lives in `lib/`.
+- **API calls:** every browser call goes through `apiFetch`, and server data through TanStack Query. Never call `fetch` directly or hand-write API types: use the generated schemas from `@/lib/api/generated`.
+- **The contract:** after changing a route, model or error code, run `uv run tradechamp export-openapi` in `backend/`, then `bun run api:generate` in `web/`, and commit both. CI fails if either is stale.
+- **Error text:** the web writes every user-facing message, mapping `ApiError.code` to its own wording. Never show the backend's `message`.
+- **Tests:** in `web/tests/`, mirroring the source, like the backend's `tests/`.

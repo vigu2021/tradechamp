@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from typing import Final
 
 import httpx2
 import pytest
@@ -6,10 +7,12 @@ from fastapi import FastAPI
 from starlette.types import Message
 
 from app.core.config import Settings
-from app.main import MAX_REQUEST_BODY_BYTES, wrap_with_tracing_and_cors
+from app.main import MAX_REQUEST_BODY_BYTES, build_api, wrap_with_tracing_and_cors
 from tests.helpers import ORIGIN_HEADERS
 
 pytestmark = pytest.mark.anyio
+
+PRODUCTION_OPERATION_IDS: Final = ["auth-login", "auth-logout", "auth-logout_all", "auth-me", "auth-signup", "health-health"]
 
 
 async def test_startup_and_shutdown_pass_through_every_layer(api: FastAPI, settings: Settings) -> None:
@@ -34,4 +37,19 @@ async def test_a_body_over_the_limit_is_refused_before_it_is_parsed(client: http
     response = await client.post("/auth/signup", content=oversized_body, headers={**ORIGIN_HEADERS, "Content-Type": "application/json"})
 
     assert response.status_code == 413
+    assert response.headers["Content-Type"].startswith("text/plain")
     assert "X-Request-ID" in response.headers
+
+
+async def test_operations_are_named_tag_then_function(settings: Settings) -> None:
+    schema = build_api(settings).openapi()
+
+    operation_ids = sorted(operation["operationId"] for path_item in schema["paths"].values() for operation in path_item.values())
+
+    assert operation_ids == PRODUCTION_OPERATION_IDS
+
+
+async def test_an_untagged_route_keeps_its_function_name(api: FastAPI) -> None:
+    test_route_operation = api.openapi()["paths"]["/_test/postgres"]["get"]
+
+    assert test_route_operation["operationId"] == "postgres_query"

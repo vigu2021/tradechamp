@@ -8,17 +8,19 @@ from app.auth.errors import AuthError
 from app.auth.schemas import LoginRequest, SignupRequest, UserResponse
 from app.core.db import DatabaseSession
 from app.core.errors.codes import CoreError
-from app.core.errors.response import error_responses
+from app.core.errors.response import documented_errors
 from app.core.valkey import ValkeyClient
 from app.users.errors import UserError
 
-router = APIRouter(prefix="/auth", tags=["auth"], responses=error_responses(CoreError.SERVICE_UNAVAILABLE))
+router = APIRouter(prefix="/auth", tags=["auth"], responses=documented_errors(CoreError.SERVICE_UNAVAILABLE))
 
 
 @router.post(
     "/signup",
     status_code=status.HTTP_201_CREATED,
-    responses=error_responses(CoreError.ORIGIN_NOT_ALLOWED, CoreError.VALIDATION_ERROR, UserError.EMAIL_TAKEN, AuthError.TOO_MANY_ATTEMPTS),
+    responses=documented_errors(
+        CoreError.ORIGIN_NOT_ALLOWED, CoreError.VALIDATION_ERROR, UserError.EMAIL_TAKEN, AuthError.TOO_MANY_ATTEMPTS
+    ),
 )
 async def signup(
     signup_request: SignupRequest,
@@ -38,7 +40,7 @@ async def signup(
 
 @router.post(
     "/login",
-    responses=error_responses(
+    responses=documented_errors(
         CoreError.ORIGIN_NOT_ALLOWED, CoreError.VALIDATION_ERROR, AuthError.INVALID_CREDENTIALS, AuthError.TOO_MANY_ATTEMPTS
     ),
 )
@@ -57,7 +59,7 @@ async def login(
     return UserResponse.model_validate(signed_in_user.user)
 
 
-@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, responses=error_responses(CoreError.ORIGIN_NOT_ALLOWED))
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, responses=documented_errors(CoreError.ORIGIN_NOT_ALLOWED))
 async def logout(valkey_client: ValkeyClient, session_cookie: SessionCookie, browser: BrowserMakingRequest) -> None:
     """End this browser's session. Succeeds even if it was already gone."""
     await service.end_login_session(valkey_client, session_token=browser.session_token, ip=browser.ip)
@@ -67,7 +69,7 @@ async def logout(valkey_client: ValkeyClient, session_cookie: SessionCookie, bro
 @router.post(
     "/logout-all",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses=error_responses(CoreError.ORIGIN_NOT_ALLOWED, AuthError.NOT_AUTHENTICATED),
+    responses=documented_errors(CoreError.ORIGIN_NOT_ALLOWED, AuthError.NOT_AUTHENTICATED),
 )
 async def logout_all(
     current_user: CurrentUser, valkey_client: ValkeyClient, session_cookie: SessionCookie, browser: BrowserMakingRequest
@@ -77,7 +79,7 @@ async def logout_all(
     session_cookie.clear()
 
 
-@router.get("/me", responses=error_responses(AuthError.NOT_AUTHENTICATED))
+@router.get("/me", responses=documented_errors(AuthError.NOT_AUTHENTICATED))
 async def me(current_user: CurrentUser) -> UserResponse:
     """The logged-in user. Never cached (see `CurrentUser`), so a shared browser can't show the previous user."""
     return UserResponse.model_validate(current_user)

@@ -1,4 +1,4 @@
-"""The `tradechamp` command, run through `main` with its password prompts faked.
+"""`tradechamp create-admin`, run through `main` with its password prompts faked.
 
 These tests are not async: `main` starts its own event loop, like the real command, and an event loop can't
 start inside another. Tests that reach the database commit for real, so their user is deleted before and after.
@@ -19,7 +19,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.schemas import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
-from app.cli import EXIT_BAD_INPUT, EXIT_FAILED, EXIT_INTERRUPTED, EXIT_OK, main
+from app.cli.command import EXIT_BAD_INPUT, EXIT_FAILED, EXIT_INTERRUPTED, EXIT_OK
+from app.cli.main import main
 from app.core.config import LogFormat, Settings
 from app.core.db import create_database_engine
 from app.users.models import Role, User
@@ -48,7 +49,7 @@ class DatabaseReachedError(Exception):
 def cli_settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
     """Point the command at the test settings, with JSON logs so tests can read the log lines."""
     test_settings = make_test_settings().model_copy(update={"log_format": LogFormat.JSON})
-    monkeypatch.setattr("app.cli.get_settings", lambda: test_settings)
+    monkeypatch.setattr("app.cli.create_admin.get_settings", lambda: test_settings)
     return test_settings
 
 
@@ -67,7 +68,7 @@ def database_step_reached(monkeypatch: pytest.MonkeyPatch) -> None:
     async def reach_database(*_step_arguments: object) -> User:
         raise DatabaseReachedError
 
-    monkeypatch.setattr("app.cli._create_admin_in_database", reach_database)
+    monkeypatch.setattr("app.cli.create_admin._create_admin_in_database", reach_database)
 
 
 @pytest.mark.usefixtures("no_fake_user")
@@ -143,7 +144,7 @@ def test_create_admin_refuses_to_read_the_password_without_a_terminal(
         warnings.warn("Can not control echo on the terminal.", GetPassWarning, stacklevel=2)
         return FAKE_PASSWORD
 
-    monkeypatch.setattr("app.cli.getpass", getpass_without_terminal)
+    monkeypatch.setattr("app.cli.create_admin.getpass", getpass_without_terminal)
 
     exit_code = main(["create-admin", FAKE_EMAIL])
 
@@ -172,7 +173,7 @@ def test_create_admin_says_when_postgres_is_unreachable(
     cli_settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     unreachable_settings = cli_settings.model_copy(update={"database_url": UNREACHABLE_DATABASE_URL})
-    monkeypatch.setattr("app.cli.get_settings", lambda: unreachable_settings)
+    monkeypatch.setattr("app.cli.create_admin.get_settings", lambda: unreachable_settings)
     _answer_prompts(monkeypatch, FAKE_PASSWORD, FAKE_PASSWORD)
 
     exit_code = main(["create-admin", FAKE_EMAIL])
@@ -188,7 +189,7 @@ def test_create_admin_never_shows_a_database_error_message(monkeypatch: pytest.M
     async def failing_create_admin(*_arguments: object, **_keyword_arguments: object) -> User:
         raise QUERY_ERROR_WITH_ROW_VALUES
 
-    monkeypatch.setattr("app.cli.create_admin", failing_create_admin)
+    monkeypatch.setattr("app.cli.create_admin.create_admin", failing_create_admin)
     _answer_prompts(monkeypatch, FAKE_PASSWORD, FAKE_PASSWORD)
 
     exit_code = main(["create-admin", FAKE_EMAIL])
@@ -210,7 +211,7 @@ def _answer_prompts(monkeypatch: pytest.MonkeyPatch, *answers: PromptAnswer) -> 
             raise answer
         return answer
 
-    monkeypatch.setattr("app.cli.getpass", fake_getpass)
+    monkeypatch.setattr("app.cli.create_admin.getpass", fake_getpass)
 
 
 async def _find_user(database_url: SecretStr, email: str) -> User | None:

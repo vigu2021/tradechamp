@@ -28,6 +28,8 @@ SECURE_COOKIE_NAME_BROWSERS_ENFORCE: Final = "__Host-tradechamp_session"
 PASSWORD: Final = "a long enough password"
 MISSING_USER_ID: Final = 999_999
 TEST_CLIENT_IP: Final = "127.0.0.1"
+API_WIDE_ERROR_STATUSES: Final = {"400", "413", "500"}
+PLAIN_TEXT_ERROR_STATUS: Final = "413"
 
 
 async def test_signup_creates_a_viewer_and_logs_in(client: httpx2.AsyncClient) -> None:
@@ -341,9 +343,11 @@ async def test_the_api_docs_show_the_real_error_shape(api: FastAPI, path: str, m
     documented_responses = api.openapi()["paths"][path][method]["responses"]
 
     documented_errors = {status: entry for status, entry in documented_responses.items() if status.startswith(("4", "5"))}
-    assert set(documented_errors) == error_statuses
-    for entry in documented_errors.values():
+    assert set(documented_errors) == error_statuses | API_WIDE_ERROR_STATUSES
+    json_errors = {status: entry for status, entry in documented_errors.items() if status != PLAIN_TEXT_ERROR_STATUS}
+    for entry in json_errors.values():
         assert entry["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/ErrorBody"}
+    assert documented_errors[PLAIN_TEXT_ERROR_STATUS]["content"] == {"text/plain": {"schema": {"type": "string"}}}
 
 
 async def test_logout_all_needs_a_login(client: httpx2.AsyncClient) -> None:

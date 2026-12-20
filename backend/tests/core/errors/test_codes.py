@@ -1,20 +1,32 @@
 import importlib
-from pathlib import Path
+from typing import Final
 
-import app
-from app.core.errors.codes import ErrorCode
+import pytest
+
+from app.auth.errors import AuthError
+from app.core.errors.codes import CoreError, all_error_codes
+from app.users.errors import UserError
+
+FEATURE_ERROR_MODULES: Final = {"app.auth.errors", "app.users.errors"}
 
 
 def test_error_codes_are_unique_across_features() -> None:
-    _import_every_feature_errors_module()
-
-    codes = [member.code for feature_errors in ErrorCode.__subclasses__() for member in feature_errors.__members__.values()]
+    codes = all_error_codes()
 
     assert len(codes) == len(set(codes))
 
 
-def _import_every_feature_errors_module() -> None:
-    """Import each `app/<feature>/errors.py`, so features no test touched are checked too."""
-    app_folder = Path(app.__path__[0])
-    for errors_file in app_folder.glob("*/errors.py"):
-        importlib.import_module(f"app.{errors_file.parent.name}.errors")
+def test_every_feature_s_codes_are_found() -> None:
+    codes = set(all_error_codes())
+
+    for error_enum in (CoreError, AuthError, UserError):
+        assert {member.code for member in error_enum} <= codes
+
+
+def test_every_feature_s_errors_module_is_imported_by_convention(monkeypatch: pytest.MonkeyPatch) -> None:
+    imported_modules: list[str] = []
+    monkeypatch.setattr(importlib, "import_module", imported_modules.append)
+
+    all_error_codes()
+
+    assert set(imported_modules) == FEATURE_ERROR_MODULES

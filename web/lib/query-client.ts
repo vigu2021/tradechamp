@@ -1,0 +1,50 @@
+import { environmentManager, QueryClient } from "@tanstack/react-query";
+
+import { ApiError, ApiUnavailableError } from "@/lib/api/errors";
+
+export const MAX_RETRIES = 2;
+const SERVER_ERROR_STATUS = 500;
+
+let browserQueryClient: QueryClient | undefined;
+
+/**
+ * The app's QueryClient: a new one for each server render, so users never share a cache, and one per browser
+ * tab, kept in a module variable rather than `useState`, which React can throw away when a component suspends.
+ */
+export function getQueryClient(): QueryClient {
+  if (environmentManager.isServer()) {
+    return makeQueryClient();
+  }
+  browserQueryClient ??= makeQueryClient();
+  return browserQueryClient;
+}
+
+/** A new QueryClient with the app's defaults. Use `getQueryClient()` in app code; tests make their own. */
+export function makeQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: { queries: { retry: shouldRetry } },
+  });
+}
+
+/**
+ * Whether a failed query is worth another try: only a failure that may be gone on the next attempt. Retries
+ * `failureCount` below `MAX_RETRIES`.
+ */
+export function shouldRetry(failureCount: number, error: unknown): boolean {
+  return failureCount < MAX_RETRIES && isTemporaryFailure(error);
+}
+
+function isTemporaryFailure(error: unknown): boolean {
+  // The backend said it is briefly down (Postgres or Valkey): a real answer, but one that can change.
+  if (error instanceof ApiError) {
+    return error.code === "service_unavailable";
+  }
+
+  // No answer at all (network, timeout), or a server-side failure such as the rewrite's 500 when FastAPI is down.
+  if (error instanceof ApiUnavailableError) {
+    return error.status === null || error.status >= SERVER_ERROR_STATUS;
+  }
+
+  // Anything else is a bug in our own code: retrying won't fix it.
+  return false;
+}

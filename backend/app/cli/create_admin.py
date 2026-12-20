@@ -1,12 +1,9 @@
-"""The `tradechamp` command, for jobs run by hand on the server: `uv run tradechamp create-admin <email>`."""
+"""`tradechamp create-admin <email>`: create an admin account, asking for the password at the terminal."""
 
 import argparse
-import sys
 import warnings
-from collections.abc import Sequence
 from enum import StrEnum
 from getpass import GetPassWarning, getpass
-from typing import Final
 
 import anyio
 import sqlalchemy.exc
@@ -15,6 +12,7 @@ from pydantic import validate_email
 
 from app.auth.schemas import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from app.auth.service import create_admin
+from app.cli.command import EXIT_BAD_INPUT, EXIT_FAILED, EXIT_OK, fail
 from app.core.config import Settings, get_settings
 from app.core.db import create_database_engine, create_database_session_factory, is_postgres_unavailable
 from app.core.errors.codes import AppError
@@ -23,38 +21,34 @@ from app.users.models import User
 
 log = structlog.get_logger()
 
-EXIT_OK: Final = 0
-EXIT_FAILED: Final = 1
-EXIT_BAD_INPUT: Final = 2
-EXIT_INTERRUPTED: Final = 130
 
+class CreateAdmin:
+    name = "create-admin"
+    help = "create an admin account (asks for the password)"
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """Run one command and return its exit code, which the `tradechamp` script exits with.
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
+        parser.add_argument("email", type=_email_argument, help="the new admin's email; it must not have an account yet")
 
-    Bad arguments make argparse print the usage and exit with code 2 (`SystemExit`).
-    """
-    command_arguments = _build_parser().parse_args(argv)
-    settings = get_settings()
-    configure_logging(settings.log_format, settings.log_level)
+    def run(self, command_arguments: argparse.Namespace) -> int:
+        """Ask for the password twice, then create the admin. Raises `KeyboardInterrupt` on Ctrl+C, and a validation
+        error if a setting is missing."""
+        settings = get_settings()
+        configure_logging(settings.log_format, settings.log_level)
 
-    try:
-        return command_arguments.run(command_arguments, settings)
-    except KeyboardInterrupt:
-        print(file=sys.stderr)
-        return EXIT_INTERRUPTED
+        try:
+            password = _read_new_password()
+        except _PasswordRefusedError as refused:
+            return fail(refused.problem, EXIT_BAD_INPUT)
 
+        try:
+            admin = anyio.run(_create_admin_in_database, settings, command_arguments.email, password)
+        except AppError as app_error:
+            return fail(app_error.error_code.default_message, EXIT_FAILED)
+        except sqlalchemy.exc.SQLAlchemyError as database_error:
+            return _report_database_error(database_error)
 
-def _build_parser() -> argparse.ArgumentParser:
-    """Each command is a subparser whose `run` default is the function that carries it out."""
-    parser = argparse.ArgumentParser(prog="tradechamp", description="Tradechamp jobs run by hand on the server.")
-    commands = parser.add_subparsers(required=True, metavar="command")
-
-    create_admin_parser = commands.add_parser("create-admin", help="create an admin account (asks for the password)")
-    create_admin_parser.add_argument("email", type=_email_argument, help="the new admin's email; it must not have an account yet")
-    create_admin_parser.set_defaults(run=_run_create_admin)
-
-    return parser
+        print(f"Created admin {admin.id} ({admin.email}).")
+        return EXIT_OK
 
 
 def _email_argument(value: str) -> str:
@@ -65,24 +59,6 @@ def _email_argument(value: str) -> str:
         message = "not a valid email address"
         raise argparse.ArgumentTypeError(message) from None
     return email
-
-
-def _run_create_admin(command_arguments: argparse.Namespace, settings: Settings) -> int:
-    """Ask for the password twice, then create the admin. Raises `KeyboardInterrupt` on Ctrl+C."""
-    try:
-        password = _read_new_password()
-    except _PasswordRefusedError as refused:
-        return _fail(refused.problem, EXIT_BAD_INPUT)
-
-    try:
-        admin = anyio.run(_create_admin_in_database, settings, command_arguments.email, password)
-    except AppError as app_error:
-        return _fail(app_error.error_code.default_message, EXIT_FAILED)
-    except sqlalchemy.exc.SQLAlchemyError as database_error:
-        return _report_database_error(database_error)
-
-    print(f"Created admin {admin.id} ({admin.email}).")
-    return EXIT_OK
 
 
 def _read_new_password() -> str:
@@ -124,7 +100,7 @@ def _report_database_error(database_error: sqlalchemy.exc.SQLAlchemyError) -> in
     """Tell Postgres being unavailable apart from a failed query, which is a bug. Neither prints the error's own message: it can hold row values."""
     # Postgres unreachable, or the connection dropped (possibly after the commit).
     if is_postgres_unavailable(database_error):
-        return _fail(
+        return fail(
             "Couldn't reach Postgres: check DATABASE_URL and that it's running. "
             "If the connection dropped mid-way, check whether the admin exists before retrying.",
             EXIT_FAILED,
@@ -132,12 +108,7 @@ def _report_database_error(database_error: sqlalchemy.exc.SQLAlchemyError) -> in
 
     # A query Postgres refused: logged by type and stack frames, like the API's unexpected errors.
     log.error("admin_creation_failed", exc_info=database_error)
-    return _fail("Couldn't create the admin because of a database error (logged above).", EXIT_FAILED)
-
-
-def _fail(message: str, exit_code: int) -> int:
-    print(message, file=sys.stderr)
-    return exit_code
+    return fail("Couldn't create the admin because of a database error (logged above).", EXIT_FAILED)
 
 
 class _PasswordProblem(StrEnum):
