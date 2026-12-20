@@ -32,7 +32,7 @@ async def reserve_login_attempt(valkey_client: Redis, *, email: str, ip: str) ->
     """Count one login attempt, before the password is checked, so parallel attempts can't all slip under the limit.
 
     The tight limit is per email and IP, so a stranger only locks themselves out; the looser email-wide limit stops
-    guessing spread across IPs. A counter that refuses the attempt stops it counting against the ones after it.
+    guessing spread across IPs. A refused attempt never counts against the email counters.
     """
     reserve_script = valkey_client.register_script(RESERVE_LOGIN_ATTEMPT_SCRIPT)
     allowed, ip_window_ends_at_ms, email_and_ip_window_ends_at_ms, email_window_ends_at_ms = await reserve_script(
