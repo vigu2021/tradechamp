@@ -42,8 +42,8 @@ jobs:
             exit 0
           fi
 
-          # A pull request runs them only if it changes web/ or this workflow.
-          if git diff --quiet "origin/$BASE_BRANCH...HEAD" -- web .github/workflows/web.yml; then
+          # A pull request runs them only if it changes web/, this workflow, or the API schema the web's types come from.
+          if git diff --quiet "origin/$BASE_BRANCH...HEAD" -- web .github/workflows/web.yml backend/openapi.json; then
             echo "web_changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "web_changed=true" >> "$GITHUB_OUTPUT"
@@ -61,6 +61,8 @@ jobs:
         working-directory: web
     env:
       NEXT_TELEMETRY_DISABLED: "1"
+      # Every Next.js command but `next dev` needs it (see next.config.ts). Nothing is called at this address in CI.
+      BACKEND_URL: http://127.0.0.1:8000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -70,10 +72,29 @@ jobs:
         with:
           bun-version-file: web/package.json
       - run: bun install --frozen-lockfile
+      # The types in lib/api/generated must match backend/openapi.json. `git status --porcelain` also catches new
+      # and deleted files, which `git diff` would miss.
+      - name: Check the generated API types are current
+        run: |
+          bun run api:generate
+          if [ -n "$(git status --porcelain --untracked-files=all -- lib/api/generated)" ]; then
+            git status --short -- lib/api/generated
+            echo "::error::lib/api/generated is out of date: run 'bun run api:generate' in web/ and commit it."
+            exit 1
+          fi
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run test
       - run: bun run build
+      # A build without BACKEND_URL must stop with the guard's message, not fall back to a local address. The
+      # message check stops an unrelated build failure from passing for the guard.
+      - name: Check a build without BACKEND_URL fails
+        run: |
+          if BACKEND_URL= bun run build > "$RUNNER_TEMP/build-without-backend-url.log" 2>&1; then
+            echo "::error::next build succeeded without BACKEND_URL."
+            exit 1
+          fi
+          grep --quiet "BACKEND_URL is required" "$RUNNER_TEMP/build-without-backend-url.log"
 
   # The check required for merging. It always runs, and passes only if `changes` worked and `checks` passed or was
   # skipped because the web app didn't change. Requiring `checks` itself would let a failed `changes` job through:

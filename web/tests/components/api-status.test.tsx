@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiStatus } from "./api-status";
+import { ApiStatus } from "@/components/api-status";
 
 function stubFetch(result: Response | Error): void {
   const fetchMock =
