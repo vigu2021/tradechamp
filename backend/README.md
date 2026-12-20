@@ -120,7 +120,7 @@ uv run tradechamp export-openapi    # writes openapi.json here; --output PATH wr
 
 ## Errors and logging
 
-- Every error has one shape: `{"error": {"code", "message", "request_id", "correlation_id"}}`, plus `fields` for validation errors. The message always comes from the error code. `/docs` lists each route's error statuses with this shape (`error_responses` in `app/core/errors/response.py`), plus the 400, 413 and 500 any route can give, and `code` lists every error code.
+- Every error has one shape: `{"error": {"code", "message", "request_id", "correlation_id"}}`, plus `fields` for validation errors. The message always comes from the error code. `/docs` lists each route's error statuses with this shape (`documented_errors` in `app/core/errors/response.py`), plus the 400, 413 and 500 any route can give, and `code` lists every error code.
 - Request bodies over 64 KiB are refused with 413 before they are parsed. That one answer is Starlette's plain text, not the error shape, and the schema documents it so.
 - Every response has `X-Request-ID` and `X-Correlation-ID` headers, CORS preflights included. The same IDs appear on every log line of that request, so an error can be found in the logs.
 - Every request except `GET`, `HEAD` and `OPTIONS` needs an `Origin` header equal to `WEB_ORIGIN`. With curl: `-H "Origin: http://localhost:3000"`.

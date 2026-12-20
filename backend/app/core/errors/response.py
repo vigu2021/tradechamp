@@ -1,4 +1,4 @@
-"""The one JSON shape every API error uses: `error_response` builds it, `error_responses` documents it."""
+"""The one JSON shape every API error uses: `error_response` builds it, `documented_errors` documents it."""
 
 from collections import defaultdict
 from typing import Any
@@ -17,7 +17,7 @@ class FieldError(BaseModel):
 
 
 class ErrorDetail(BaseModel):
-    """`code` is a plain string on the wire; the schema lists every code, so the web's generated types know them all."""
+    """One error. `code` is sent as a plain string; the schema lists every code the API can send."""
 
     code: str = Field(json_schema_extra={"enum": [*sorted(set(all_error_codes()))]})
     message: str
@@ -45,7 +45,7 @@ def error_response(scope: Scope, error_code: ErrorCode, *, field_errors: list[Fi
     return JSONResponse(error_body.model_dump(exclude_none=True), status_code=error_code.http_status)
 
 
-def error_responses(*error_codes: ErrorCode) -> dict[int | str, dict[str, Any]]:
+def documented_errors(*error_codes: ErrorCode) -> dict[int | str, dict[str, Any]]:
     """The errors a route can answer, for its `responses=`: each status shows `ErrorBody` and lists its codes.
 
     Listing 422 here replaces FastAPI's own validation error shape, which the API never sends.

@@ -14,7 +14,7 @@
         "type": "object"
       },
       "ErrorDetail": {
-        "description": "`code` is a plain string on the wire; the schema lists every code, so the web's generated types know them all.",
+        "description": "One error. `code` is sent as a plain string; the schema lists every code the API can send.",
         "properties": {
           "code": {
             "enum": [

@@ -15,7 +15,7 @@ from app.core.config import Settings, get_settings
 from app.core.db import create_database_engine, create_database_session_factory
 from app.core.errors.codes import CoreError
 from app.core.errors.handlers import register_error_handlers
-from app.core.errors.response import error_responses
+from app.core.errors.response import documented_errors
 from app.core.logging import configure_logging
 from app.core.middleware import CORRELATION_ID_HEADER, REQUEST_ID_HEADER, OriginCheckMiddleware, TracingMiddleware
 from app.core.valkey import create_valkey_client
@@ -27,7 +27,7 @@ BODY_TOO_LARGE_RESPONSE: Final[dict[str, Any]] = {
     "description": "The body is over the size limit. Plain text, sent before the app reads the body.",
     "content": {"text/plain": {"schema": {"type": "string"}}},
 }
-API_WIDE_RESPONSES: Final = {**error_responses(CoreError.BAD_REQUEST, CoreError.INTERNAL_ERROR), 413: BODY_TOO_LARGE_RESPONSE}
+API_WIDE_RESPONSES: Final = {**documented_errors(CoreError.BAD_REQUEST, CoreError.INTERNAL_ERROR), 413: BODY_TOO_LARGE_RESPONSE}
 
 
 def create_app() -> ASGIApp:
@@ -98,8 +98,8 @@ async def _open_and_close_stores(api: FastAPI, *, settings: Settings) -> AsyncGe
 
 
 def _operation_id(route: APIRoute) -> str:
-    """`<tag>-<function name>` (`auth-signup`), which the web's generated types are named after. A route
-    without a tag, such as the tests' own, keeps its function name."""
+    """`<tag>-<function name>` (`auth-signup`), the name the schema, `/docs` and the web's generated operation
+    types use. A route without a tag, such as the tests' own, keeps its function name."""
     if not route.tags:
         return route.name
     return f"{route.tags[0]}-{route.name}"
