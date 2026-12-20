@@ -70,18 +70,34 @@ GitHub Actions runs the same checks, plus "are the generated API types current?"
 
 ```
 web/
-├── app/              # Next.js App Router: layout, pages, global CSS
-├── components/       # React components
-├── tests/            # every test, mirroring the folders above (tests/lib/api/fetcher.test.ts)
-├── lib/api/          # apiFetch, its errors, and the generated API types and schemas (generated/)
-├── next.config.ts    # /api rewrite to BACKEND_URL
-├── .env.development  # BACKEND_URL for `bun run dev`
-├── orval.config.ts   # how the API types are generated
-├── biome.json        # lint + format rules
-├── vitest.config.mts # test setup (jsdom)
-├── package.json      # dependencies and scripts
-└── bun.lock          # exact dependency versions (managed by Bun, don't edit)
+├── app/                # routes only: layout.tsx, providers.tsx, pages; pages stay thin
+├── features/<name>/    # one folder per feature, like the backend's app/<feature>/
+│   ├── api.ts          #   its calls, through apiFetch, typed with the generated types
+│   ├── query-keys.ts   #   its TanStack Query keys
+│   ├── hooks/          #   one hook per file (use-health.ts)
+│   └── components/     #   its components (api-status.tsx)
+├── components/         # shared UI that more than one feature uses (none yet)
+├── hooks/              # shared hooks that more than one feature uses (none yet)
+├── lib/                # plumbing with no business rules, like the backend's app/core/
+│   ├── api/            #   apiFetch, its errors, and the generated API types and schemas (generated/)
+│   └── query-client.ts #   the TanStack Query client and its retry rule
+├── tests/              # every test, mirroring the folders above, plus shared helpers
+├── next.config.ts      # /api rewrite to BACKEND_URL
+├── .env.development    # BACKEND_URL for `bun run dev`
+├── orval.config.ts     # how the API types are generated
+├── biome.json          # lint + format rules
+├── vitest.config.mts   # test setup (jsdom)
+├── package.json        # dependencies and scripts
+└── bun.lock            # exact dependency versions (managed by Bun, don't edit)
 ```
+
+Where things go:
+
+- **Pages only compose.** A page renders feature components; the calls, keys, hooks and components live in the feature.
+- **Shared only when shared.** A component, hook or helper starts inside its feature, and moves to the root `components/` or `hooks/` once a second feature needs it.
+- **Imports go one way.** `app/` imports `features/`; features import `lib/`, `components/` and `hooks/`. Features never import each other.
+- **Server data goes through TanStack Query.** A feature's hook calls its `api.ts` with the query's `signal`, so leaving a page cancels the call. Failed queries retry only when the failure may be temporary: no answer, a 500 or above without the error schema, or `service_unavailable`.
+- **Files:** kebab-case names, tests in `tests/` at the same path as the code (`tests/features/health/components/api-status.test.tsx`), newspaper order inside each file.
 
 ## Adding dependencies
 
