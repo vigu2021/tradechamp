@@ -88,7 +88,8 @@ jobs:
           fi
 
   # The check required for merging. It always runs, and passes only if `changes` worked and `checks` passed or was
-  # skipped because the backend didn't change. Requiring `checks` itself would let a failed `changes` job through:
+  # skipped because `changes` said the backend didn't change. Any other `backend_changed` value with a skip (an empty
+  # one from a misspelled output, say) fails. Requiring `checks` itself would let a failed `changes` job through:
   # `checks` would then be skipped, which GitHub counts as passed.
   backend-required:
     needs: [changes, checks]
@@ -99,7 +100,11 @@ jobs:
       - env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           CHECKS_RESULT: ${{ needs.checks.result }}
+          BACKEND_CHANGED: ${{ needs.changes.outputs.backend_changed }}
         run: |
-          echo "changes: $CHANGES_RESULT, checks: $CHECKS_RESULT"
+          echo "changes: $CHANGES_RESULT, backend_changed: '$BACKEND_CHANGED', checks: $CHECKS_RESULT"
           [ "$CHANGES_RESULT" = "success" ] || exit 1
-          [ "$CHECKS_RESULT" = "success" ] || [ "$CHECKS_RESULT" = "skipped" ]
+          [ "$CHECKS_RESULT" = "success" ] && exit 0
+          [ "$CHECKS_RESULT" = "skipped" ] && [ "$BACKEND_CHANGED" = "false" ] && exit 0
+          echo "::error::checks was '$CHECKS_RESULT' and backend_changed was '$BACKEND_CHANGED': a skip passes only when it is 'false'."
+          exit 1

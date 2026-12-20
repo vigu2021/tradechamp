@@ -82,10 +82,15 @@ def _keep_only_exception_type_and_frames(_logger: WrappedLogger, _method_name: s
 
 
 def _cause_types(exception: BaseException) -> list[str]:
-    """The type names along the `raise ... from` chain, such as SQLAlchemy's error wrapping psycopg's."""
+    """The type names along the `raise ... from` chain, such as SQLAlchemy's error wrapping psycopg's.
+
+    Stops at the first exception already seen, so a chain that points back at itself can't loop forever.
+    """
     cause_types: list[str] = []
+    seen_exception_ids = {id(exception)}
     cause = exception.__cause__
-    while cause is not None:
+    while cause is not None and id(cause) not in seen_exception_ids:
+        seen_exception_ids.add(id(cause))
         cause_types.append(type(cause).__name__)
         cause = cause.__cause__
     return cause_types

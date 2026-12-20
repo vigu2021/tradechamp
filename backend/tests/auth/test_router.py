@@ -303,6 +303,21 @@ async def test_signup_leaves_no_user_behind_when_valkey_fails_ending_the_previou
     assert await database_session.scalar(select(User.id).where(User.email == OTHER_EMAIL)) is None
 
 
+async def test_signup_leaves_no_user_behind_when_valkey_fails_creating_the_session(
+    client: httpx2.AsyncClient, database_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The last Valkey step comes after the insert: the commit waits for it, so a failure there saves no account."""
+
+    async def fail_like_a_valkey_outage(*_args: object) -> str:
+        raise ValkeyConnectionError
+
+    monkeypatch.setattr(service, "create_login_session", fail_like_a_valkey_outage)
+    signup_response = await _sign_up(client, EMAIL, PASSWORD)
+
+    assert_error(signup_response, 503, "service_unavailable")
+    assert await database_session.scalar(select(User.id).where(User.email == EMAIL)) is None
+
+
 async def test_over_https_the_session_cookie_has_the_host_prefix(
     client: httpx2.AsyncClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
