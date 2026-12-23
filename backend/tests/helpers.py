@@ -1,5 +1,6 @@
 """Shared test values and assertions."""
 
+import os
 from pathlib import Path
 from typing import Any, Final, Protocol
 from urllib.parse import urlsplit
@@ -7,6 +8,7 @@ from urllib.parse import urlsplit
 import httpx2
 from alembic.config import Config
 from pydantic import SecretStr
+from redis.asyncio import Redis
 from sqlalchemy import make_url
 
 from app.core.config import Settings
@@ -24,6 +26,7 @@ UNREACHABLE_STORE_CREDENTIALS: Final = "nobody:nothing"
 UNREACHABLE_DATABASE_URL: Final = SecretStr(f"postgresql+psycopg://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/nothing")
 UNREACHABLE_VALKEY_URL: Final = SecretStr(f"redis://{UNREACHABLE_STORE_CREDENTIALS}@127.0.0.1:1/0")
 
+TEST_DATABASE_ADDRESSES: Final = frozenset({("127.0.0.1", 5432), ("localhost", 5432)})
 TEST_VALKEY_ADDRESSES: Final = frozenset({("redis", "127.0.0.1", 6382), ("redis", "localhost", 6382)})
 
 PYPROJECT_FILE: Final = Path(__file__).parents[1] / "pyproject.toml"
@@ -41,9 +44,10 @@ def make_test_settings() -> Settings:
     """Settings for tests: every setting is read with a `TEST_` prefix (`TEST_DATABASE_URL`, `TEST_VALKEY_URL`),
     so the dev values in `backend/.env` are never used.
 
-    Raises `ValueError` unless `TEST_DATABASE_URL` names a database ending in `_test` and has no query options
-    (`?dbname=` would override the name), since tests drop its tables; and unless `TEST_VALKEY_URL` is the
-    compose valkey-test (`127.0.0.1:6382`), since tests empty it.
+    Raises `ValueError` unless `TEST_DATABASE_URL` is on the compose Postgres (`127.0.0.1:5432`), names a database
+    ending in `_test` and has no query options (`?dbname=` would override the name), and `PGHOSTADDR` is unset (it
+    would override the host), since tests drop its tables; and unless `TEST_VALKEY_URL` is the compose valkey-test
+    (`127.0.0.1:6382`), since tests empty it.
     """
     test_settings = Settings(_env_prefix="TEST_", web_origin=WEB_ORIGIN, session_cookie_secure=False)
     test_database_url = make_url(test_settings.database_url.get_secret_value())
@@ -51,12 +55,27 @@ def make_test_settings() -> Settings:
     if not database_name.endswith("_test") or test_database_url.query:
         message = f"TEST_DATABASE_URL must name a database ending in _test, with no query options; got {database_name!r}"
         raise ValueError(message)
+    test_database_address = (test_database_url.host, test_database_url.port)
+    if test_database_address not in TEST_DATABASE_ADDRESSES:
+        message = f"TEST_DATABASE_URL must be on the compose Postgres (127.0.0.1:5432); got {test_database_address}"
+        raise ValueError(message)
+    if "PGHOSTADDR" in os.environ:
+        message = "Unset PGHOSTADDR: Postgres's client library connects there instead of to TEST_DATABASE_URL's host"
+        raise ValueError(message)
     test_valkey_url = urlsplit(test_settings.valkey_url.get_secret_value())
     test_valkey_address = (test_valkey_url.scheme, test_valkey_url.hostname, test_valkey_url.port)
     if test_valkey_address not in TEST_VALKEY_ADDRESSES:
         message = f"TEST_VALKEY_URL must be the compose valkey-test (redis://127.0.0.1:6382); got {test_valkey_address}"
         raise ValueError(message)
     return test_settings
+
+
+async def refuse_a_valkey_that_saves_to_disk(valkey_client: Redis) -> None:
+    """Raises `RuntimeError` unless both ways of saving to disk are off, as in valkey-test: tests empty it."""
+    persistence = await valkey_client.config_get("appendonly", "save")
+    if persistence != {"appendonly": "no", "save": ""}:
+        message = "TEST_VALKEY_URL must point at the memory-only valkey-test, which tests empty"
+        raise RuntimeError(message)
 
 
 def alembic_config_for_test_database() -> Config:

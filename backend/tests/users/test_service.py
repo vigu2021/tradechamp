@@ -79,11 +79,13 @@ async def test_a_signup_waits_for_a_concurrent_one_with_the_same_email(database_
     email = f"race-{uuid4().hex}@example.com"
     try:
         async with AsyncSession(database_engine) as first_session, AsyncSession(database_engine) as second_session:
+            first_process_id = await _postgres_process_id(first_session)
+            second_process_id = await _postgres_process_id(second_session)
             await create_user(first_session, email=email, password_hash=FAKE_PASSWORD_HASH, role=Role.VIEWER)
             second_signup = asyncio.create_task(
                 create_user(second_session, email=email, password_hash=FAKE_PASSWORD_HASH, role=Role.VIEWER)
             )
-            await _wait_until_an_insert_waits_on_a_lock(database_engine)
+            await _wait_until_blocked(database_engine, blocked=second_process_id, blocker=first_process_id)
             await first_session.commit()
 
             with pytest.raises(AppError) as raised:
@@ -96,13 +98,18 @@ async def test_a_signup_waits_for_a_concurrent_one_with_the_same_email(database_
             await connection.execute(delete(User).where(User.email == email))
 
 
-async def _wait_until_an_insert_waits_on_a_lock(database_engine: AsyncEngine) -> None:
-    """Poll Postgres until a query in this database is waiting on a lock, so the test never relies on timing."""
-    blocked_queries = text("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+async def _postgres_process_id(database_session: AsyncSession) -> int:
+    """The Postgres process serving this session, which keeps its connection until its transaction ends."""
+    return (await database_session.execute(text("SELECT pg_backend_pid()"))).scalar_one()
+
+
+async def _wait_until_blocked(database_engine: AsyncEngine, *, blocked: int, blocker: int) -> None:
+    """Poll Postgres until one process waits on a lock the other holds, so the test never relies on timing."""
+    is_blocked = text("SELECT :blocker = ANY(pg_blocking_pids(:blocked))").bindparams(blocker=blocker, blocked=blocked)
     with anyio.fail_after(LOCK_WAIT_TIMEOUT_SECONDS):
         async with database_engine.connect() as connection:
             while True:
-                if await connection.scalar(blocked_queries):
+                if await connection.scalar(is_blocked):
                     return
                 await anyio.sleep(0.01)
 

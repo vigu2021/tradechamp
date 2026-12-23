@@ -14,6 +14,7 @@ from redis.asyncio import Redis
 
 SESSION_LIFETIME_SECONDS: Final = 7 * 24 * 60 * 60
 MAX_SESSIONS_PER_USER: Final = 20
+SESSION_KEY_PREFIX: Final = "session:"
 
 CREATE_SESSION_SCRIPT: Final = (Path(__file__).parent / "lua" / "create_session.lua").read_text()
 LOGOUT_ALL_SCRIPT: Final = (Path(__file__).parent / "lua" / "logout_all.lua").read_text()
@@ -30,7 +31,14 @@ async def create_login_session(valkey_client: Redis, user_id: int) -> str:
     session_hash = _hash_token(session_token)
     await valkey_client.register_script(CREATE_SESSION_SCRIPT)(
         keys=[_session_key(session_hash), _index_key(user_id)],
-        args=[user_id, session_hash, SESSION_LIFETIME_SECONDS * 1000, datetime.now(UTC).isoformat(), MAX_SESSIONS_PER_USER],
+        args=[
+            user_id,
+            session_hash,
+            SESSION_LIFETIME_SECONDS * 1000,
+            datetime.now(UTC).isoformat(),
+            MAX_SESSIONS_PER_USER,
+            SESSION_KEY_PREFIX,
+        ],
     )
     return session_token
 
@@ -65,7 +73,7 @@ async def delete_login_session(valkey_client: Redis, session_token: str) -> int 
 
 async def delete_all_login_sessions(valkey_client: Redis, user_id: int) -> int:
     """Log out every session of the user, in one step (`logout_all.lua`). Returns how many sessions it ended."""
-    return await valkey_client.register_script(LOGOUT_ALL_SCRIPT)(keys=[_index_key(user_id)])
+    return await valkey_client.register_script(LOGOUT_ALL_SCRIPT)(keys=[_index_key(user_id)], args=[SESSION_KEY_PREFIX])
 
 
 def _hash_token(session_token: str) -> str:
@@ -73,7 +81,7 @@ def _hash_token(session_token: str) -> str:
 
 
 def _session_key(session_hash: str) -> str:
-    return f"session:{session_hash}"
+    return f"{SESSION_KEY_PREFIX}{session_hash}"
 
 
 def _index_key(user_id: int) -> str:

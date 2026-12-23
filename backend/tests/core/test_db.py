@@ -6,6 +6,7 @@ from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.core import db
 from app.core.db import create_database_engine
 
 pytestmark = pytest.mark.anyio
@@ -19,6 +20,26 @@ async def test_a_query_blocked_by_a_lock_gives_up_after_the_lock_timeout(databas
             await blocked_connection.execute(text("SELECT count(*) FROM users"))
 
     assert isinstance(raised.value.orig, psycopg.errors.LockNotAvailable)
+
+
+async def test_postgres_ends_an_idle_transaction_and_frees_its_lock(
+    database_engine: AsyncEngine, migrated_test_database_url: SecretStr, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(db, "QUERY_TIMEOUT_OPTIONS", "-c idle_in_transaction_session_timeout=100")
+    short_idle_engine = create_database_engine(migrated_test_database_url)
+    try:
+        async with short_idle_engine.connect() as idle_connection, database_engine.connect() as waiting_connection:
+            await idle_connection.execute(text("LOCK TABLE users IN ACCESS EXCLUSIVE MODE"))
+
+            with anyio.fail_after(4):
+                await waiting_connection.execute(text("SELECT count(*) FROM users"))
+
+            with pytest.raises(sqlalchemy.exc.DBAPIError) as raised:
+                await idle_connection.execute(text("SELECT 1"))
+    finally:
+        await short_idle_engine.dispose()
+
+    assert isinstance(raised.value.orig, psycopg.errors.IdleInTransactionSessionTimeout)
 
 
 async def test_api_connections_have_query_timeouts(database_engine: AsyncEngine) -> None:

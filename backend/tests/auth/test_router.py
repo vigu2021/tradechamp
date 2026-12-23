@@ -1,3 +1,4 @@
+import hashlib
 from collections.abc import Awaitable, Callable
 from typing import Final
 
@@ -149,10 +150,11 @@ async def test_logins_while_postgres_is_unreachable_count_no_attempts(open_clien
 
     assert_error(await _log_in(client, EMAIL, PASSWORD), 503, "service_unavailable")
 
+    email_hash = hashlib.sha256(EMAIL.encode()).hexdigest()
     login_keys = [
         f"login_attempts:ip:{TEST_CLIENT_IP}",
-        f"login_attempts:email_and_ip:{EMAIL}:{TEST_CLIENT_IP}",
-        f"login_attempts:email:{EMAIL}",
+        f"login_attempts:email_and_ip:{email_hash}:{TEST_CLIENT_IP}",
+        f"login_attempts:email:{email_hash}",
     ]
     assert [await valkey_client.get(key) for key in login_keys] == ["0", "0", "0"]
 

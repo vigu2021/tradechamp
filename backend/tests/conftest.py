@@ -22,7 +22,13 @@ from app.core.errors.codes import AppError, CoreError
 from app.core.logging import configure_logging
 from app.core.valkey import ValkeyClient, create_valkey_client
 from app.main import build_api, wrap_with_tracing_and_cors
-from tests.helpers import FAKE_CRASH_MESSAGE, OpenClient, alembic_config_for_test_database, make_test_settings
+from tests.helpers import (
+    FAKE_CRASH_MESSAGE,
+    OpenClient,
+    alembic_config_for_test_database,
+    make_test_settings,
+    refuse_a_valkey_that_saves_to_disk,
+)
 
 TEAPOT_STATUS: Final = 418
 POOL_WAIT_SECONDS: Final = 0.05
@@ -87,10 +93,7 @@ async def valkey_client(settings: Settings) -> AsyncIterator[Redis]:
     """
     test_valkey_client = create_valkey_client(settings.valkey_url)
     try:
-        persistence = await test_valkey_client.config_get("appendonly")
-        if persistence.get("appendonly") != "no":
-            message = "TEST_VALKEY_URL must point at the memory-only valkey-test, which tests empty"
-            raise RuntimeError(message)
+        await refuse_a_valkey_that_saves_to_disk(test_valkey_client)
         await test_valkey_client.flushdb()
         yield test_valkey_client
     finally:

@@ -1,3 +1,4 @@
+import threading
 from typing import Final
 
 import anyio
@@ -10,7 +11,7 @@ from app.core.errors.codes import AppError, CoreError
 
 pytestmark = pytest.mark.anyio
 
-CONCURRENT_HASHES: Final = 8
+HASHING_TIMEOUT_SECONDS: Final = 5
 SHORT_WAIT_SECONDS: Final = 0.05
 
 
@@ -25,21 +26,33 @@ async def test_no_stored_hash_never_matches() -> None:
     assert not await password_matches("dummy password for unknown emails", None)
 
 
-async def test_health_answers_while_passwords_are_hashed(client: httpx2.AsyncClient) -> None:
-    """Hashing runs in worker threads: if it blocked the event loop, /health would wait for every hash."""
-    finished_hashes: list[str] = []
-
-    async def hash_one() -> None:
-        finished_hashes.append(await hash_password("a password being hashed"))
+async def test_health_answers_while_a_password_is_hashed(client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The hash is held until /health has answered: if hashing blocked the event loop, it would never be released in time."""
+    held_hasher = _HeldHasher()
+    monkeypatch.setattr(passwords, "_password_hasher", held_hasher)
 
     async with anyio.create_task_group() as task_group:
-        for _ in range(CONCURRENT_HASHES):
-            task_group.start_soon(hash_one)
+        task_group.start_soon(hash_password, "a password being hashed")
+        assert await anyio.to_thread.run_sync(held_hasher.started.wait, HASHING_TIMEOUT_SECONDS)
         response = await client.get("/health")
-        hashes_finished_when_health_answered = len(finished_hashes)
+        held_hasher.released.set()
 
     assert response.status_code == 200
-    assert hashes_finished_when_health_answered < CONCURRENT_HASHES
+    assert held_hasher.was_released_in_time
+
+
+async def test_hashing_never_waits_for_the_threads_other_work_shares() -> None:
+    shared_limiter = anyio.to_thread.current_default_thread_limiter()
+    shared_threads = shared_limiter.total_tokens
+    other_work = object()
+    shared_limiter.total_tokens = 1
+    shared_limiter.acquire_on_behalf_of_nowait(other_work)
+    try:
+        with anyio.fail_after(HASHING_TIMEOUT_SECONDS):
+            await hash_password("a password hashed while other threads are busy")
+    finally:
+        shared_limiter.release_on_behalf_of(other_work)
+        shared_limiter.total_tokens = shared_threads
 
 
 async def test_waiting_too_long_for_a_hashing_slot_answers_service_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -65,3 +78,17 @@ async def test_waiting_too_long_for_a_hashing_slot_answers_service_unavailable(m
 
     assert refused.value.error_code is CoreError.SERVICE_UNAVAILABLE
     assert await password_matches("correct horse battery", await hash_password("correct horse battery"))
+
+
+class _HeldHasher:
+    """Stands in for the argon2 hasher: `hash` holds its thread until the test releases it."""
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.released = threading.Event()
+        self.was_released_in_time = False
+
+    def hash(self, password: str) -> str:
+        self.started.set()
+        self.was_released_in_time = self.released.wait(HASHING_TIMEOUT_SECONDS)
+        return f"hash of {password}"
