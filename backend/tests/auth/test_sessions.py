@@ -6,6 +6,7 @@ import anyio
 import pytest
 from redis.asyncio import Redis
 
+from app.auth import sessions
 from app.auth.sessions import (
     MAX_SESSIONS_PER_USER,
     SESSION_LIFETIME_SECONDS,
@@ -145,6 +146,17 @@ async def test_logging_out_everywhere_while_logging_in_leaves_no_session_outside
         surviving_session_keys = await _keys_matching(valkey_client, "session:*")
         for session_key in surviving_session_keys:
             assert await valkey_client.zscore(INDEX_KEY, session_key.removeprefix("session:")) is not None
+
+
+async def test_the_scripts_find_sessions_by_the_prefix_python_uses(valkey_client: Redis, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sessions, "SESSION_KEY_PREFIX", "renamed_session:")
+
+    for _ in range(MAX_SESSIONS_PER_USER + 1):
+        await create_login_session(valkey_client, USER_ID)
+    assert len(await _keys_matching(valkey_client, "renamed_session:*")) == MAX_SESSIONS_PER_USER
+
+    assert await delete_all_login_sessions(valkey_client, USER_ID) == MAX_SESSIONS_PER_USER
+    assert await _keys_matching(valkey_client, "*") == []
 
 
 async def _keys_matching(valkey_client: Redis, pattern: str) -> list[str]:

@@ -6,11 +6,12 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
+from redis.asyncio import Redis
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.models import Base
-from tests.helpers import alembic_config_for_test_database, make_test_settings
+from tests.helpers import alembic_config_for_test_database, make_test_settings, refuse_a_valkey_that_saves_to_disk
 
 
 def test_migrations_have_a_single_head() -> None:
@@ -45,13 +46,22 @@ async def test_models_match_the_migrations(database_engine: AsyncEngine) -> None
         "postgresql+psycopg://tester:tester@127.0.0.1:5432/tradechamp",
         "postgresql+psycopg://tester:tester@127.0.0.1:5432",
         "postgresql+psycopg://tester:tester@127.0.0.1:5432/tradechamp_test?dbname=tradechamp",
+        "postgresql+psycopg://tester:tester@db.example.com:5432/tradechamp_test",
+        "postgresql+psycopg://tester:tester@127.0.0.1:5433/tradechamp_test",
     ],
-    ids=["dev-database", "no-database", "dbname-override"],
+    ids=["dev-database", "no-database", "dbname-override", "remote-host", "other-local-port"],
 )
 def test_test_settings_refuse_a_database_that_is_not_a_test_one(monkeypatch: pytest.MonkeyPatch, test_database_url: str) -> None:
     monkeypatch.setenv("TEST_DATABASE_URL", test_database_url)
 
     with pytest.raises(ValueError, match="TEST_DATABASE_URL"):
+        make_test_settings()
+
+
+def test_test_settings_refuse_an_environment_that_redirects_postgres(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PGHOSTADDR", "192.0.2.1")
+
+    with pytest.raises(ValueError, match="PGHOSTADDR"):
         make_test_settings()
 
 
@@ -65,6 +75,22 @@ def test_test_settings_refuse_a_valkey_that_is_not_the_test_one(monkeypatch: pyt
 
     with pytest.raises(ValueError, match="TEST_VALKEY_URL"):
         make_test_settings()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "persistence", [{"appendonly": "yes", "save": ""}, {"appendonly": "no", "save": "3600 1"}], ids=["append-only-file", "snapshots"]
+)
+async def test_a_valkey_that_saves_to_disk_is_refused(
+    valkey_client: Redis, monkeypatch: pytest.MonkeyPatch, persistence: dict[str, str]
+) -> None:
+    async def config_get(*_settings: str) -> dict[str, str]:
+        return persistence
+
+    monkeypatch.setattr(valkey_client, "config_get", config_get)
+
+    with pytest.raises(RuntimeError, match="memory-only"):
+        await refuse_a_valkey_that_saves_to_disk(valkey_client)
 
 
 def _differences_between_models_and_database(connection: Connection) -> list[object]:

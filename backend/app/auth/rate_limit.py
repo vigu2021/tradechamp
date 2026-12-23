@@ -1,5 +1,6 @@
 """Login and signup rate limits: attempt counters in Valkey, counted before the slow password hash or check."""
 
+import hashlib
 import ipaddress
 from dataclasses import dataclass
 from pathlib import Path
@@ -76,11 +77,18 @@ async def reserve_signup_attempt(valkey_client: Redis, *, ip: str) -> bool:
 
 def _login_keys(email: str, ip: str) -> list[str]:
     client = _rate_limited_client(ip)
-    return [f"login_attempts:ip:{client}", f"login_attempts:email_and_ip:{email}:{client}", f"login_attempts:email:{email}"]
+    email_hash = _hash_email(email)
+    return [f"login_attempts:ip:{client}", f"login_attempts:email_and_ip:{email_hash}:{client}", f"login_attempts:email:{email_hash}"]
 
 
 def _signup_ip_key(ip: str) -> str:
     return f"signup_attempts:ip:{_rate_limited_client(ip)}"
+
+
+def _hash_email(email: str) -> str:
+    """Keeps emails out of Valkey's key names, where key listings and monitoring show them. Not a secret: a guessed
+    email can still be checked against it."""
+    return hashlib.sha256(email.encode()).hexdigest()
 
 
 def _rate_limited_client(ip: str) -> str:

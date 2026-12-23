@@ -1,3 +1,4 @@
+import hashlib
 from typing import Final
 
 import anyio
@@ -21,9 +22,10 @@ EMAIL: Final = "bob@example.com"
 IP: Final = "203.0.113.7"
 OTHER_IP: Final = "198.51.100.9"
 OTHER_EMAIL: Final = "someone-else@example.com"
+EMAIL_HASH: Final = hashlib.sha256(EMAIL.encode()).hexdigest()
 IP_KEY: Final = f"login_attempts:ip:{IP}"
-EMAIL_AND_IP_KEY: Final = f"login_attempts:email_and_ip:{EMAIL}:{IP}"
-EMAIL_KEY: Final = f"login_attempts:email:{EMAIL}"
+EMAIL_AND_IP_KEY: Final = f"login_attempts:email_and_ip:{EMAIL_HASH}:{IP}"
+EMAIL_KEY: Final = f"login_attempts:email:{EMAIL_HASH}"
 LOGIN_KEYS: Final = (IP_KEY, EMAIL_AND_IP_KEY, EMAIL_KEY)
 
 
@@ -32,6 +34,14 @@ async def test_an_email_is_blocked_from_one_ip_after_its_limit(valkey_client: Re
 
     assert allowed == [True] * MAX_ATTEMPTS_PER_EMAIL_AND_IP + [False]
     assert 0 < await valkey_client.ttl(EMAIL_AND_IP_KEY) <= 15 * 60
+
+
+async def test_key_names_never_show_the_email(valkey_client: Redis) -> None:
+    await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
+
+    key_names = await valkey_client.keys("*")
+    assert len(key_names) == len(LOGIN_KEYS)
+    assert not any(EMAIL in str(key_name) for key_name in key_names)
 
 
 async def test_a_stranger_blocked_on_an_email_does_not_block_its_owner(valkey_client: Redis) -> None:
