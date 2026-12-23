@@ -140,6 +140,36 @@ def test_log_level_also_applies_to_uvicorn_loggers(capsys: pytest.CaptureFixture
     assert "shown_error_line" in output
 
 
+def test_an_exception_chain_that_points_back_at_itself_lists_each_cause_once(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(LogFormat.JSON, "INFO")
+    outer_error = RuntimeError()
+    inner_error = ValueError()
+    outer_error.__cause__ = inner_error
+    inner_error.__cause__ = outer_error
+
+    structlog.get_logger().error("cyclic_exception", exc_info=outer_error)
+
+    error_line = json.loads(capsys.readouterr().err.splitlines()[-1])
+    assert error_line["exception_type"] == "RuntimeError"
+    assert error_line["exception_causes"] == ["ValueError"]
+
+
+def test_a_cycle_among_the_causes_lists_each_cause_once(capsys: pytest.CaptureFixture[str]) -> None:
+    """The loop skips the logged exception itself, so this needs every cause remembered, not just the first."""
+    configure_logging(LogFormat.JSON, "INFO")
+    outer_error = RuntimeError()
+    middle_error = ValueError()
+    inner_error = TypeError()
+    outer_error.__cause__ = middle_error
+    middle_error.__cause__ = inner_error
+    inner_error.__cause__ = middle_error
+
+    structlog.get_logger().error("cyclic_exception", exc_info=outer_error)
+
+    error_line = json.loads(capsys.readouterr().err.splitlines()[-1])
+    assert error_line["exception_causes"] == ["ValueError", "TypeError"]
+
+
 async def _trigger_every_kind_of_auth_path(client: httpx2.AsyncClient) -> list[str]:
     """Send one request down each failure path, each full of fake secrets, then log in and out, and check each got there.
 
