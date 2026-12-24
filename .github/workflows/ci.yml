@@ -176,6 +176,7 @@ jobs:
       # Without `--with-deps`: GitHub's machines already have what the browser needs, and it would only add fonts, from
       # a server that can take many minutes.
       - run: bunx playwright install --only-shell chromium
+        timeout-minutes: 3
       - run: bun run e2e
       # The report holds a trace of each failed test: every step, with what the page looked like.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
