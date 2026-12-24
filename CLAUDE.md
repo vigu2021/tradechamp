@@ -20,6 +20,7 @@ Signal generator + portfolio tracker. Big picture: `docs/specs/2026-12-18-tradec
 
 - **Newspaper order:** in every file, public things on top and private helpers (`_name`) at the bottom, so a file reads top-down from the headline to the details. Inside a class, public methods before private ones. A function sits above the helpers it calls.
 - **Constants:** `UPPER_CASE`, never with a leading `_`, even when only their own file uses them. The `_` prefix is for private functions, classes and objects (`_password_hasher`).
+- **Names:** a name says what the thing is or does, clearly enough to understand where it's used without opening its file: `api-unavailable`, not `unavailable`; `browser-fetch.ts`, not `browser.ts`. Use one word per idea across the code, logs and docs.
 - **Steps in a function:** a function that does several steps splits them into blocks separated by a blank line, using early returns (or raises) instead of nested or chained conditions. Comment a block or field only to give a reason the code can't show, such as an outside limit or a deliberate order.
 - **Helpers:** extract one when two places need it, or when the function is too long to follow without it. Otherwise keep the code inline, so it reads top to bottom.
 
