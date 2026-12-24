@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from starlette.types import Message
 
 from app.core.config import Settings
-from app.main import MAX_REQUEST_BODY_BYTES, build_api, wrap_with_tracing_and_cors
+from app.main import MAX_REQUEST_BODY_BYTES, build_api, wrap_with_tracing
 from tests.helpers import ORIGIN_HEADERS
 
 pytestmark = pytest.mark.anyio
@@ -15,7 +15,7 @@ pytestmark = pytest.mark.anyio
 PRODUCTION_OPERATION_IDS: Final = ["auth-login", "auth-logout", "auth-logout_all", "auth-me", "auth-signup", "health-health"]
 
 
-async def test_startup_and_shutdown_pass_through_every_layer(api: FastAPI, settings: Settings) -> None:
+async def test_startup_and_shutdown_pass_through_every_layer(api: FastAPI) -> None:
     lifespan_events: Iterator[Message] = iter([{"type": "lifespan.startup"}, {"type": "lifespan.shutdown"}])
     sent_event_types: list[str] = []
 
@@ -25,7 +25,7 @@ async def test_startup_and_shutdown_pass_through_every_layer(api: FastAPI, setti
     async def send(message: Message) -> None:
         sent_event_types.append(message["type"])
 
-    app = wrap_with_tracing_and_cors(api, settings)
+    app = wrap_with_tracing(api)
     await app({"type": "lifespan", "asgi": {"version": "3.0"}, "state": {}}, receive, send)
 
     assert sent_event_types == ["lifespan.startup.complete", "lifespan.shutdown.complete"]

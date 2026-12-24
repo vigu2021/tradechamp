@@ -97,43 +97,13 @@ async def test_safe_methods_skip_the_origin_check(client: httpx2.AsyncClient, me
     assert response.status_code != 403
 
 
-@pytest.mark.parametrize("method", ["GET", "POST"])
-async def test_preflight_from_web_origin_is_allowed_without_cookies(client: httpx2.AsyncClient, method: str) -> None:
-    response = await client.options(
-        "/_test/echo",
-        headers={
-            "Origin": WEB_ORIGIN,
-            "Access-Control-Request-Method": method,
-            "Access-Control-Request-Headers": "content-type,x-correlation-id",
-        },
-    )
-
-    assert response.status_code == 200
-    assert response.headers["Access-Control-Allow-Origin"] == WEB_ORIGIN
-    assert response.headers["Access-Control-Allow-Credentials"] == "true"
-
-
-async def test_preflight_from_foreign_origin_is_rejected_but_still_traced(
-    client: httpx2.AsyncClient, capsys: pytest.CaptureFixture[str]
-) -> None:
+async def test_a_preflight_gets_no_cors_headers_but_is_traced(client: httpx2.AsyncClient, capsys: pytest.CaptureFixture[str]) -> None:
+    """The browser only calls its own site, so no other origin may read the API, not even the web app's own address."""
     configure_logging(LogFormat.JSON, "INFO")
 
-    response = await client.options("/_test/echo", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"})
+    response = await client.options("/_test/echo", headers={"Origin": WEB_ORIGIN, "Access-Control-Request-Method": "POST"})
 
-    assert response.status_code == 400
-    assert response.text == "Disallowed CORS origin"
-    assert "Access-Control-Allow-Origin" not in response.headers
+    assert_error(response, 405, "method_not_allowed")
+    assert not any(header.startswith("access-control-") for header in response.headers)
     access_line = json.loads(capsys.readouterr().err)
-    assert access_line["event"] == "request"
-    assert access_line["status"] == 400
-    assert access_line["request_id"] == response.headers["X-Request-ID"]
-
-
-async def test_server_errors_carry_cors_and_tracing_headers(client: httpx2.AsyncClient) -> None:
-    response = await client.get("/_test/crash", headers=ORIGIN_HEADERS)
-
-    assert_error(response, 500, "internal_error")
-    assert response.headers["Access-Control-Allow-Origin"] == WEB_ORIGIN
-    exposed = response.headers["Access-Control-Expose-Headers"].lower()
-    assert "x-request-id" in exposed
-    assert "x-correlation-id" in exposed
+    assert (access_line["event"], access_line["status"]) == ("request", 405)

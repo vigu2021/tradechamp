@@ -7,7 +7,6 @@ from typing import Any, Final
 
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
-from starlette.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp
 
 from app.auth.router import router as auth_router
@@ -17,11 +16,10 @@ from app.core.errors.codes import CoreError
 from app.core.errors.handlers import register_error_handlers
 from app.core.errors.response import documented_errors
 from app.core.logging import configure_logging
-from app.core.middleware import CORRELATION_ID_HEADER, REQUEST_ID_HEADER, OriginCheckMiddleware, TracingMiddleware
+from app.core.middleware import OriginCheckMiddleware, TracingMiddleware
 from app.core.valkey import create_valkey_client
 from app.health.router import router as health_router
 
-PREFLIGHT_CACHE_SECONDS: Final = 600
 MAX_REQUEST_BODY_BYTES: Final = 64 * 1024
 BODY_TOO_LARGE_RESPONSE: Final[dict[str, Any]] = {
     "description": "The body is over the size limit. Plain text, sent before the app reads the body.",
@@ -39,7 +37,7 @@ def create_app() -> ASGIApp:
     settings = get_settings()
     configure_logging(settings.log_format, settings.log_level)
     api = build_api(settings)
-    return wrap_with_tracing_and_cors(api, settings)
+    return wrap_with_tracing(api)
 
 
 def build_api(settings: Settings) -> FastAPI:
@@ -65,24 +63,13 @@ def build_api(settings: Settings) -> FastAPI:
     return api
 
 
-def wrap_with_tracing_and_cors(api: FastAPI, settings: Settings) -> ASGIApp:
-    """Wrap the API with tracing outermost, then CORS.
+def wrap_with_tracing(api: FastAPI) -> ASGIApp:
+    """Wrap the whole API with tracing, so every response gets IDs and an access line.
 
-    FastAPI handles unexpected exceptions in its own outermost layer, which `add_middleware`
-    layers never see. Wrapping the whole API (as Starlette's docs recommend for CORS) makes those
-    500s carry CORS and tracing headers and get logged. Tracing sits outside CORS so that every
-    response gets IDs and an access line, including the preflights CORS answers itself.
+    FastAPI handles unexpected exceptions in its own outermost layer, which `add_middleware` layers never see.
+    Wrapping from outside makes those 500s traced too.
     """
-    cors_api = CORSMiddleware(
-        api,
-        allow_origins=[settings.web_origin],
-        allow_credentials=True,
-        allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type", CORRELATION_ID_HEADER],
-        expose_headers=[REQUEST_ID_HEADER, CORRELATION_ID_HEADER],
-        max_age=PREFLIGHT_CACHE_SECONDS,
-    )
-    return TracingMiddleware(cors_api)
+    return TracingMiddleware(api)
 
 
 @asynccontextmanager
