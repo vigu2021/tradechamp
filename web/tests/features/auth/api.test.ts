@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { logIn, logOut, logOutEverywhere, signUp } from "@/features/auth/api";
-import { ApiError, type ApiErrorCode } from "@/lib/api/errors";
+import { logIn, logOut, signUp } from "@/features/auth/api";
 import type { UserResponse } from "@/lib/api/generated";
 
 const CREDENTIALS = { email: "bob@example.com", password: "a long password" };
@@ -36,41 +35,14 @@ describe("the auth calls", () => {
     );
   });
 
-  it.each([
-    ["logOut", logOut, "/api/auth/logout"],
-    ["logOutEverywhere", logOutEverywhere, "/api/auth/logout-all"],
-  ])("%s posts to its own route", async (_name, call, url) => {
+  it("logOut posts to its own route", async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
 
-    await expect(call()).resolves.toBeUndefined();
+    await expect(logOut()).resolves.toBeUndefined();
 
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      url,
+      "/api/auth/logout",
       expect.objectContaining({ method: "POST" }),
     );
   });
 });
-
-describe("logOutEverywhere", () => {
-  it("counts an already ended session as logged out", async () => {
-    fetchMock.mockResolvedValue(errorResponse(401, "not_authenticated"));
-
-    await expect(logOutEverywhere()).resolves.toBeUndefined();
-  });
-
-  it("throws any other failure", async () => {
-    fetchMock.mockResolvedValue(errorResponse(503, "service_unavailable"));
-
-    await expect(logOutEverywhere()).rejects.toBeInstanceOf(ApiError);
-  });
-});
-
-function errorResponse(status: number, code: ApiErrorCode): Response {
-  const error = {
-    code,
-    message: "From the backend.",
-    request_id: "req-1",
-    correlation_id: "corr-1",
-  };
-  return Response.json({ error }, { status });
-}

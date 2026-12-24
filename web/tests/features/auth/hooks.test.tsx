@@ -3,12 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  useLogIn,
-  useLogOut,
-  useLogOutEverywhere,
-  useSignUp,
-} from "@/features/auth/hooks";
+import { useLogIn, useLogOut, useSignUp } from "@/features/auth/hooks";
 import { ApiUnavailableError } from "@/lib/api/errors";
 import { makeQueryClient } from "@/lib/query-client";
 
@@ -32,11 +27,6 @@ describe("an auth change made while offline", () => {
     ["useLogIn", () => withInput(useLogIn()), "/api/auth/login"],
     ["useSignUp", () => withInput(useSignUp()), "/api/auth/signup"],
     ["useLogOut", () => withoutInput(useLogOut()), "/api/auth/logout"],
-    [
-      "useLogOutEverywhere",
-      () => withoutInput(useLogOutEverywhere()),
-      "/api/auth/logout-all",
-    ],
   ])("%s fails at once, and is never sent later", async (_name, useAuthChange, url) => {
     onlineManager.setOnline(false);
     const { result } = renderHook(useAuthChange, { wrapper: QueryWrapper });

@@ -1,5 +1,4 @@
 import { apiFetch, apiSend } from "@/lib/api/browser-fetch";
-import { ApiError } from "@/lib/api/errors";
 import type {
   LoginRequest,
   SignupRequest,
@@ -25,20 +24,4 @@ export function signUp(signupRequest: SignupRequest): Promise<UserResponse> {
 /** Log out of this browser. Succeeds even if the session was already gone. Throws what `apiSend` throws. */
 export function logOut(): Promise<void> {
   return apiSend("/auth/logout", { method: "POST" });
-}
-
-/** Log out of every browser. Throws what `apiSend` throws, except when the session was already gone. */
-export async function logOutEverywhere(): Promise<void> {
-  try {
-    await apiSend("/auth/logout-all", { method: "POST" });
-  } catch (logoutError) {
-    if (isNotAuthenticated(logoutError)) {
-      return;
-    }
-    throw logoutError;
-  }
-}
-
-function isNotAuthenticated(error: unknown): boolean {
-  return error instanceof ApiError && error.code === "not_authenticated";
 }

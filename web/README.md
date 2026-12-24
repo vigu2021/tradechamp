@@ -23,14 +23,14 @@ Start the backend first (see `../backend/README.md`), then:
 bun run dev
 ```
 
-http://localhost:3000 shows "API: ok" when the backend is healthy, and "API: down" when it can't be reached or reports itself degraded (Postgres or Valkey down).
+Open http://localhost:3000. Logged out, it sends you to `/login`; sign up at `/signup` the first time. Use `localhost`, not `127.0.0.1`: the backend only accepts logins from the exact address in its `WEB_ORIGIN`.
 
 ## Talking to the backend
 
 The browser calls `/api/...` on this app, and `next.config.ts` forwards it to the backend at `BACKEND_URL`:
 
 ```
-/api/health  ->  http://127.0.0.1:8000/health
+/api/auth/login  ->  http://127.0.0.1:8000/auth/login
 ```
 
 Because the browser only ever talks to one address, there is no CORS setup and cookies work.
@@ -52,6 +52,20 @@ All three share `lib/api/request.ts`: a correlation ID, a 10 s timeout, and ever
 
 - `ApiError`: the backend answered with its error schema (`code`, `message`, tracing IDs, `fields`), plus `retryAfterSeconds` when it says how long to wait. A real answer, such as `email_taken`. The page shows its own text for each `code`, never the backend's `message`.
 - `ApiUnavailableError`: no usable answer. A network error, a timeout, or a body without the error shape, such as the rewrite's plain-text 500 when the backend is down.
+
+## Login and protected pages
+
+Every page is protected unless it's listed as public. Three checks, each stricter than the last:
+
+1. `proxy.ts` sends a visitor with no session cookie to `/login`. It's quick, but a made-up cookie passes it.
+2. The page calls `getCurrentUser()` (`features/auth/current-user.ts`), which asks the backend whose cookie it is.
+3. The backend checks the cookie again on every call.
+
+**A new protected page** goes in `app/(protected)/` and calls `getCurrentUser()` itself, in a component inside `<Suspense>` (see the home page). The folder doesn't protect anything, and a layout can't either: Next.js doesn't run it again when moving between its pages. Wrap private content in `BackButtonGuard`, so the Back button can't bring it back after a logout.
+
+**A new public page** goes in `app/(public)/`, and its path is added to the `matcher` in `proxy.ts`.
+
+After a login, signup or logout the browser loads the next page from scratch (`window.location.replace`), so nothing from the previous user stays in memory.
 
 ## API types
 
@@ -81,11 +95,14 @@ GitHub Actions runs the same checks, plus "are the generated API types current?"
 ```
 web/
 ├── app/                # routes only: layout.tsx, providers.tsx, pages; pages stay thin
+│   ├── (public)/       #   pages anyone can open: login, signup
+│   └── (protected)/    #   pages that need a login: home
+├── proxy.ts            # sends visitors without a session cookie to /login
 ├── features/<name>/    # one folder per feature, like the backend's app/<feature>/
 │   ├── api.ts          #   its calls, through apiFetch, typed with the generated types
 │   ├── query-keys.ts   #   its TanStack Query keys
 │   ├── hooks.ts        #   its hooks; a long one can move to its own file
-│   └── components/     #   its components (api-status.tsx)
+│   └── components/     #   its components (login-form.tsx)
 ├── components/         # shared UI that more than one feature uses (none yet)
 ├── hooks/              # shared hooks that more than one feature uses (none yet)
 ├── lib/                # plumbing with no business rules, like the backend's app/core/
@@ -108,7 +125,7 @@ Where things go:
 - **Shared only when shared.** A component, hook or helper starts inside its feature, and moves to the root `components/` or `hooks/` once a second feature needs it.
 - **Imports go one way.** `app/` imports `features/`; features import `lib/`, `components/` and `hooks/`. Features never import each other.
 - **Server data goes through TanStack Query.** A feature's hook calls its `api.ts` with the query's `signal`, so leaving a page cancels the call. Failed queries retry only when the failure may be temporary: no answer, a 500 or above without the error schema, or `service_unavailable`.
-- **Files:** kebab-case names, tests in `tests/` at the same path as the code (`tests/features/health/components/api-status.test.tsx`), newspaper order inside each file.
+- **Files:** kebab-case names, tests in `tests/` at the same path as the code (`tests/features/auth/components/logout-button.test.tsx`), newspaper order inside each file.
 
 ## Adding dependencies
 

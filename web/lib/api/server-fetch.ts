@@ -1,5 +1,6 @@
 import "server-only";
 
+import { io } from "next/cache";
 import { cookies } from "next/headers";
 
 import { type ApiRequestInit, requestJson } from "@/lib/api/request";
@@ -18,9 +19,10 @@ export async function serverFetch<T>(
   path: string,
   init: ApiRequestInit = {},
 ): Promise<T> {
-  // First, as Next.js requires: it tells Next.js to run the rest per visitor, not while building the app.
-  const visitorCookies = await cookies();
+  // Next.js also runs pages ahead of time: while building the app, and to prefetch a link. Go no further then.
+  await io();
 
+  const visitorCookies = await cookies();
   const headers = new Headers(init.headers);
   headers.set("Cookie", visitorCookies.toString());
   return requestJson<T>(requireBackendUrl(), path, {

@@ -1,0 +1,222 @@
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { logIn, signUp } from "@/features/auth/api";
+import { LoginForm } from "@/features/auth/components/login-form";
+import { SignupForm } from "@/features/auth/components/signup-form";
+import type { UserResponse } from "@/lib/api/generated";
+import { apiError, BACKEND_MESSAGE } from "@/tests/features/auth/api-error";
+import { renderWithQueryClient } from "@/tests/render-with-query-client";
+
+vi.mock("@/features/auth/api");
+
+const EMAIL = "bob@example.com";
+const PASSWORD = "a long password";
+const USER: UserResponse = { id: 1, email: EMAIL, role: "viewer" };
+const EMAIL_ERROR = "Enter a valid email address.";
+
+const replace = vi.fn();
+
+beforeEach(() => {
+  vi.stubGlobal("location", { replace });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
+
+describe.each([
+  {
+    Form: LoginForm,
+    call: logIn,
+    passwordAutoComplete: "current-password",
+    passwordError: "Enter your password.",
+  },
+  {
+    Form: SignupForm,
+    call: signUp,
+    passwordAutoComplete: "new-password",
+    passwordError: "Use 12 to 128 characters.",
+  },
+])("$Form.name", ({ Form, call, passwordAutoComplete, passwordError }) => {
+  beforeEach(() => {
+    renderWithQueryClient(<Form />);
+  });
+
+  it("sends the trimmed email and the password, then loads the home page", async () => {
+    vi.mocked(call).mockResolvedValue(USER);
+
+    fillInAndSubmit(`  ${EMAIL} `, PASSWORD);
+
+    await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith("/"));
+    expect(vi.mocked(call).mock.calls[0][0]).toEqual({
+      email: EMAIL,
+      password: PASSWORD,
+    });
+  });
+
+  it("sends one request for a double click, and stays disabled until the home page loads", async () => {
+    const answer = Promise.withResolvers<UserResponse>();
+    vi.mocked(call).mockReturnValue(answer.promise);
+
+    fillInAndSubmit(EMAIL, PASSWORD);
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(call).toHaveBeenCalled());
+    expect(submitButton().disabled).toBe(true);
+
+    await act(async () => answer.resolve(USER));
+    await waitFor(() => expect(replace).toHaveBeenCalled());
+    expect(submitButton().disabled).toBe(true);
+    expect(call).toHaveBeenCalledOnce();
+  });
+
+  it("explains both fields without calling the API when they're empty", async () => {
+    fireEvent.click(submitButton());
+
+    expect(await screen.findByText(EMAIL_ERROR)).toBeDefined();
+    expect(errorTextOf(emailInput())).toBe(EMAIL_ERROR);
+    expect(errorTextOf(passwordInput())).toBe(passwordError);
+    expect(emailInput().getAttribute("aria-invalid")).toBe("true");
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    EMAIL,
+    "user@münchen.de",
+    "üser@example.com",
+    "o'brien+test@example.com",
+  ])("accepts the email %s, as the backend does", async (email) => {
+    vi.mocked(call).mockResolvedValue(USER);
+
+    fillInAndSubmit(email, PASSWORD);
+
+    await waitFor(() => expect(call).toHaveBeenCalled());
+    expect(vi.mocked(call).mock.calls[0][0].email).toBe(email);
+  });
+
+  it.each([
+    "   ",
+    "bob",
+    "@example.com",
+    "bob@",
+    " @ ",
+  ])("refuses the email '%s'", async (email) => {
+    fillInAndSubmit(email, PASSWORD);
+
+    expect(await screen.findByText(EMAIL_ERROR)).toBeDefined();
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("shows our wording for a failure, and lets the user try again", async () => {
+    vi.mocked(call).mockRejectedValueOnce(apiError(503, "service_unavailable"));
+    fillInAndSubmit(EMAIL, PASSWORD);
+
+    const message = "Service unavailable, try again.";
+    expect(await screen.findByText(message)).toBeDefined();
+    expect(replace).not.toHaveBeenCalled();
+    expect(submitButton().disabled).toBe(false);
+
+    vi.mocked(call).mockResolvedValueOnce(USER);
+    fireEvent.click(submitButton());
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
+  it("shows a validation error from the backend next to its field", async () => {
+    vi.mocked(call).mockRejectedValue(validationErrorOn("email"));
+
+    fillInAndSubmit(EMAIL, PASSWORD);
+
+    expect(await screen.findByText(EMAIL_ERROR)).toBeDefined();
+    expect(document.activeElement).toBe(emailInput());
+    expect(passwordInput().getAttribute("aria-invalid")).toBe("false");
+    expect(screen.queryByText(/Something went wrong/)).toBeNull();
+    expect(screen.queryByText(BACKEND_MESSAGE)).toBeNull();
+    expect(submitButton().disabled).toBe(false);
+  });
+
+  it("says something went wrong when the backend names a field the form doesn't have", async () => {
+    vi.mocked(call).mockRejectedValue(validationErrorOn("nickname"));
+
+    fillInAndSubmit(EMAIL, PASSWORD);
+
+    expect(
+      await screen.findByText("Something went wrong. Request ID: req-1"),
+    ).toBeDefined();
+  });
+
+  it("would never put the password in the URL if JavaScript hadn't loaded", () => {
+    expect(emailInput().form?.method).toBe("post");
+  });
+
+  it("leaves checking emails to us, and tells password managers what to fill in", () => {
+    expect(emailInput().form?.noValidate).toBe(true);
+    expect(emailInput().autocomplete).toBe("email");
+    expect(passwordInput().autocomplete).toBe(passwordAutoComplete);
+  });
+});
+
+describe("the password", () => {
+  const SHORT_PASSWORD = " short ";
+
+  it("is refused by SignupForm when it's under 12 characters", async () => {
+    renderWithQueryClient(<SignupForm />);
+
+    fillInAndSubmit(EMAIL, SHORT_PASSWORD);
+
+    expect(await screen.findByText("Use 12 to 128 characters.")).toBeDefined();
+    expect(signUp).not.toHaveBeenCalled();
+  });
+
+  it("is sent by LoginForm whatever its length, spaces included", async () => {
+    vi.mocked(logIn).mockResolvedValue(USER);
+    renderWithQueryClient(<LoginForm />);
+
+    fillInAndSubmit(EMAIL, SHORT_PASSWORD);
+
+    await waitFor(() => expect(logIn).toHaveBeenCalled());
+    expect(vi.mocked(logIn).mock.calls[0][0].password).toBe(SHORT_PASSWORD);
+  });
+});
+
+it("SignupForm offers the login page when the email is taken", async () => {
+  vi.mocked(signUp).mockRejectedValue(apiError(409, "email_taken"));
+  renderWithQueryClient(<SignupForm />);
+
+  fillInAndSubmit(EMAIL, PASSWORD);
+
+  const link = await screen.findByRole("link", { name: "Log in instead" });
+  expect(link.getAttribute("href")).toBe("/login");
+});
+
+function fillInAndSubmit(email: string, password: string) {
+  fireEvent.input(emailInput(), { target: { value: email } });
+  fireEvent.input(passwordInput(), { target: { value: password } });
+  fireEvent.click(submitButton());
+}
+
+function emailInput(): HTMLInputElement {
+  return screen.getByLabelText("Email");
+}
+
+function passwordInput(): HTMLInputElement {
+  return screen.getByLabelText("Password");
+}
+
+function submitButton(): HTMLButtonElement {
+  return screen.getByRole("button");
+}
+
+/** The error a screen reader reads out for this input. */
+function errorTextOf(input: HTMLInputElement): string | null | undefined {
+  const errorId = input.getAttribute("aria-describedby") ?? "";
+  return document.getElementById(errorId)?.textContent;
+}
+
+function validationErrorOn(field: string) {
+  return apiError(422, "validation_error", {
+    fields: [{ field, message: BACKEND_MESSAGE }],
+  });
+}

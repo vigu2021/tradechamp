@@ -6,10 +6,12 @@ import { serverFetch } from "@/lib/api/server-fetch";
 
 const SESSION_COOKIE = "session=abc123";
 
-const { fetchMock, cookiesMock } = vi.hoisted(() => ({
+const { fetchMock, ioMock, cookiesMock } = vi.hoisted(() => ({
   fetchMock: vi.fn(),
+  ioMock: vi.fn(),
   cookiesMock: vi.fn(),
 }));
+vi.mock("next/cache", () => ({ io: ioMock }));
 vi.mock("next/headers", () => ({ cookies: cookiesMock }));
 
 beforeEach(() => {
@@ -41,14 +43,14 @@ describe("serverFetch", () => {
     expect(init.cache).toBe("no-store");
   });
 
-  it("does nothing else until it has read the cookies", async () => {
+  it("does nothing while Next.js runs the page ahead of time", async () => {
     const randomUUID = vi.spyOn(crypto, "randomUUID");
-    cookiesMock.mockReturnValue(new Promise(() => {}));
+    ioMock.mockReturnValue(new Promise(() => {}));
 
     void serverFetch("/auth/me");
     await new Promise((resolve) => setImmediate(resolve));
 
-    expect(cookiesMock).toHaveBeenCalled();
+    expect(ioMock).toHaveBeenCalled();
     expect(randomUUID).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
