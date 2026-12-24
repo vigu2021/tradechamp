@@ -84,7 +84,7 @@ web/
 ├── features/<name>/    # one folder per feature, like the backend's app/<feature>/
 │   ├── api.ts          #   its calls, through apiFetch, typed with the generated types
 │   ├── query-keys.ts   #   its TanStack Query keys
-│   ├── hooks/          #   one hook per file (use-health.ts)
+│   ├── hooks.ts        #   its hooks; a long one can move to its own file
 │   └── components/     #   its components (api-status.tsx)
 ├── components/         # shared UI that more than one feature uses (none yet)
 ├── hooks/              # shared hooks that more than one feature uses (none yet)
