@@ -66,19 +66,6 @@ async def logout(valkey_client: ValkeyClient, session_cookie: SessionCookie, bro
     session_cookie.clear()
 
 
-@router.post(
-    "/logout-all",
-    status_code=status.HTTP_204_NO_CONTENT,
-    responses=documented_errors(CoreError.ORIGIN_NOT_ALLOWED, AuthError.NOT_AUTHENTICATED),
-)
-async def logout_all(
-    current_user: CurrentUser, valkey_client: ValkeyClient, session_cookie: SessionCookie, browser: BrowserMakingRequest
-) -> None:
-    """End every session of the logged-in user, in all browsers."""
-    await service.end_all_login_sessions(valkey_client, user_id=current_user.id, ip=browser.ip)
-    session_cookie.clear()
-
-
 @router.get("/me", responses=documented_errors(AuthError.NOT_AUTHENTICATED))
 async def me(current_user: CurrentUser) -> UserResponse:
     """The logged-in user. Never cached (see `CurrentUser`), so a shared browser can't show the previous user."""

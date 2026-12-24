@@ -1,28 +1,52 @@
--- Count one login attempt. An IP at its limit refuses without counting anything; otherwise the IP counts it.
--- Then, if the email-and-IP or the email counter is at its limit, refuse without counting either; else count both.
--- KEYS: the IP, email-and-IP and email counters. ARGV: their limits, then the window in seconds.
--- Returns {1 if allowed else 0, then each counter's expiry time in ms (0 if not counted)}.
+-- Count one login attempt, unless a limit refuses it.
+--
+-- KEYS: the IP, email-and-IP and email counters.
+-- ARGV: their three limits, then the window in seconds.
+--
+-- Returns {allowed, waits, window ends}, the last two with one number per counter:
+--   allowed: 1 or 0.
+--   waits: ms until the counter resets, or 0 if it isn't full.
+--   window ends: the time in ms when the counter resets, or 0 if this attempt wasn't counted in it.
 local IP, EMAIL_AND_IP, EMAIL = 1, 2, 3
-local window_ends_at_ms = {0, 0, 0}
+local WINDOW_SECONDS = ARGV[4]
+local ALLOWED, REFUSED = 1, 0
 
-local function at_limit(counter)
-  return tonumber(redis.call("GET", KEYS[counter]) or "0") >= tonumber(ARGV[counter])
+local window_ends = {0, 0, 0}
+
+local function is_full(counter)
+  local attempts = tonumber(redis.call("GET", KEYS[counter]) or "0")
+  local limit = tonumber(ARGV[counter])
+  return attempts >= limit
 end
 
 local function count(counter)
   redis.call("INCR", KEYS[counter])
-  redis.call("EXPIRE", KEYS[counter], ARGV[4], "NX")
-  window_ends_at_ms[counter] = redis.call("PEXPIRETIME", KEYS[counter])
+  redis.call("EXPIRE", KEYS[counter], WINDOW_SECONDS, "NX")
+  window_ends[counter] = redis.call("PEXPIRETIME", KEYS[counter])
 end
 
-if at_limit(IP) then
-  return {0, unpack(window_ends_at_ms)}
+local function wait(counter)
+  if is_full(counter) then
+    return redis.call("PTTL", KEYS[counter])
+  end
+  return 0
+end
+
+local function answer(allowed)
+  return {allowed, {wait(IP), wait(EMAIL_AND_IP), wait(EMAIL)}, window_ends}
+end
+
+-- The IP is over its limit: refuse, and count nothing.
+if is_full(IP) then
+  return answer(REFUSED)
 end
 count(IP)
 
-if at_limit(EMAIL_AND_IP) or at_limit(EMAIL) then
-  return {0, unpack(window_ends_at_ms)}
+-- The email is over one of its limits: refuse, with only the IP counted.
+if is_full(EMAIL_AND_IP) or is_full(EMAIL) then
+  return answer(REFUSED)
 end
 count(EMAIL_AND_IP)
 count(EMAIL)
-return {1, unpack(window_ends_at_ms)}
+
+return answer(ALLOWED)

@@ -67,8 +67,14 @@ def test_test_settings_refuse_an_environment_that_redirects_postgres(monkeypatch
 
 @pytest.mark.parametrize(
     "test_valkey_url",
-    ["redis://127.0.0.1:6381/0", "redis://cache.example.com:6382/0", "unix://localhost:6382/tmp/other-valkey.sock"],
-    ids=["dev-valkey", "remote-host", "unix-socket"],
+    [
+        "redis://127.0.0.1:6381/0",
+        "redis://cache.example.com:6382/0",
+        "unix://localhost:6382/tmp/other-valkey.sock",
+        "redis://127.0.0.1:6382/1",
+        "redis://127.0.0.1:6382/0?db=1",
+    ],
+    ids=["dev-valkey", "remote-host", "unix-socket", "end-to-end-database", "db-override"],
 )
 def test_test_settings_refuse_a_valkey_that_is_not_the_test_one(monkeypatch: pytest.MonkeyPatch, test_valkey_url: str) -> None:
     monkeypatch.setenv("TEST_VALKEY_URL", test_valkey_url)

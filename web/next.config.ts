@@ -1,6 +1,15 @@
 import type { NextConfig } from "next";
 
+import { requireBackendUrl } from "./lib/backend-url";
+
 const BACKEND_URL = requireBackendUrl();
+
+const SECURITY_HEADERS = [
+  // No other site can show our pages inside its own, such as to trick someone into using our login form.
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+  // The browser trusts the file type we declare, instead of guessing it from the content.
+  { key: "X-Content-Type-Options", value: "nosniff" },
+];
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
@@ -13,26 +22,12 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  headers() {
+    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
+  },
   rewrites() {
     return [{ source: "/api/:path*", destination: `${BACKEND_URL}/:path*` }];
   },
 };
 
 export default nextConfig;
-
-/**
- * The backend address the `/api` rewrite forwards to, without a trailing slash. Rewrites are fixed when the app
- * is built, so there is no fallback: a build that silently pointed at a local address would ship broken.
- * `next dev` reads it from `.env.development`; every other command (`build`, `start`, `typegen`) needs it set.
- *
- * @throws Error when `BACKEND_URL` is missing or empty.
- */
-function requireBackendUrl(): string {
-  const backendUrl = process.env.BACKEND_URL?.replace(/\/+$/, "");
-  if (!backendUrl) {
-    throw new Error(
-      "BACKEND_URL is required: the backend address the /api rewrite forwards to.",
-    );
-  }
-  return backendUrl;
-}

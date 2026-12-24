@@ -33,7 +33,7 @@ Signal generator + portfolio tracker. Big picture: `docs/specs/2026-12-18-tradec
 
 ## Web conventions
 
-- **By feature:** `features/<name>/` holds `api.ts` (its calls, through `apiFetch`), `query-keys.ts`, `hooks/` (one hook per file) and `components/`. Pages in `app/` only compose. A shared component or hook starts in its feature and moves to the root `components/` or `hooks/` once a second feature needs it. Features never import each other. Plumbing with no business rules lives in `lib/`.
+- **By feature:** `features/<name>/` holds `api.ts` (its calls, through `apiFetch`), `query-keys.ts`, `hooks.ts` (all its hooks; a long one can move to its own file) and `components/`. Pages in `app/` only compose. A shared component or hook starts in its feature and moves to the root `components/` or `hooks/` once a second feature needs it. Features never import each other. Plumbing with no business rules lives in `lib/`.
 - **API calls:** every browser call goes through `apiFetch`, and server data through TanStack Query. Never call `fetch` directly or hand-write API types: use the generated schemas from `@/lib/api/generated`.
 - **The contract:** after changing a route, model or error code, run `uv run tradechamp export-openapi` in `backend/`, then `bun run api:generate` in `web/`, and commit both. CI fails if either is stale.
 - **Error text:** the web writes every user-facing message, mapping `ApiError.code` to its own wording. Never show the backend's `message`.

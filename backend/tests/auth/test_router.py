@@ -1,6 +1,7 @@
 import hashlib
 from collections.abc import Awaitable, Callable
-from typing import Final
+from dataclasses import dataclass
+from typing import Final, cast
 
 import httpx2
 import pytest
@@ -9,17 +10,28 @@ from redis.asyncio import Redis
 from redis.exceptions import ConnectionError as ValkeyConnectionError
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from starlette.types import ASGIApp
+from uvicorn import Config
 
 from app.auth import service
-from app.auth.dependencies import SECURE_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME, SessionCookieWriter
+from app.auth.dependencies import SECURE_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME, UNKNOWN_CLIENT_IP, SessionCookieWriter
 from app.auth.passwords import hash_password, password_matches
-from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL_AND_IP, MAX_SIGNUPS_PER_IP
+from app.auth.rate_limit import ATTEMPT_WINDOW_SECONDS, MAX_ATTEMPTS_PER_EMAIL_AND_IP, MAX_SIGNUPS_PER_IP, SIGNUP_WINDOW_SECONDS
 from app.auth.sessions import MAX_SESSIONS_PER_USER, create_login_session, find_login_session_user_id
 from app.core.config import Settings
 from app.core.errors.codes import AppError, CoreError
+from app.main import wrap_with_tracing
 from app.users.models import Role, User
 from app.users.service import create_user
-from tests.helpers import ORIGIN_HEADERS, UNREACHABLE_DATABASE_URL, UNREACHABLE_VALKEY_URL, OpenClient, assert_error, make_test_settings
+from tests.helpers import (
+    FAKE_EMAIL,
+    ORIGIN_HEADERS,
+    UNREACHABLE_DATABASE_URL,
+    UNREACHABLE_VALKEY_URL,
+    OpenClient,
+    assert_error,
+    make_test_settings,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -31,6 +43,17 @@ MISSING_USER_ID: Final = 999_999
 TEST_CLIENT_IP: Final = "127.0.0.1"
 API_WIDE_ERROR_STATUSES: Final = {"400", "413", "500"}
 PLAIN_TEXT_ERROR_STATUS: Final = "413"
+
+
+@dataclass(frozen=True)
+class ForwardedLogin:
+    """A login sent on by `sender`, and the client it should count against. `trusted_proxies` is
+    `FORWARDED_ALLOW_IPS`; None leaves it unset."""
+
+    sender: str
+    forwarded_for: str
+    counted_client: str
+    trusted_proxies: str | None = None
 
 
 async def test_signup_creates_a_viewer_and_logs_in(client: httpx2.AsyncClient) -> None:
@@ -62,7 +85,10 @@ async def test_signup_is_refused_past_the_signups_allowed_per_ip(client: httpx2.
     for signup_number in range(MAX_SIGNUPS_PER_IP):
         await _sign_up(client, f"user{signup_number}@example.com", PASSWORD)
 
-    assert_error(await _sign_up(client, EMAIL, PASSWORD), 429, "too_many_attempts")
+    response = await _sign_up(client, EMAIL, PASSWORD)
+
+    assert_error(response, 429, "too_many_attempts")
+    assert 0 < int(response.headers["Retry-After"]) <= SIGNUP_WINDOW_SECONDS
     assert await database_session.scalar(select(User.id).where(User.email == EMAIL)) is None
 
 
@@ -142,7 +168,39 @@ async def test_login_is_blocked_after_too_many_attempts_even_with_the_right_pass
     for _ in range(MAX_ATTEMPTS_PER_EMAIL_AND_IP):
         await _log_in(client, EMAIL, "the wrong password")
 
-    assert_error(await _log_in(client, EMAIL, PASSWORD), 429, "too_many_attempts")
+    response = await _log_in(client, EMAIL, PASSWORD)
+
+    assert_error(response, 429, "too_many_attempts")
+    assert 0 < int(response.headers["Retry-After"]) <= ATTEMPT_WINDOW_SECONDS
+
+
+@pytest.mark.parametrize(
+    "login",
+    [
+        ForwardedLogin(sender="127.0.0.1", forwarded_for="6.6.6.6, 203.0.113.9", counted_client="203.0.113.9"),
+        ForwardedLogin(sender="198.51.100.7", forwarded_for="203.0.113.9", counted_client="198.51.100.7"),
+        ForwardedLogin(
+            sender="127.0.0.1", forwarded_for="203.0.113.9, 10.0.0.5", counted_client="203.0.113.9", trusted_proxies="127.0.0.1,10.0.0.0/8"
+        ),
+        ForwardedLogin(sender="127.0.0.1", forwarded_for=FAKE_EMAIL, counted_client=UNKNOWN_CLIENT_IP),
+        ForwardedLogin(sender="127.0.0.1", forwarded_for=f"2001:db8::1%{FAKE_EMAIL}", counted_client=UNKNOWN_CLIENT_IP),
+    ],
+    ids=["trusted-sender", "untrusted-sender", "chain-of-proxies", "not-an-ip", "ipv6-with-a-scope"],
+)
+@pytest.mark.usefixtures("client")
+async def test_logins_count_against_the_visitors_ip(
+    api: FastAPI, valkey_client: Redis, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], login: ForwardedLogin
+) -> None:
+    monkeypatch.delenv("FORWARDED_ALLOW_IPS", raising=False)
+    if login.trusted_proxies is not None:
+        monkeypatch.setenv("FORWARDED_ALLOW_IPS", login.trusted_proxies)
+
+    async with _client_behind_uvicorn(api, sender=login.sender) as proxied_client:
+        proxied_client.headers["X-Forwarded-For"] = login.forwarded_for
+        assert_error(await _log_in(proxied_client, EMAIL, PASSWORD), 401, "invalid_credentials")
+
+    assert await valkey_client.keys("login_attempts:ip:*") == [f"login_attempts:ip:{login.counted_client}"]
+    assert FAKE_EMAIL not in capsys.readouterr().err
 
 
 async def test_logins_while_postgres_is_unreachable_count_no_attempts(open_client_with: OpenClient, valkey_client: Redis) -> None:
@@ -214,19 +272,6 @@ async def test_logout_ends_the_session_and_works_twice(client: httpx2.AsyncClien
     assert [first_logout.status_code, second_logout.status_code] == [204, 204]
     assert "Max-Age=0" in first_logout.headers["set-cookie"]
     client.cookies.set(SESSION_COOKIE_NAME, session_token)
-    assert_error(await client.get("/auth/me"), 401, "not_authenticated")
-
-
-async def test_logout_all_ends_every_session_of_the_user(client: httpx2.AsyncClient) -> None:
-    await _sign_up(client, EMAIL, PASSWORD)
-    first_token = client.cookies[SESSION_COOKIE_NAME]
-    client.cookies.clear()
-    await _log_in(client, EMAIL, PASSWORD)
-
-    response = await client.post("/auth/logout-all", headers=ORIGIN_HEADERS)
-
-    assert response.status_code == 204
-    client.cookies.set(SESSION_COOKIE_NAME, first_token)
     assert_error(await client.get("/auth/me"), 401, "not_authenticated")
 
 
@@ -352,7 +397,6 @@ async def test_the_login_check_leaves_the_routes_session_untouched_and_is_never_
         ("/auth/signup", "post", {"403", "409", "422", "429", "503"}),
         ("/auth/login", "post", {"401", "403", "422", "429", "503"}),
         ("/auth/logout", "post", {"403", "503"}),
-        ("/auth/logout-all", "post", {"401", "403", "503"}),
         ("/auth/me", "get", {"401", "503"}),
     ],
 )
@@ -365,10 +409,6 @@ async def test_the_api_docs_show_the_real_error_shape(api: FastAPI, path: str, m
     for entry in json_errors.values():
         assert entry["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/ErrorBody"}
     assert documented_errors[PLAIN_TEXT_ERROR_STATUS]["content"] == {"text/plain": {"schema": {"type": "string"}}}
-
-
-async def test_logout_all_needs_a_login(client: httpx2.AsyncClient) -> None:
-    assert_error(await client.post("/auth/logout-all", headers=ORIGIN_HEADERS), 401, "not_authenticated")
 
 
 async def test_admin_routes_refuse_viewers_and_accept_admins(client: httpx2.AsyncClient, database_session: AsyncSession) -> None:
@@ -417,3 +457,11 @@ async def _sign_up(client: httpx2.AsyncClient, email: str, password: str) -> htt
 
 async def _log_in(client: httpx2.AsyncClient, email: str, password: str) -> httpx2.Response:
     return await client.post("/auth/login", json={"email": email, "password": password}, headers=ORIGIN_HEADERS)
+
+
+def _client_behind_uvicorn(api: FastAPI, *, sender: str) -> httpx2.AsyncClient:
+    """A client at the address `sender`, going through the layers Uvicorn adds when it runs with no proxy flags."""
+    uvicorn_config = Config(wrap_with_tracing(api), log_config=None)
+    uvicorn_config.load()
+    uvicorn_app = cast("ASGIApp", uvicorn_config.loaded_app)
+    return httpx2.AsyncClient(transport=httpx2.ASGITransport(app=uvicorn_app, client=(sender, 50_000)), base_url="http://test")

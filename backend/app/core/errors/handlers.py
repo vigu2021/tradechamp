@@ -41,7 +41,10 @@ def register_error_handlers(api: FastAPI) -> None:
 
 
 async def _handle_app_error(request: Request, app_error: AppError) -> JSONResponse:
-    return error_response(request.scope, app_error.error_code)
+    app_error_response = error_response(request.scope, app_error.error_code)
+    if app_error.retry_after_seconds is not None:
+        app_error_response.headers["Retry-After"] = str(app_error.retry_after_seconds)
+    return app_error_response
 
 
 async def _handle_validation_error(request: Request, validation_exception: RequestValidationError) -> JSONResponse:

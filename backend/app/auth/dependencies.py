@@ -1,5 +1,6 @@
 """Route dependencies: who is logged in, and whether they are an admin."""
 
+import ipaddress
 from dataclasses import dataclass
 from typing import Annotated, Final
 
@@ -88,9 +89,9 @@ def session_cookie_name(settings: Settings) -> str:
 async def browser_from_request(request: Request, session_token: SessionToken) -> Browser:
     """The browser making the request: its IP (for the rate limit and audit lines) and its session cookie, if any.
 
-    The IP is the connection's; Uvicorn trusts forwarding headers only from the front door.
+    Uvicorn takes the IP from `X-Forwarded-For` if a trusted proxy sent the request, else from the connection.
     """
-    client_ip = request.client.host if request.client is not None else UNKNOWN_CLIENT_IP
+    client_ip = _ip_or_unknown(request.client.host) if request.client is not None else UNKNOWN_CLIENT_IP
     return Browser(ip=client_ip, session_token=session_token)
 
 
@@ -118,3 +119,15 @@ CurrentUser = Annotated[AuthenticatedUser, Depends(get_current_user)]
 AdminUser = Annotated[AuthenticatedUser, Depends(require_admin)]
 SessionCookie = Annotated[SessionCookieWriter, Depends()]
 BrowserMakingRequest = Annotated[Browser, Depends(browser_from_request)]
+
+
+def _ip_or_unknown(client_host: str) -> str:
+    """The client's IP, or `UNKNOWN_CLIENT_IP` for anything else: `X-Forwarded-For` can hold any text, which would
+    otherwise reach the logs and Valkey's key names."""
+    try:
+        ipaddress.ip_address(client_host)
+    except ValueError:
+        return UNKNOWN_CLIENT_IP
+
+    # Python accepts an IPv6 address with any text after a `%`, such as `fe80::1%eth0`.
+    return UNKNOWN_CLIENT_IP if "%" in client_host else client_host

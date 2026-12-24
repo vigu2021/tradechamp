@@ -1,6 +1,6 @@
 import type { ErrorDetailOutput, FieldError } from "@/lib/api/generated";
 
-/** One of the codes in the backend's schema. A code outside it fails the schema check (see `apiFetch`). */
+/** One of the codes in the backend's schema. A code outside it fails the schema check (see `request.ts`). */
 export type ApiErrorCode = ErrorDetailOutput["code"];
 
 /** The backend answered with its error shape: a real answer from it, such as `email_taken` or `service_unavailable`. */
@@ -10,9 +10,14 @@ export class ApiError extends Error {
   readonly requestId: string | null;
   readonly correlationId: string | null;
   readonly fields: FieldError[] | null;
+  readonly retryAfterSeconds: number | null;
 
   /** `detail` is the error from a body that passed the generated `ErrorBody` check. */
-  constructor(status: number, detail: ErrorDetailOutput) {
+  constructor(
+    status: number,
+    detail: ErrorDetailOutput,
+    retryAfterSeconds: number | null = null,
+  ) {
     super(detail.message);
     this.name = "ApiError";
     this.status = status;
@@ -20,6 +25,7 @@ export class ApiError extends Error {
     this.requestId = detail.request_id;
     this.correlationId = detail.correlation_id;
     this.fields = detail.fields ?? null;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 

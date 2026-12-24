@@ -7,9 +7,10 @@ from typing import Final
 import httpx2
 import pytest
 import structlog
+from redis.asyncio import Redis
 
 from app.auth.dependencies import SESSION_COOKIE_NAME
-from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL_AND_IP
+from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL_AND_IP, MAX_SIGNUPS_PER_IP
 from app.core.config import LogFormat
 from app.core.logging import configure_logging
 from tests.helpers import (
@@ -26,9 +27,9 @@ from tests.helpers import (
 pytestmark = pytest.mark.anyio
 
 SECRET_HEADERS: Final = {**ORIGIN_HEADERS, "Cookie": f"tradechamp_session={FAKE_SESSION_TOKEN}"}
-# Two logouts: the explicit one, and the signup session the first login replaces.
+# Two logouts: the explicit one, and the signup session the login replaces.
 EXPECTED_AUTH_EVENTS: Final = Counter(
-    {"signup": 1, "login": 2, "logout": 2, "logout_all": 1, "login_failed": MAX_ATTEMPTS_PER_EMAIL_AND_IP, "login_blocked": 1}
+    {"signup": 1, "login": 1, "logout": 2, "login_failed": MAX_ATTEMPTS_PER_EMAIL_AND_IP, "login_blocked": 1}
 )
 
 
@@ -99,8 +100,6 @@ async def test_auth_events_and_the_access_line_carry_the_user_id(client: httpx2.
     await client.get("/auth/me")
     await client.post("/auth/login", json={"email": FAKE_EMAIL, "password": FAKE_PASSWORD}, headers=ORIGIN_HEADERS)
     await client.post("/auth/logout", headers=ORIGIN_HEADERS)
-    await client.post("/auth/login", json={"email": FAKE_EMAIL, "password": FAKE_PASSWORD}, headers=ORIGIN_HEADERS)
-    await client.post("/auth/logout-all", headers=ORIGIN_HEADERS)
     for _ in range(MAX_ATTEMPTS_PER_EMAIL_AND_IP + 1):
         await client.post("/auth/login", json={"email": FAKE_EMAIL, "password": f"wrong-{FAKE_PASSWORD}"}, headers=ORIGIN_HEADERS)
 
@@ -114,6 +113,25 @@ async def test_auth_events_and_the_access_line_carry_the_user_id(client: httpx2.
         assert event["event"] == "login_blocked" or event["user_id"] == user_id
     for route in ("/auth/signup", "/auth/me", "/auth/login", "/auth/logout"):
         assert access_lines[route]["user_id"] == user_id
+
+
+async def test_blocked_attempts_log_their_wait_and_never_the_email(
+    client: httpx2.AsyncClient, capsys: pytest.CaptureFixture[str], valkey_client: Redis
+) -> None:
+    configure_logging(LogFormat.JSON, "INFO")
+    credentials = {"email": FAKE_EMAIL, "password": FAKE_PASSWORD}
+    await valkey_client.set("signup_attempts:ip:127.0.0.1", MAX_SIGNUPS_PER_IP, ex=600)
+
+    for _ in range(MAX_ATTEMPTS_PER_EMAIL_AND_IP + 1):
+        login_response = await client.post("/auth/login", json=credentials, headers=ORIGIN_HEADERS)
+    signup_response = await client.post("/auth/signup", json=credentials, headers=ORIGIN_HEADERS)
+
+    output = capsys.readouterr().err
+    events = {log_line["event"]: log_line for log_line in map(json.loads, output.splitlines())}
+    assert events["login_blocked"]["full_counter"] == "email_and_ip"
+    assert events["login_blocked"]["retry_after_seconds"] == int(login_response.headers["Retry-After"])
+    assert events["signup_blocked"]["retry_after_seconds"] == int(signup_response.headers["Retry-After"])
+    assert FAKE_EMAIL not in output
 
 
 async def test_a_logout_that_ends_no_session_logs_no_event(client: httpx2.AsyncClient, capsys: pytest.CaptureFixture[str]) -> None:

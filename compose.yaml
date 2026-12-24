@@ -16,8 +16,8 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql
     configs:
-      - source: create-test-database
-        target: /docker-entrypoint-initdb.d/create-test-database.sql
+      - source: create-test-databases
+        target: /docker-entrypoint-initdb.d/create-test-databases.sql
     healthcheck:
       test: ["CMD", "pg_isready", "--host", "127.0.0.1", "--username", "tradechamp", "--dbname", "tradechamp"]
       interval: 5s
@@ -51,9 +51,10 @@ services:
       retries: 10
 
 configs:
-  create-test-database:
+  create-test-databases:
     content: |
       CREATE DATABASE tradechamp_test;
+      CREATE DATABASE tradechamp_e2e;
 
 volumes:
   postgres-data:

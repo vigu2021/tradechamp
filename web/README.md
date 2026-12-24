@@ -23,14 +23,14 @@ Start the backend first (see `../backend/README.md`), then:
 bun run dev
 ```
 
-http://localhost:3000 shows "API: ok" when the backend is healthy, and "API: down" when it can't be reached or reports itself degraded (Postgres or Valkey down).
+Open http://localhost:3000. Logged out, it sends you to `/login`; sign up at `/signup` the first time. Use `localhost`, not `127.0.0.1`: the backend only accepts logins from the exact address in its `WEB_ORIGIN`.
 
 ## Talking to the backend
 
 The browser calls `/api/...` on this app, and `next.config.ts` forwards it to the backend at `BACKEND_URL`:
 
 ```
-/api/health  ->  http://127.0.0.1:8000/health
+/api/auth/login  ->  http://127.0.0.1:8000/auth/login
 ```
 
 Because the browser only ever talks to one address, there is no CORS setup and cookies work.
@@ -38,16 +38,40 @@ Because the browser only ever talks to one address, there is no CORS setup and c
 - `bun run dev` reads `BACKEND_URL` from `.env.development` (committed: it holds no secrets). It's `127.0.0.1`, not `localhost`, because Uvicorn listens on IPv4 only.
 - Every other Next.js command (`build`, `start`, and `typecheck`, which runs `next typegen`) needs `BACKEND_URL` set, and stops with "BACKEND_URL is required" without it. The rewrite is fixed when the app is built, so a build must never fall back to a local address by accident. Locally: `BACKEND_URL=http://127.0.0.1:8000 bun run typecheck`.
 
-All browser calls go through `apiFetch` in `lib/api/fetcher.ts`. It adds a correlation ID and a 10 s timeout, and every failure becomes one of two errors from `lib/api/errors.ts`:
+Which function to call depends on where the code runs:
 
-- `ApiError`: the backend answered with its error schema (`code`, `message`, tracing IDs, `fields`). A real answer, such as `email_taken`. The page shows its own text for each `code`, never the backend's `message`.
+| Function | Runs in | Use it for |
+|---|---|---|
+| `apiFetch` (`lib/api/browser-fetch.ts`) | the browser | calls that answer with JSON |
+| `apiSend` (`lib/api/browser-fetch.ts`) | the browser | calls that answer 204 with no body, such as logout. Any other answer is a failure |
+| `serverFetch` (`lib/api/server-fetch.ts`) | the web server, while it renders a page | reading data as the visitor: it calls `BACKEND_URL` directly, sends their cookies along and never caches the answer |
+
+`serverFetch` doesn't send the visitor's IP, so login and signup, which are limited by IP, are only ever called from the browser. Importing `server-fetch.ts` into browser code fails the build.
+
+All three share `lib/api/request.ts`: a correlation ID, a 10 s timeout, and every failure becomes one of two errors from `lib/api/errors.ts`:
+
+- `ApiError`: the backend answered with its error schema (`code`, `message`, tracing IDs, `fields`), plus `retryAfterSeconds` when it says how long to wait. A real answer, such as `email_taken`. The page shows its own text for each `code`, never the backend's `message`.
 - `ApiUnavailableError`: no usable answer. A network error, a timeout, or a body without the error shape, such as the rewrite's plain-text 500 when the backend is down.
+
+## Login and protected pages
+
+Every page is protected unless it's listed as public. Three checks, each stricter than the last:
+
+1. `proxy.ts` sends a visitor with no session cookie to `/login`. It's quick, but a made-up cookie passes it.
+2. The page calls `getCurrentUser()` (`features/auth/current-user.ts`), which asks the backend whose cookie it is.
+3. The backend checks the cookie again on every call.
+
+**A new protected page** goes in `app/(protected)/` and calls `getCurrentUser()` itself, in a component inside `<Suspense>` (see the home page). The folder doesn't protect anything, and a layout can't either: Next.js doesn't run it again when moving between its pages. Wrap private content in `BackButtonGuard`, so the Back button can't bring it back after a logout.
+
+**A new public page** goes in `app/(public)/`, and its path is added to the `matcher` in `proxy.ts`.
+
+After a login, signup or logout the browser loads the next page from scratch (`window.location.replace`), so nothing from the previous user stays in memory.
 
 ## API types
 
 The API's types and Zod schemas (requests, responses and error codes) are generated from the backend's schema, `../backend/openapi.json`, into `lib/api/generated/` by [Orval](https://orval.dev) (`orval.config.ts`): one folder per backend router tag (`auth/`, `health/`), and the models every feature shares, such as `ErrorBody`, at the root. Each file holds a Zod schema and its type under the same name (`ErrorBody`). Import them from `@/lib/api/generated`, and never edit them by hand.
 
-The web trusts no answer it can't check: `apiFetch` checks every error answer against the generated `ErrorBody`. A backend out of step with this build, such as one sending a code this build doesn't know, fails that check and comes back as `ApiUnavailableError`, with Zod's explanation as its `cause`. The fix is to regenerate and redeploy the web. After the backend's schema changes (`uv run tradechamp export-openapi` in `backend/`):
+`request.ts` checks every error answer against the generated `ErrorBody`. A successful answer isn't checked: its type comes from the backend's schema. A backend out of step with this build, such as one sending a code this build doesn't know, fails that check and comes back as `ApiUnavailableError`, with Zod's explanation as its `cause`. The fix is to regenerate and redeploy the web. After the backend's schema changes (`uv run tradechamp export-openapi` in `backend/`):
 
 ```bash
 bun run api:generate
@@ -64,22 +88,42 @@ bun run test        # Vitest
 bun run build       # production build (needs BACKEND_URL)
 ```
 
-GitHub Actions runs the same checks, plus "are the generated API types current?" and "does a build without `BACKEND_URL` fail?", on every push to `master` and on every pull request that changes `web/` or `backend/openapi.json`: `.github/workflows/web.yml`, with Node from `.nvmrc` and Bun from `packageManager`. The check required for merging is `web-required`: it always runs, and passes only if the checks passed, or were skipped because the pull request doesn't touch the web app.
+GitHub Actions runs the same checks, plus "are the generated API types current?" and "does a build without `BACKEND_URL` fail?", on every push to `master` and on every pull request that changes `web/` or `backend/openapi.json`: the `web` job in `.github/workflows/ci.yml`, with Node from `.nvmrc` and Bun from `packageManager`.
+
+## End-to-end tests
+
+Playwright opens a real browser and uses the app like a person would: sign up, log in, log out, press Back (`e2e/`). Keep them few, for the journeys that matter most; details belong in Vitest.
+
+```bash
+docker compose up -d --wait                           # from the repo root
+bunx playwright install --only-shell chromium         # once, and after upgrading Playwright
+bun run e2e                                           # add --headed to watch (needs the full browser: leave out --only-shell above)
+```
+
+- It builds the app and starts its own web server (port 3100) and backend (port 8100), so your dev servers can keep running. The addresses are in `playwright.config.ts`.
+- It has its own stores, emptied before each run, so your data is never touched. A Postgres volume from before `tradechamp_e2e` was added to `compose.yaml` needs it created once: `docker compose exec postgres createdb --username tradechamp tradechamp_e2e`.
+- It leaves `.next` holding a build that calls port 8100: run `bun run build` again before `bun run start`.
+- When a test fails, `bunx playwright show-trace` with the printed path steps through what the browser saw. In CI, download `playwright-report` from the run's page.
 
 ## Layout
 
 ```
 web/
 ├── app/                # routes only: layout.tsx, providers.tsx, pages; pages stay thin
+│   ├── (public)/       #   pages anyone can open: login, signup
+│   └── (protected)/    #   pages that need a login: home
+├── e2e/                # end-to-end tests (Playwright)
+├── proxy.ts            # sends visitors without a session cookie to /login
 ├── features/<name>/    # one folder per feature, like the backend's app/<feature>/
 │   ├── api.ts          #   its calls, through apiFetch, typed with the generated types
 │   ├── query-keys.ts   #   its TanStack Query keys
-│   ├── hooks/          #   one hook per file (use-health.ts)
-│   └── components/     #   its components (api-status.tsx)
-├── components/         # shared UI that more than one feature uses (none yet)
+│   ├── hooks.ts        #   its hooks; a long one can move to its own file
+│   └── components/     #   its components (login-form.tsx)
+├── components/         # shared UI, not tied to one feature (form-field.tsx, back-button-guard.tsx)
 ├── hooks/              # shared hooks that more than one feature uses (none yet)
 ├── lib/                # plumbing with no business rules, like the backend's app/core/
-│   ├── api/            #   apiFetch, its errors, and the generated API types and schemas (generated/)
+│   ├── api/            #   apiFetch, apiSend, serverFetch, their errors, and the generated API types and schemas (generated/)
+│   ├── backend-url.ts  #   reads BACKEND_URL, and stops without it
 │   └── query-client.ts #   the TanStack Query client and its retry rule
 ├── tests/              # every test, mirroring the folders above, plus shared helpers
 ├── next.config.ts      # /api rewrite to BACKEND_URL
@@ -94,10 +138,10 @@ web/
 Where things go:
 
 - **Pages only compose.** A page renders feature components; the calls, keys, hooks and components live in the feature.
-- **Shared only when shared.** A component, hook or helper starts inside its feature, and moves to the root `components/` or `hooks/` once a second feature needs it.
+- **Shared only when shared.** A component, hook or helper starts inside its feature, and moves to the root `components/` or `hooks/` once a second feature needs it. One that has nothing to do with its feature, like a form field, goes there from the start.
 - **Imports go one way.** `app/` imports `features/`; features import `lib/`, `components/` and `hooks/`. Features never import each other.
 - **Server data goes through TanStack Query.** A feature's hook calls its `api.ts` with the query's `signal`, so leaving a page cancels the call. Failed queries retry only when the failure may be temporary: no answer, a 500 or above without the error schema, or `service_unavailable`.
-- **Files:** kebab-case names, tests in `tests/` at the same path as the code (`tests/features/health/components/api-status.test.tsx`), newspaper order inside each file.
+- **Files:** kebab-case names, tests in `tests/` at the same path as the code (`tests/features/auth/components/logout-button.test.tsx`), newspaper order inside each file.
 
 ## Adding dependencies
 

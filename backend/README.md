@@ -22,7 +22,7 @@ uv run alembic upgrade head
 ## Run the server
 
 ```bash
-uv run uvicorn app.main:create_app --factory --reload --no-proxy-headers --no-access-log
+uv run uvicorn app.main:create_app --factory --reload --no-access-log
 ```
 
 - http://localhost:8000/health returns `{"status": "ok", "postgres": "ok", "valkey": "ok"}`, or 503 with `"status": "degraded"` and the unreachable store marked `"down"` (start them with `docker compose up -d` from the repo root)
@@ -31,8 +31,13 @@ uv run uvicorn app.main:create_app --factory --reload --no-proxy-headers --no-ac
 Flags:
 - `--factory` tells Uvicorn to call `create_app()`, which reads the settings when the server starts.
 - `--reload` restarts the server when you save a file.
-- `--no-proxy-headers` stops a client from faking its IP with `X-Forwarded-For` (in deployment, only the front door is trusted).
 - `--no-access-log` because the app writes its own access line per request, with tracing IDs.
+
+The browser never calls the API directly: Next.js passes its calls on, so the visitor's IP (for the login and signup limits) comes from the `X-Forwarded-For` header.
+
+- Uvicorn believes that header only from this machine, or from the proxies listed in the `FORWARDED_ALLOW_IPS` environment variable (Uvicorn's own, not one of the settings below).
+- Locally there is nothing to set: Next.js adds no such header, so every visitor is `127.0.0.1`.
+- In deployment, the front door must add the visitor's real IP to the header, and `FORWARDED_ALLOW_IPS` must list exactly the proxies in front of Uvicorn. Neither Next.js nor Uvicorn may be reachable from the internet except through the front door. Otherwise visitors share one limit, or can fake their IP. Don't use `--forwarded-allow-ips`: it overrides the variable.
 
 ## Database migrations
 
@@ -70,7 +75,7 @@ Read from environment variables or `backend/.env` (gitignored); see `.env.exampl
 
 | Setting | Default | What it does |
 |---|---|---|
-| `WEB_ORIGIN` | required | The web app's address: the only origin allowed by CORS and the Origin check. Must be exactly `scheme://host[:port]`, no trailing `/` |
+| `WEB_ORIGIN` | required | The web app's address: the only origin the Origin check allows to change anything. Must be exactly `scheme://host[:port]`, no trailing `/` |
 | `DATABASE_URL` | required | Postgres, as `postgresql+psycopg://user:password@host:port/database` |
 | `VALKEY_URL` | required | Valkey, as `redis://host:port/db` |
 | `TEST_DATABASE_URL`, `TEST_VALKEY_URL` | required by the tests | The test database and `valkey-test`; tests never use the two above |
@@ -85,11 +90,11 @@ Read from environment variables or `backend/.env` (gitignored); see `.env.exampl
 | `POST /auth/signup` | Create a viewer account and log in. 409 `email_taken` if the email has an account; 429 `too_many_attempts` after 10 signups per IP in an hour |
 | `POST /auth/login` | Log in. 401 `invalid_credentials`; 429 `too_many_attempts` after, in 15 minutes, 20 tries from one IP, 5 for one email from one IP, or 50 for one email from all IPs. A try that fails with 503 doesn't count |
 | `POST /auth/logout` | End this browser's session. Works even if it already ended |
-| `POST /auth/logout-all` | End every session of the logged-in user |
 | `GET /auth/me` | The logged-in user, or 401 `not_authenticated` |
 
 - The session travels in the `__Host-tradechamp_session` cookie (`Secure`, `HttpOnly`, `SameSite=Lax`, 7 days from login); the `__Host-` prefix stops other subdomains from planting one. With `SESSION_COOKIE_SECURE=false` (local plain HTTP, where browsers refuse that prefix) it is `tradechamp_session`. A user keeps at most 20 sessions: a new login logs out the oldest. Logging in or signing up again ends the browser's previous session. Valkey stores only the token's SHA-256, so a leaked Valkey copy can't be used to log in. Keys: `docs/database.md`.
 - Routes that need a login take `CurrentUser`; admin-only routes take `AdminUser` (403 `forbidden` for viewers). Both are in `app/auth/dependencies.py`. Both give the route an `AuthenticatedUser` (`id`, `email`, `role`): a plain value, not the database row, looked up in a short session of its own. Both mark the response `Cache-Control: no-store`, so no logged-in page is ever cached.
+- A 429 has a `Retry-After` header: the seconds until trying again can work. If several counters are full, it's the longest wait. The answer never says which one; the `login_blocked` log line does, in `full_counter`.
 - If Valkey is down, auth answers 503 `service_unavailable`, never "logged out": the cookie is kept, so the session works again when Valkey is back.
 - Passwords are hashed with argon2 in worker threads, at most 5 at once (each takes 64 MiB), so hashing never slows other requests. A request waits at most 5 s for a free slot, then gets 503 `service_unavailable`.
 
@@ -122,7 +127,7 @@ uv run tradechamp export-openapi    # writes openapi.json here; --output PATH wr
 
 - Every error has one shape: `{"error": {"code", "message", "request_id", "correlation_id"}}`, plus `fields` for validation errors. The message always comes from the error code. `/docs` lists each route's error statuses with this shape (`documented_errors` in `app/core/errors/response.py`), plus the 400, 413 and 500 any route can give, and `code` lists every error code.
 - Request bodies over 64 KiB are refused with 413 before they are parsed. That one answer is Starlette's plain text, not the error shape, and the schema documents it so.
-- Every response has `X-Request-ID` and `X-Correlation-ID` headers, CORS preflights included. The same IDs appear on every log line of that request, so an error can be found in the logs.
+- Every response has `X-Request-ID` and `X-Correlation-ID` headers. The same IDs appear on every log line of that request, so an error can be found in the logs.
 - Every request except `GET`, `HEAD` and `OPTIONS` needs an `Origin` header equal to `WEB_ORIGIN`. With curl: `-H "Origin: http://localhost:3000"`.
 - A 503 from Postgres logs `store_unavailable` with its `exception_type`: `OperationalError` means Postgres couldn't be reached; `TimeoutError` means every pooled connection stayed busy for 5 s, so look for slow requests or connections held too long, not at Postgres. Any other Postgres error is a bug: 500, logged as `unhandled_exception` with its `sqlstate`.
 - Logs never hold exception messages, request bodies or raw paths: exceptions are logged by type, the types of their causes and stack frames (plus the `sqlstate` code for a Postgres error, such as `40P01` for a deadlock), and the access line logs the route template (`/users/{user_id}`).
@@ -138,14 +143,16 @@ uv run pytest              # tests, with branch coverage of app/ (fails below 95
 
 `pytest` lists the lines no test runs, and any warning fails its test, so a deprecation shows up when a library is upgraded.
 
-GitHub Actions runs the same checks (format with `--check`) on every push to `master` and on every pull request that changes `backend/` or `compose.yaml`: `.github/workflows/backend.yml`. It starts Postgres and valkey-test with `docker compose`, the same as local development. The check required for merging is `backend-required`: it always runs, and passes only if the checks passed, or were skipped because the pull request doesn't touch the backend.
+GitHub Actions runs the same checks (format with `--check`) on every push to `master` and on every pull request that changes `backend/` or `compose.yaml`: the `backend` job in `.github/workflows/ci.yml`. It starts Postgres and valkey-test with `docker compose`, the same as local development.
+
+The end-to-end tests run this backend too, with their own database (`tradechamp_e2e`) and Valkey database 1 on `valkey-test`; pytest uses `tradechamp_test` and Valkey database 0, so neither wipes the other. `tests/e2e/reset.py` empties theirs before each run. How to run them: `web/README.md`.
 
 ## Layout
 
 ```
 backend/
 ├── app/                # application code (installed as the `app` package)
-│   ├── main.py         # `create_app()`: the FastAPI app wrapped in CORS, then tracing
+│   ├── main.py         # `create_app()`: the FastAPI app wrapped in tracing
 │   ├── cli/            # the `tradechamp` command, one module per command: `create-admin`, `export-openapi`
 │   ├── core/           # shared plumbing: settings, errors, logging, middleware
 │   ├── auth/           # signup, login, sessions, rate limit; Lua scripts in auth/lua/
@@ -155,6 +162,7 @@ backend/
 ├── openapi.json        # the API's schema, written by `export-openapi`; the web generates its types from it
 ├── tests/              # pytest tests, mirroring app/
 │   ├── conftest.py     # fixtures: `client` (async HTTP client), test-only routes
+│   ├── e2e/            # reset.py: empties the browser tests' stores and adds their account
 │   └── helpers.py      # shared test values and assertions
 ├── pyproject.toml      # dependencies and tool settings
 └── uv.lock             # exact dependency versions (managed by uv, don't edit)

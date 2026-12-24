@@ -1,7 +1,7 @@
 """Login sessions in Valkey. The browser holds a random token; Valkey stores only its SHA-256.
 
 `session:<hash>` holds the user ID; `user:<id>:sessions` indexes a user's sessions, each scored by its
-expiry time in milliseconds, so "log out everywhere" can find them all.
+expiry time in milliseconds, so a login past the session limit can find the oldest.
 """
 
 import hashlib
@@ -17,7 +17,6 @@ MAX_SESSIONS_PER_USER: Final = 20
 SESSION_KEY_PREFIX: Final = "session:"
 
 CREATE_SESSION_SCRIPT: Final = (Path(__file__).parent / "lua" / "create_session.lua").read_text()
-LOGOUT_ALL_SCRIPT: Final = (Path(__file__).parent / "lua" / "logout_all.lua").read_text()
 
 
 async def create_login_session(valkey_client: Redis, user_id: int) -> str:
@@ -69,11 +68,6 @@ async def delete_login_session(valkey_client: Redis, session_token: str) -> int 
     if deleted_keys == 0:
         return None
     return user_id
-
-
-async def delete_all_login_sessions(valkey_client: Redis, user_id: int) -> int:
-    """Log out every session of the user, in one step (`logout_all.lua`). Returns how many sessions it ended."""
-    return await valkey_client.register_script(LOGOUT_ALL_SCRIPT)(keys=[_index_key(user_id)], args=[SESSION_KEY_PREFIX])
 
 
 def _hash_token(session_token: str) -> str:

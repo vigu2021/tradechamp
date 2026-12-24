@@ -21,7 +21,7 @@ from app.core.db import DatabaseEngine, DatabaseSession, create_database_engine
 from app.core.errors.codes import AppError, CoreError
 from app.core.logging import configure_logging
 from app.core.valkey import ValkeyClient, create_valkey_client
-from app.main import build_api, wrap_with_tracing_and_cors
+from app.main import build_api, wrap_with_tracing
 from tests.helpers import (
     FAKE_CRASH_MESSAGE,
     OpenClient,
@@ -108,12 +108,10 @@ def api(settings: Settings) -> FastAPI:
 
 
 @pytest.fixture
-async def client(
-    api: FastAPI, settings: Settings, database_connection: AsyncConnection, valkey_client: Redis
-) -> AsyncIterator[httpx2.AsyncClient]:
+async def client(api: FastAPI, database_connection: AsyncConnection, valkey_client: Redis) -> AsyncIterator[httpx2.AsyncClient]:
     """A client for the full app, using the test's stores: its database sessions join the test's rolled-back
     transaction, and it talks to the test Valkey through `valkey_client`, emptied before the test."""
-    async with _client_for(api, settings, _TestStores(database_connection, valkey_client)) as test_client:
+    async with _client_for(api, _TestStores(database_connection, valkey_client)) as test_client:
         yield test_client
 
 
@@ -129,19 +127,19 @@ async def open_client_with(settings: Settings) -> AsyncIterator[OpenClient]:
             changed_settings = settings.model_copy(update=setting_overrides)
             api = build_api(changed_settings)
             _add_test_routes(api)
-            return await exit_stack.enter_async_context(_client_for(api, changed_settings))
+            return await exit_stack.enter_async_context(_client_for(api))
 
         yield open_client
 
 
 @asynccontextmanager
-async def _client_for(api: FastAPI, settings: Settings, test_stores: _TestStores | None = None) -> AsyncGenerator[httpx2.AsyncClient]:
+async def _client_for(api: FastAPI, test_stores: _TestStores | None = None) -> AsyncGenerator[httpx2.AsyncClient]:
     """A client for the full production stack, inside the app's real startup and shutdown.
 
     The test transport doesn't run them itself, so the client is opened inside the app's lifespan. Given test
     stores, the app uses them in place of the ones it opened.
     """
-    transport = httpx2.ASGITransport(app=wrap_with_tracing_and_cors(api, settings))
+    transport = httpx2.ASGITransport(app=wrap_with_tracing(api))
     async with api.router.lifespan_context(api), httpx2.AsyncClient(transport=transport, base_url="http://test") as test_client:
         if test_stores is not None:
             api.state.database_session_factory = _session_factory_joining(test_stores.database_connection)

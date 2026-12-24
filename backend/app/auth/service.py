@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.errors import AuthError
 from app.auth.passwords import hash_password, password_matches
 from app.auth.rate_limit import reserve_login_attempt, reserve_signup_attempt, take_back_login_attempt
-from app.auth.sessions import create_login_session, delete_all_login_sessions, delete_login_session
+from app.auth.sessions import create_login_session, delete_login_session
 from app.core.errors.codes import AppError
 from app.users.models import Role, User
 from app.users.service import create_user, find_user_by_email, normalize_email
@@ -43,9 +43,10 @@ async def sign_up(database_session: AsyncSession, valkey_client: Redis, *, email
     `AuthError.TOO_MANY_ATTEMPTS`.
     """
     # Count the attempt first, so a flood of signups is refused before the slow password hash.
-    if not await reserve_signup_attempt(valkey_client, ip=browser.ip):
-        log.info("signup_blocked", ip=browser.ip)
-        raise AppError(AuthError.TOO_MANY_ATTEMPTS)
+    retry_after_seconds = await reserve_signup_attempt(valkey_client, ip=browser.ip)
+    if retry_after_seconds is not None:
+        log.info("signup_blocked", ip=browser.ip, retry_after_seconds=retry_after_seconds)
+        raise AppError(AuthError.TOO_MANY_ATTEMPTS, retry_after_seconds=retry_after_seconds)
 
     password_hash = await hash_password(password)
     user = await create_user(database_session, email=email, password_hash=password_hash, role=Role.VIEWER)
@@ -74,9 +75,9 @@ async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email:
 
     # Count the attempt first, so parallel attempts can't all slip under the limit.
     login_attempt = await reserve_login_attempt(valkey_client, email=normalized_email, ip=browser.ip)
-    if not login_attempt.allowed:
-        log.info("login_blocked", ip=browser.ip)
-        raise AppError(AuthError.TOO_MANY_ATTEMPTS)
+    if refusal := login_attempt.refusal:
+        log.info("login_blocked", ip=browser.ip, full_counter=refusal.full_counter, retry_after_seconds=refusal.retry_after_seconds)
+        raise AppError(AuthError.TOO_MANY_ATTEMPTS, retry_after_seconds=refusal.retry_after_seconds)
 
     # If the password couldn't be checked (an outage, a bug), take the attempt back so nobody gets locked out.
     try:
@@ -122,12 +123,6 @@ async def end_login_session(valkey_client: Redis, *, session_token: str | None, 
 
     structlog.contextvars.bind_contextvars(user_id=ended_user_id)
     log.info("logout", user_id=ended_user_id, ip=ip)
-
-
-async def end_all_login_sessions(valkey_client: Redis, *, user_id: int, ip: str) -> None:
-    """End every session of the user, in all browsers."""
-    ended_sessions = await delete_all_login_sessions(valkey_client, user_id)
-    log.info("logout_all", user_id=user_id, ip=ip, ended_sessions=ended_sessions)
 
 
 async def create_admin(database_session: AsyncSession, *, email: str, password: str) -> User:
