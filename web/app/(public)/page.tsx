@@ -1,27 +1,20 @@
+import { Suspense } from "react";
+
 import { ExamplePanel } from "@/components/example-signal/example-panel";
 import { SiteHeader } from "@/components/layout/site-header";
+import { AccountLinks } from "@/features/auth/components/account-links";
 
 export default function LandingPage() {
   return (
     <div className="flex min-h-svh flex-col overflow-x-clip">
       <SiteHeader>
-        {/* Plain links, not `<Link>`: see `LoginForm`. */}
         <nav
           aria-label="Account"
           className="flex items-center gap-0.5 font-medium whitespace-nowrap sm:gap-2"
         >
-          <a
-            href="/login"
-            className="inline-flex min-h-11 items-center rounded-lg px-3 hover:bg-raised sm:px-4"
-          >
-            Log in
-          </a>
-          <a
-            href="/signup"
-            className="inline-flex min-h-11 items-center rounded-lg bg-accent px-3 text-accent-ink hover:bg-accent-hover sm:px-4"
-          >
-            Sign up
-          </a>
+          <Suspense>
+            <AccountLinks />
+          </Suspense>
         </nav>
       </SiteHeader>
       <main className="relative flex flex-1 flex-col">

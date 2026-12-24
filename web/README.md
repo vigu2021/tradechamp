@@ -67,6 +67,8 @@ Every page is protected unless it's listed as public. Three checks, each stricte
 
 `/login` and `/signup` also render `RedirectIfLoggedIn`, which sends visitors who are already logged in to `/home`. `proxy.ts` can't do that: it only sees that a cookie exists, and an expired one would bounce between `/login` and `/home` forever.
 
+The landing page shows "Open app" instead of "Log in" and "Sign up" to a visitor with a session cookie. It only picks the links, so it doesn't ask the API whether the cookie still works.
+
 **Links between public pages are plain `<a>`, not `<Link>`.** With `<Link>`, Next.js keeps the page you leave alive in the background, typed password and unfinished login included.
 
 After a login, signup or logout the browser loads the next page from scratch (`window.location.replace`), so nothing from the previous user stays in memory.

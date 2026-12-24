@@ -141,6 +141,18 @@ test("a visitor who is already logged in skips both forms", async ({
   }
 });
 
+test("the landing page leads a logged-in visitor into the app", async ({
+  page,
+}) => {
+  await logIn(page);
+
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Log in" })).toBeHidden();
+  await page.getByRole("link", { name: "Open app" }).click();
+
+  await expectHomePageOf(page, EMAIL);
+});
+
 test("logging out ends the login", async ({ page }) => {
   await logIn(page);
 

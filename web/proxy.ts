@@ -1,20 +1,13 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-/** The session cookie's name over HTTPS, then over plain HTTP. Set in `backend/app/auth/dependencies.py`. */
-const SESSION_COOKIE_NAMES = [
-  "__Host-tradechamp_session",
-  "tradechamp_session",
-];
+import { hasSessionCookie } from "@/lib/session-cookie";
 
 /**
  * Send a visitor with no session cookie to `/login`, before any page renders. Only a quick first check: it can't
  * tell a real cookie from a made-up one, so protected pages still call `getCurrentUser`.
  */
 export function proxy(request: NextRequest): NextResponse {
-  const hasSessionCookie = SESSION_COOKIE_NAMES.some((cookieName) =>
-    request.cookies.has(cookieName),
-  );
-  return hasSessionCookie
+  return hasSessionCookie(request.cookies)
     ? NextResponse.next()
     : NextResponse.redirect(new URL("/login", request.url));
 }
