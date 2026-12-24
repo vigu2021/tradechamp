@@ -73,14 +73,14 @@ After a login, signup or logout the browser loads the next page from scratch (`w
 
 ## The look
 
-Every page is dark. The colours have names in `app/globals.css`, which Tailwind turns into classes (`bg-panel`, `text-soft`, `ring-error`): use those, not colour values. From the `wide:` breakpoint (1100 px) the login and signup card sits next to the graph.
+Every page is dark. The colours have names in `app/globals.css`, which Tailwind turns into classes (`bg-panel`, `text-soft`, `ring-error`): use those, not colour values. From the `wide:` breakpoint (1100 px) the login and signup pages show the example graph next to the form; below it there is only the form.
 
 Shared pieces in `components/`, each in a folder named after its purpose:
 
 - `forms/`: `FormField` is a label, an input and one line under it for a hint, which an error replaces; `PasswordField` adds a Show button. `FormError` is the box for an error about the whole form, and `SubmitButton` shows that the form is being sent.
 - `layout/`: `SiteHeader` is the logo, plus the page's own links if it has any. `BackButtonGuard` hides private content after a logout.
 - `icons/`: small drawings used in more than one place.
-- `example-signal/`: the example trade on the landing, login and signup pages. Its prices are made up; it isn't the start of the real charts. `useExampleClock` counts the seconds, `momentAt` (`timeline.ts`) says what to show at that moment, and `ExampleChart` and `ExampleTicket` show it. The animation plays once, and not at all for visitors who asked their device for less motion.
+- `example-signal/`: the example trade on the landing, login and signup pages. Its prices are made up; it isn't the start of the real charts. `useExampleClock` counts the seconds, `momentAt` (`timeline.ts`) says what to show at that moment, and `ExampleChart` and `ExampleCaption` show it. The animation plays once, and not at all for visitors who asked their device for less motion.
 
 ## API types
 

@@ -31,7 +31,9 @@ test("the landing page leads to both forms", async ({ page }) => {
 
   await page.goto("/");
   await page.getByRole("link", { name: "Sign up" }).click();
-  await expect(page.getByRole("heading", { name: "Sign up" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Create your account" }),
+  ).toBeVisible();
 });
 
 test("the landing page draws its example, finished for visitors who want less motion", async ({
@@ -48,15 +50,16 @@ test("the landing page draws its example, finished for visitors who want less mo
   await expectDrawing(page);
 });
 
-test("the login page draws its example behind the form on a phone", async ({
+test("the login page draws its example next to the form, but not on a phone", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 375, height: 812 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-
   await page.goto("/login");
-
   await expectDrawing(page);
+
+  await page.setViewportSize({ width: 375, height: 812 });
+
+  await expect(page.locator("canvas")).toBeHidden();
   await expect(page.getByLabel("Email")).toBeVisible();
 });
 
@@ -71,7 +74,9 @@ test("the login example doesn't play again on the signup page", async ({
 
   await page.getByRole("link", { name: "Create an account" }).click();
 
-  await expect(page.getByRole("heading", { name: "Sign up" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Create your account" }),
+  ).toBeVisible();
   // Playing it would take 2 seconds to get here.
   await expect(page.getByText("Open, +0.7R")).toBeVisible({ timeout: 1000 });
   expect(errors).toEqual([]);
@@ -114,7 +119,9 @@ test("switching between the forms forgets the typed password", async ({
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
 
   await page.getByRole("link", { name: "Create an account" }).click();
-  await expect(page.getByRole("heading", { name: "Sign up" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Create your account" }),
+  ).toBeVisible();
   await page.getByRole("link", { name: "Log in" }).click();
 
   await expectLoginPage(page);
@@ -194,7 +201,7 @@ async function expectDrawing(page: Page) {
         const pixels = canvas
           .getContext("2d")
           ?.getImageData(0, 0, canvas.width, canvas.height).data;
-        const [red, green, blue] = [0x6f, 0xd0, 0xbc];
+        const [red, green, blue] = [0x62, 0xc4, 0xb3];
         return pixels?.some(
           (value, index) =>
             index % 4 === 0 &&

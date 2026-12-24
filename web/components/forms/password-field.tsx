@@ -36,7 +36,7 @@ export function PasswordField({ isBusy, ...fieldProps }: PasswordFieldProps) {
           aria-label={isShown ? "Hide password" : "Show password"}
           disabled={isBusy}
           onClick={() => setIsShown(!isShown)}
-          className="absolute top-1 right-1 h-11 min-w-16.5 rounded-md text-[0.9375rem] font-medium hover:bg-raised focus-visible:-outline-offset-2"
+          className="absolute top-0.5 right-0.5 h-11 min-w-16.5 rounded-md text-[0.9375rem] font-medium hover:bg-raised focus-visible:-outline-offset-2"
         >
           {isShown ? "Hide" : "Show"}
         </button>

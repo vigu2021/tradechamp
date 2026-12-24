@@ -38,8 +38,8 @@ export function SignupForm() {
   return (
     // `post` and `noValidate`: see `LoginForm`.
     <form method="post" noValidate onSubmit={handleSubmit(submit)}>
-      <h1 className="mb-3.5 text-3xl font-[520] tracking-[-0.03em] md:mb-5 md:text-[2rem]">
-        Sign up
+      <h1 className="mb-5 text-3xl leading-tight font-semibold tracking-tight">
+        Create your account
       </h1>
       <FormField
         {...register("email")}
@@ -76,7 +76,7 @@ export function SignupForm() {
         Already have an account? {/* A plain link: see `LoginForm`. */}
         <a
           href="/login"
-          className="inline-block py-2.5 font-semibold text-ink underline decoration-edge underline-offset-4 hover:decoration-current"
+          className="inline-block py-2.5 font-semibold text-accent underline-offset-4 hover:underline"
         >
           Log in
         </a>

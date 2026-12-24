@@ -3,21 +3,19 @@
 import { useEffect, useRef, useState } from "react";
 
 import {
-  type ChartLayout,
+  type ChartPlace,
   drawChart,
   type Point,
 } from "@/components/example-signal/draw-chart";
 import type { Moment } from "@/components/example-signal/timeline";
 
-/** The `wide` breakpoint in `globals.css`. */
-const WIDE_SCREEN = "(min-width: 68.75rem)";
 const SHARPEST_PIXEL_RATIO = 2;
 
 type ExampleChartProps = {
   moment: Moment;
   /** How many candles there will be after the entry once it has finished. */
   candlesAfterCount: number;
-  place: "landing" | "form";
+  place: ChartPlace;
 };
 
 /** The example trade on a canvas, filling its parent. Next to a form, it follows the mouse with a crosshair. */
@@ -56,16 +54,14 @@ export function ExampleChart({
 
     const pixelRatio = Math.min(SHARPEST_PIXEL_RATIO, window.devicePixelRatio);
     resize(canvas, size.width * pixelRatio, size.height * pixelRatio);
-    const layout = layoutFor(place);
     const styles = getComputedStyle(canvas);
     drawChart(pen, {
       moment,
       candlesAfterCount,
-      layout,
+      place,
       ...size,
       pixelRatio,
-      // The window may have shrunk since the mouse was here.
-      pointer: layout === "beside-form" ? pointer : null,
+      pointer,
       color: (name) => styles.getPropertyValue(`--color-${name}`),
       fontFamily: styles.fontFamily,
     });
@@ -74,12 +70,9 @@ export function ExampleChart({
   return (
     <canvas
       ref={canvasRef}
-      className={`absolute inset-0 size-full ${place === "form" ? "wide:cursor-crosshair" : ""}`}
+      className={`absolute inset-0 size-full ${place === "form" ? "cursor-crosshair" : ""}`}
       onPointerMove={({ nativeEvent }) => {
-        if (
-          layoutFor(place) === "beside-form" &&
-          nativeEvent.pointerType === "mouse"
-        ) {
+        if (place === "form" && nativeEvent.pointerType === "mouse") {
           setPointer({ x: nativeEvent.offsetX, y: nativeEvent.offsetY });
         }
       }}
@@ -96,11 +89,4 @@ function resize(canvas: HTMLCanvasElement, width: number, height: number) {
   if (canvas.height !== Math.floor(height)) {
     canvas.height = height;
   }
-}
-
-function layoutFor(place: ExampleChartProps["place"]): ChartLayout {
-  if (place === "landing") {
-    return "landing";
-  }
-  return window.matchMedia(WIDE_SCREEN).matches ? "beside-form" : "behind-form";
 }

@@ -3,41 +3,28 @@
 /* The "Midnight" look. Use these names (`bg-panel`, `text-soft`), not colour values. `static`: Tailwind would leave
    out the ones no class uses, and the example graph reads them too. */
 @theme static {
-  --color-page: #0f1a2a;
-  --color-panel: #16243a;
+  --color-page: #101b2b;
+  --color-panel: #18263b;
   --color-raised: #22344f;
-  --color-line: #24354e;
-  --color-edge: #6f84a3;
+  --color-line: #2d3d53;
+  --color-edge: #667a98;
   --color-ink: #edf2f9;
-  --color-soft: #a9b8cd;
-  --color-accent: #f2c46d;
+  --color-soft: #b6c4d6;
+  --color-accent: #efc16b;
   --color-accent-hover: #f8d693;
   --color-accent-ink: #2a1d05;
   --color-error: #ff9da4;
-  --color-target: #6fd0bc;
-  --color-stop: #ee8a92;
-  --color-ticket: #1b2d48;
+  --color-target: #62c4b3;
+  --color-stop: #d78390;
   --color-glow: #1d4a5599;
   --color-candle-up: #d5e0ef;
   --color-candle-down: #587093;
 
   --font-sans: var(--font-hanken-grotesk), "Helvetica Neue", Arial, sans-serif;
 
-  /* 1100px: from here the login and signup card sits next to the graph. In rem, like Tailwind's own breakpoints,
+  /* 1100px: from here the login and signup pages show the graph next to the form. In rem, like Tailwind's own breakpoints,
      because it sorts them by unit first. */
   --breakpoint-wide: 68.75rem;
-
-  /* The card's edge lights up once, when the example signal opens. */
-  --animate-light-up: light-up 1.6s ease-out both;
-  @keyframes light-up {
-    0%,
-    100% {
-      opacity: 0;
-    }
-    18% {
-      opacity: 1;
-    }
-  }
 }
 
 @layer base {

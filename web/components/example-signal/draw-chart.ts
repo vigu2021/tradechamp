@@ -14,18 +14,14 @@ import {
 
 export type Point = { x: number; y: number };
 
-/**
- * - `landing`: the whole graph.
- * - `beside-form`: fewer and fainter candles before the trade, so it stays calm next to the form.
- * - `behind-form`: no prices or names, because the form covers most of it.
- */
-export type ChartLayout = "landing" | "beside-form" | "behind-form";
+/** Next to a form there are fewer candles, and they fade out to the left, so the graph stays calm. */
+export type ChartPlace = "landing" | "form";
 
 type Scene = {
   moment: Moment;
   /** How many candles there will be after the entry, to keep room for them. */
   candlesAfterCount: number;
-  layout: ChartLayout;
+  place: ChartPlace;
   width: number;
   height: number;
   pixelRatio: number;
@@ -55,7 +51,9 @@ type Drawing = Scene & {
 const SMALL_WIDTH = 520;
 const TOP_PRICE = TARGET + 390;
 const SPACE_BELOW = 330;
-const GRID_PRICES = [87_600, 91_200];
+const GRID_PRICES = [87_600, 88_800, 90_000, 91_200];
+const FAINTEST_CANDLE = 0.08;
+const CLEAREST_OLD_CANDLE = 0.85;
 const EMPTY_SLOTS_AT_END = 2;
 const MOST_CANDLES_BESIDE_FORM = 34;
 const PLAN_OPENS_SECONDS = 0.7;
@@ -75,23 +73,21 @@ export function drawChart(pen: CanvasRenderingContext2D, scene: Scene) {
   drawPlan(drawing);
   drawCandles(drawing);
   drawEntryRing(drawing);
-  if (scene.layout !== "behind-form") {
-    drawPriceTag(drawing);
-    drawGridPrices(drawing);
-  }
+  drawPriceTag(drawing);
+  drawGridPrices(drawing);
   drawLastPrice(drawing);
   drawCrosshair(drawing);
 }
 
 function arrange(pen: CanvasRenderingContext2D, scene: Scene): Drawing {
   const isSmall = scene.width < SMALL_WIDTH;
-  const axisWidth = scene.layout === "behind-form" ? 0 : isSmall ? 66 : 84;
+  const axisWidth = isSmall ? 66 : 84;
   const plotWidth = scene.width - axisWidth;
 
   const slotsAfter = scene.candlesAfterCount + EMPTY_SLOTS_AT_END;
   const room = Math.floor(plotWidth / (isSmall ? 7.5 : 9)) - slotsAfter;
   const mostCandles =
-    scene.layout === "beside-form"
+    scene.place === "form"
       ? MOST_CANDLES_BESIDE_FORM
       : CANDLES_BEFORE_ENTRY.length;
   const beforeCount = Math.max(RANGE.candleCount, Math.min(mostCandles, room));
@@ -175,12 +171,10 @@ function drawPlan(drawing: Drawing) {
     thickness: 2,
     dash: [5, 4],
   });
-  if (drawing.layout !== "behind-form") {
-    drawPill(drawing, drawing.yOf(TARGET), color("target"), color("page"));
-    drawPill(drawing, drawing.yOf(ENTRY), color("accent"), color("page"));
-    drawPill(drawing, drawing.yOf(STOP), color("stop"), color("page"));
-    drawPlanNames(drawing);
-  }
+  drawPill(drawing, drawing.yOf(TARGET), color("target"), color("page"));
+  drawPill(drawing, drawing.yOf(ENTRY), color("accent"), color("page"));
+  drawPill(drawing, drawing.yOf(STOP), color("stop"), color("page"));
+  drawPlanNames(drawing);
   pen.globalAlpha = 1;
 }
 
@@ -222,15 +216,16 @@ function drawPlanNames(drawing: Drawing) {
 
 function drawCandles(drawing: Drawing) {
   const { pen, moment, firstCandle, entryX, slotWidth } = drawing;
-  const rangeStart = CANDLES_BEFORE_ENTRY.length - RANGE.candleCount;
   const breakout = CANDLES_BEFORE_ENTRY.length - 1;
 
   moment.candlesBefore.forEach((candle, index) => {
     if (index < firstCandle) {
       return;
     }
-    if (drawing.layout === "beside-form" && index < breakout) {
-      pen.globalAlpha = index < rangeStart ? 0.42 : 0.72;
+    if (drawing.place === "form" && index < breakout) {
+      const progress = (index - firstCandle) / (breakout - firstCandle);
+      pen.globalAlpha =
+        FAINTEST_CANDLE + (CLEAREST_OLD_CANDLE - FAINTEST_CANDLE) * progress;
     }
     drawCandle(drawing, candle, (index - firstCandle + 0.5) * slotWidth);
     pen.globalAlpha = 1;

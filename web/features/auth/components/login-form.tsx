@@ -35,7 +35,7 @@ export function LoginForm() {
     // `post`: if JavaScript hasn't loaded, the browser submits the form itself, and `get` would put the password
     // in the URL. `noValidate`: the browser's own email check is stricter than the backend's.
     <form method="post" noValidate onSubmit={handleSubmit(submit)}>
-      <h1 className="mb-3.5 text-3xl font-[520] tracking-[-0.03em] md:mb-5 md:text-[2rem]">
+      <h1 className="mb-5 text-3xl leading-tight font-semibold tracking-tight">
         Log in
       </h1>
       <FormField
@@ -60,7 +60,7 @@ export function LoginForm() {
             unfinished login included. */}
         <a
           href="/signup"
-          className="inline-block py-2.5 font-semibold text-ink underline decoration-edge underline-offset-4 hover:decoration-current"
+          className="inline-block py-2.5 font-semibold text-accent underline-offset-4 hover:underline"
         >
           Create an account
         </a>
