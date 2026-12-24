@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
 import { ZodError } from "zod";
-import { ApiError, ApiUnavailableError } from "@/lib/api/errors";
+import { apiFetch, apiSend } from "@/lib/api/browser-fetch";
 import {
-  apiFetch,
-  CORRELATION_ID_HEADER,
-  REQUEST_TIMEOUT_MS,
-} from "@/lib/api/fetcher";
+  ApiError,
+  type ApiErrorCode,
+  ApiUnavailableError,
+} from "@/lib/api/errors";
+import { CORRELATION_ID_HEADER, REQUEST_TIMEOUT_MS } from "@/lib/api/request";
 
 const TRACING_IDS = { request_id: "req-1", correlation_id: "corr-1" };
 const UUID_PATTERN = /^[0-9a-f-]{36}$/;
@@ -226,6 +227,74 @@ describe("apiFetch", () => {
   });
 });
 
+describe("apiFetch on Retry-After", () => {
+  it.each([
+    ["whole seconds", { "Retry-After": "240" }, 240],
+    ["no header", {}, null],
+    ["a date", { "Retry-After": "Thu, 24 Dec 2026 07:20:09 GMT" }, null],
+    ["a negative number", { "Retry-After": "-5" }, null],
+    ["a fraction", { "Retry-After": "1.5" }, null],
+    ["an empty header", { "Retry-After": "" }, null],
+  ])("reads %s", async (_case, headers, retryAfterSeconds) => {
+    stubFetch().mockResolvedValue(
+      jsonResponse(429, errorBody("too_many_attempts"), headers),
+    );
+
+    await expect(apiFetch("/auth/login")).rejects.toMatchObject({
+      code: "too_many_attempts",
+      retryAfterSeconds,
+    });
+  });
+});
+
+describe("apiSend", () => {
+  it("sends the call through /api and succeeds on a 204", async () => {
+    const fetchMock = stubFetch().mockResolvedValue(
+      new Response(null, { status: 204 }),
+    );
+
+    await expect(
+      apiSend("/auth/logout", { method: "POST" }),
+    ).resolves.toBeUndefined();
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/auth/logout");
+    expect(init.method).toBe("POST");
+  });
+
+  it("throws the backend's error answer as ApiError", async () => {
+    stubFetch().mockResolvedValue(
+      jsonResponse(503, errorBody("service_unavailable")),
+    );
+
+    const failure = await apiSend("/auth/logout").catch(
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure).toMatchObject({
+      status: 503,
+      code: "service_unavailable",
+    });
+  });
+
+  it.each([
+    ["a 200 with JSON", jsonResponse(200, { ok: true }), 200],
+    ["a 200 with a web page", textResponse(200, "<html></html>"), 200],
+    ["an empty 200", textResponse(200, ""), 200],
+    ["a plain-text 500", textResponse(500, "Internal Server Error"), 500],
+  ])("never takes %s for success", async (_case, response, status) => {
+    stubFetch().mockResolvedValue(response);
+
+    const failure = await apiSend("/auth/logout").catch(
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(ApiUnavailableError);
+    expect(failure).toMatchObject({ status });
+  });
+});
+
 type FetchMock = Mock<
   (
     url: string,
@@ -257,10 +326,18 @@ function rejectWhenAborted(
   });
 }
 
-function jsonResponse(status: number, body: unknown): Response {
+function errorBody(code: ApiErrorCode) {
+  return { error: { code, message: "From the backend.", ...TRACING_IDS } };
+}
+
+function jsonResponse(
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...headers },
   });
 }
 

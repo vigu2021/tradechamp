@@ -38,16 +38,26 @@ Because the browser only ever talks to one address, there is no CORS setup and c
 - `bun run dev` reads `BACKEND_URL` from `.env.development` (committed: it holds no secrets). It's `127.0.0.1`, not `localhost`, because Uvicorn listens on IPv4 only.
 - Every other Next.js command (`build`, `start`, and `typecheck`, which runs `next typegen`) needs `BACKEND_URL` set, and stops with "BACKEND_URL is required" without it. The rewrite is fixed when the app is built, so a build must never fall back to a local address by accident. Locally: `BACKEND_URL=http://127.0.0.1:8000 bun run typecheck`.
 
-All browser calls go through `apiFetch` in `lib/api/fetcher.ts`. It adds a correlation ID and a 10 s timeout, and every failure becomes one of two errors from `lib/api/errors.ts`:
+Which function to call depends on where the code runs:
 
-- `ApiError`: the backend answered with its error schema (`code`, `message`, tracing IDs, `fields`). A real answer, such as `email_taken`. The page shows its own text for each `code`, never the backend's `message`.
+| Function | Runs in | Use it for |
+|---|---|---|
+| `apiFetch` (`lib/api/browser-fetch.ts`) | the browser | calls that answer with JSON |
+| `apiSend` (`lib/api/browser-fetch.ts`) | the browser | calls that answer 204 with no body, such as logout. Any other answer is a failure |
+| `serverFetch` (`lib/api/server-fetch.ts`) | the web server, while it renders a page | reading data as the visitor: it calls `BACKEND_URL` directly, sends their cookies along and never caches the answer |
+
+`serverFetch` doesn't send the visitor's IP, so login and signup, which are limited by IP, are only ever called from the browser. Importing `server-fetch.ts` into browser code fails the build.
+
+All three share `lib/api/request.ts`: a correlation ID, a 10 s timeout, and every failure becomes one of two errors from `lib/api/errors.ts`:
+
+- `ApiError`: the backend answered with its error schema (`code`, `message`, tracing IDs, `fields`), plus `retryAfterSeconds` when it says how long to wait. A real answer, such as `email_taken`. The page shows its own text for each `code`, never the backend's `message`.
 - `ApiUnavailableError`: no usable answer. A network error, a timeout, or a body without the error shape, such as the rewrite's plain-text 500 when the backend is down.
 
 ## API types
 
 The API's types and Zod schemas (requests, responses and error codes) are generated from the backend's schema, `../backend/openapi.json`, into `lib/api/generated/` by [Orval](https://orval.dev) (`orval.config.ts`): one folder per backend router tag (`auth/`, `health/`), and the models every feature shares, such as `ErrorBody`, at the root. Each file holds a Zod schema and its type under the same name (`ErrorBody`). Import them from `@/lib/api/generated`, and never edit them by hand.
 
-The web trusts no answer it can't check: `apiFetch` checks every error answer against the generated `ErrorBody`. A backend out of step with this build, such as one sending a code this build doesn't know, fails that check and comes back as `ApiUnavailableError`, with Zod's explanation as its `cause`. The fix is to regenerate and redeploy the web. After the backend's schema changes (`uv run tradechamp export-openapi` in `backend/`):
+The web trusts no answer it can't check: `request.ts` checks every error answer against the generated `ErrorBody`. A backend out of step with this build, such as one sending a code this build doesn't know, fails that check and comes back as `ApiUnavailableError`, with Zod's explanation as its `cause`. The fix is to regenerate and redeploy the web. After the backend's schema changes (`uv run tradechamp export-openapi` in `backend/`):
 
 ```bash
 bun run api:generate
@@ -79,7 +89,8 @@ web/
 ├── components/         # shared UI that more than one feature uses (none yet)
 ├── hooks/              # shared hooks that more than one feature uses (none yet)
 ├── lib/                # plumbing with no business rules, like the backend's app/core/
-│   ├── api/            #   apiFetch, its errors, and the generated API types and schemas (generated/)
+│   ├── api/            #   apiFetch, apiSend, serverFetch, their errors, and the generated API types and schemas (generated/)
+│   ├── backend-url.ts  #   reads BACKEND_URL, and stops without it
 │   └── query-client.ts #   the TanStack Query client and its retry rule
 ├── tests/              # every test, mirroring the folders above, plus shared helpers
 ├── next.config.ts      # /api rewrite to BACKEND_URL
