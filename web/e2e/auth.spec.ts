@@ -34,6 +34,50 @@ test("the landing page leads to both forms", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Sign up" })).toBeVisible();
 });
 
+test("the landing page draws its example, finished for visitors who want less motion", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+
+  await page.goto("/");
+
+  await expect(page.getByText("Target hit, +2R")).toBeVisible();
+  // The target's colour is on the canvas, so the drawing works and found its colours.
+  await expect
+    .poll(() =>
+      page.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+        const pixels = canvas
+          .getContext("2d")
+          ?.getImageData(0, 0, canvas.width, canvas.height).data;
+        const [red, green, blue] = [0x6f, 0xd0, 0xbc];
+        return pixels?.some(
+          (value, index) =>
+            index % 4 === 0 &&
+            value === red &&
+            pixels[index + 1] === green &&
+            pixels[index + 2] === blue,
+        );
+      }),
+    )
+    .toBe(true);
+});
+
+test("the login example doesn't play again on the signup page", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", ({ message }) => errors.push(message));
+  await page.goto("/login");
+  await expect(page.getByText("Watching")).toBeVisible();
+
+  await page.getByRole("link", { name: "Create an account" }).click();
+
+  await expect(page.getByRole("heading", { name: "Sign up" })).toBeVisible();
+  // Playing it would take 2 seconds to get here.
+  await expect(page.getByText("Open, +0.7R")).toBeVisible({ timeout: 1000 });
+  expect(errors).toEqual([]);
+});
+
 test("every page tells the browser not to be framed or guess file types", async ({
   request,
 }) => {

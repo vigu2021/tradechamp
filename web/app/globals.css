@@ -16,6 +16,8 @@
   --color-error: #ff9da4;
   --color-target: #6fd0bc;
   --color-stop: #ee8a92;
+  --color-ticket: #1b2d48;
+  --color-glow: #1d4a5599;
   --color-candle-up: #d5e0ef;
   --color-candle-down: #587093;
 
@@ -27,6 +29,18 @@
 
   /* Lines page content up with a centred 1216px column. */
   --spacing-gutter: max(2rem, calc(50vw - 38rem));
+
+  /* The card's edge lights up once, when the example signal opens. */
+  --animate-light-up: light-up 1.6s ease-out both;
+  @keyframes light-up {
+    0%,
+    100% {
+      opacity: 0;
+    }
+    18% {
+      opacity: 1;
+    }
+  }
 }
 
 @layer base {

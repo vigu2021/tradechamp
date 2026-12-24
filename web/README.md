@@ -71,6 +71,16 @@ Every page is protected unless it's listed as public. Three checks, each stricte
 
 After a login, signup or logout the browser loads the next page from scratch (`window.location.replace`), so nothing from the previous user stays in memory.
 
+## The look
+
+Every page is dark. The colours have names in `app/globals.css`, which Tailwind turns into classes (`bg-panel`, `text-soft`, `ring-error`): use those, not colour values. From the `wide:` breakpoint (1100 px) the login and signup card sits next to the graph.
+
+Shared pieces in `components/`:
+
+- `SiteHeader`: the logo, plus the page's own links if it has any.
+- `FormField`: a label, an input and one line under it for a hint, which an error replaces. `PasswordField` adds a Show button.
+- `example-signal/`: the example trade on the landing, login and signup pages. Its prices are made up; it isn't the start of the real charts. `useExampleClock` counts the seconds, `momentAt` (`timeline.ts`) says what to show at that moment, and `ExampleChart` and `ExampleTicket` show it. The animation plays once, and not at all for visitors who asked their device for less motion.
+
 ## API types
 
 The API's types and Zod schemas (requests, responses and error codes) are generated from the backend's schema, `../backend/openapi.json`, into `lib/api/generated/` by [Orval](https://orval.dev) (`orval.config.ts`): one folder per backend router tag (`auth/`, `health/`), and the models every feature shares, such as `ErrorBody`, at the root. Each file holds a Zod schema and its type under the same name (`ErrorBody`). Import them from `@/lib/api/generated`, and never edit them by hand.
@@ -123,7 +133,7 @@ web/
 │   ├── query-keys.ts   #   its TanStack Query keys
 │   ├── hooks.ts        #   its hooks; a long one can move to its own file
 │   └── components/     #   its components (login-form.tsx)
-├── components/         # shared UI, not tied to one feature (form-field.tsx, back-button-guard.tsx)
+├── components/         # shared UI, not tied to one feature (form-field.tsx, site-header.tsx, example-signal/)
 ├── hooks/              # shared hooks that more than one feature uses (none yet)
 ├── lib/                # plumbing with no business rules, like the backend's app/core/
 │   ├── api/            #   apiFetch, apiSend, serverFetch, their errors, and the generated API types and schemas (generated/)
