@@ -12,7 +12,9 @@ const IS_CI = Boolean(process.env.CI);
 export default defineConfig({
   testDir: "e2e",
   forbidOnly: IS_CI,
+  // The retry only shows whether a failure is flaky: a flaky test still fails the run.
   retries: IS_CI ? 1 : 0,
+  failOnFlakyTests: IS_CI,
   // The tests share one account, and wrong passwords tried at the same moment would lock it.
   workers: 1,
   reporter: IS_CI ? [["github"], ["html", { open: "never" }]] : "list",

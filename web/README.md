@@ -71,7 +71,7 @@ After a login, signup or logout the browser loads the next page from scratch (`w
 
 The API's types and Zod schemas (requests, responses and error codes) are generated from the backend's schema, `../backend/openapi.json`, into `lib/api/generated/` by [Orval](https://orval.dev) (`orval.config.ts`): one folder per backend router tag (`auth/`, `health/`), and the models every feature shares, such as `ErrorBody`, at the root. Each file holds a Zod schema and its type under the same name (`ErrorBody`). Import them from `@/lib/api/generated`, and never edit them by hand.
 
-The web trusts no answer it can't check: `request.ts` checks every error answer against the generated `ErrorBody`. A backend out of step with this build, such as one sending a code this build doesn't know, fails that check and comes back as `ApiUnavailableError`, with Zod's explanation as its `cause`. The fix is to regenerate and redeploy the web. After the backend's schema changes (`uv run tradechamp export-openapi` in `backend/`):
+`request.ts` checks every error answer against the generated `ErrorBody`. A successful answer isn't checked: its type comes from the backend's schema. A backend out of step with this build, such as one sending a code this build doesn't know, fails that check and comes back as `ApiUnavailableError`, with Zod's explanation as its `cause`. The fix is to regenerate and redeploy the web. After the backend's schema changes (`uv run tradechamp export-openapi` in `backend/`):
 
 ```bash
 bun run api:generate

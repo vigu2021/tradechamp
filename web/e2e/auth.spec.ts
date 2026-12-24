@@ -24,6 +24,15 @@ test.describe("a visitor who isn't logged in is sent to the login page", () => {
   });
 });
 
+test("every page tells the browser not to be framed or guess file types", async ({
+  request,
+}) => {
+  const headers = (await request.get("/login")).headers();
+
+  expect(headers["content-security-policy"]).toBe("frame-ancestors 'none'");
+  expect(headers["x-content-type-options"]).toBe("nosniff");
+});
+
 test("signing up logs you in", async ({ page }) => {
   const newEmail = `${randomUUID()}@example.com`;
   await page.goto("/signup");
@@ -43,6 +52,22 @@ test("a wrong password is refused, then the right one works", async ({
 
   await submitForm(page, "Log in", EMAIL, PASSWORD);
   await expectHomePageOf(page, EMAIL);
+});
+
+test("switching between the forms forgets the typed password", async ({
+  page,
+}) => {
+  await page.goto("/login");
+  await page.getByLabel("Password").fill(PASSWORD);
+
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await expect(page.getByRole("heading", { name: "Sign up" })).toBeVisible();
+  await page.getByRole("link", { name: "I already have an account" }).click();
+
+  await expectLoginPage(page);
+  await expect(
+    page.getByLabel("Password").filter({ visible: true }),
+  ).toHaveValue("");
 });
 
 test("logging out ends the login", async ({ page }) => {

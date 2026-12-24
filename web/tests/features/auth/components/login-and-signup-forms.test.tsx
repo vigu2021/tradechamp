@@ -170,7 +170,7 @@ describe("the password", () => {
     expect(signUp).not.toHaveBeenCalled();
   });
 
-  it("is sent by LoginForm whatever its length, spaces included", async () => {
+  it("is sent by LoginForm even when it's under 12 characters, spaces included", async () => {
     vi.mocked(logIn).mockResolvedValue(USER);
     renderWithQueryClient(<LoginForm />);
 

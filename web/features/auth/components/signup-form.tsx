@@ -1,7 +1,6 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import Link from "next/link";
 import { useForm } from "react-hook-form";
 
 import { FormField } from "@/components/form-field";
@@ -58,9 +57,9 @@ export function SignupForm() {
       <p role="alert" className="text-red-600">
         {errors.root?.message}{" "}
         {errors.root?.type === "email_taken" && (
-          <Link href="/login" className="underline">
+          <a href="/login" className="underline">
             Log in instead
-          </Link>
+          </a>
         )}
       </p>
       <button
@@ -71,9 +70,10 @@ export function SignupForm() {
       >
         Sign up
       </button>
-      <Link href="/login" className="underline">
+      {/* A plain link: see `LoginForm`. */}
+      <a href="/login" className="underline">
         I already have an account
-      </Link>
+      </a>
     </form>
   );
 }

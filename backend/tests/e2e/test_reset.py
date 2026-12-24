@@ -1,6 +1,7 @@
 from typing import Final
 
 import pytest
+from redis.asyncio import Redis
 
 from tests.e2e import reset
 
@@ -54,6 +55,27 @@ def test_the_reset_checks_valkey_before_changing_anything(monkeypatch: pytest.Mo
     reset.main()
 
     assert steps_run == ["_check_valkey", "migrate", "_empty_valkey", "_leave_one_account"]
+
+
+def test_the_reset_changes_nothing_when_valkey_saves_to_disk(monkeypatch: pytest.MonkeyPatch) -> None:
+    changes_made: list[str] = []
+
+    async def config_get(*_: object) -> dict[str, str]:
+        return {"appendonly": "yes", "save": ""}
+
+    async def record_change(*_: object) -> None:
+        changes_made.append("store changed")
+
+    _set_store_urls(monkeypatch, E2E_DATABASE_URL, E2E_VALKEY_URL)
+    monkeypatch.setattr(Redis, "config_get", config_get)
+    monkeypatch.setattr(reset.command, "upgrade", lambda *_: changes_made.append("migrated"))
+    monkeypatch.setattr(reset, "_empty_valkey", record_change)
+    monkeypatch.setattr(reset, "_leave_one_account", record_change)
+
+    with pytest.raises(RuntimeError, match="saves to disk"):
+        reset.main()
+
+    assert changes_made == []
 
 
 def _set_store_urls(monkeypatch: pytest.MonkeyPatch, database_url: str, valkey_url: str) -> None:

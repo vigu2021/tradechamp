@@ -1,7 +1,6 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import Link from "next/link";
 import { useForm } from "react-hook-form";
 
 import { FormField } from "@/components/form-field";
@@ -63,9 +62,11 @@ export function LoginForm() {
       >
         Log in
       </button>
-      <Link href="/signup" className="underline">
+      {/* A plain link, not `<Link>`: Next.js would keep this form alive in the background, typed password and
+          unfinished login included. */}
+      <a href="/signup" className="underline">
         Create an account
-      </Link>
+      </a>
     </form>
   );
 }
