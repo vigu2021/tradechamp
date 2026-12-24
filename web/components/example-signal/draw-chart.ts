@@ -21,7 +21,7 @@ export type Point = { x: number; y: number };
  */
 export type ChartLayout = "landing" | "beside-form" | "behind-form";
 
-export type Scene = {
+type Scene = {
   moment: Moment;
   /** How many candles there will be after the entry, to keep room for them. */
   candlesAfterCount: number;

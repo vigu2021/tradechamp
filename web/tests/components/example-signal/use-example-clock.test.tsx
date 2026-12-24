@@ -58,6 +58,14 @@ describe("useExampleClock", () => {
     expect(renderClock({ oncePerTab: true }).result.current).toBe(ENDS_AT);
   });
 
+  it("still plays on the first form after the landing page has played", () => {
+    const { unmount } = renderClock({ oncePerTab: false });
+    playFor(1);
+    unmount();
+
+    expect(renderClock({ oncePerTab: true }).result.current).toBe(0);
+  });
+
   it("plays every time without `oncePerTab`", () => {
     const { unmount } = renderClock();
     playFor(ENDS_AT + 1);

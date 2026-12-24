@@ -11,8 +11,7 @@ const LONGEST_STEP_SECONDS = 0.05;
  * for visitors who asked for less motion and, with `oncePerTab`, when it has already played in this tab.
  */
 export function useExampleClock({ oncePerTab }: { oncePerTab: boolean }) {
-  // Always 0 at first, like on the server, which can't know any of this. The effect corrects it before the browser
-  // shows anything.
+  // Always 0 at first, because the server can't know any of this. The effect corrects it as soon as React runs.
   const [clock, setClock] = useState(0);
 
   useLayoutEffect(() => {
@@ -30,7 +29,9 @@ export function useExampleClock({ oncePerTab }: { oncePerTab: boolean }) {
 
     function tick(time: number) {
       if (previousTime === null) {
-        rememberPlayed();
+        if (oncePerTab) {
+          rememberPlayed();
+        }
       } else {
         const step = (time - previousTime) / 1000;
         elapsed += Math.min(LONGEST_STEP_SECONDS, step);

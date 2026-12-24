@@ -21,6 +21,15 @@ describe("PasswordField", () => {
     expect(input.value).toBe("a long password");
   });
 
+  it("hides the password when the page is left, for the Back button", () => {
+    render(<PasswordField label="Password" isBusy={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+
+    fireEvent(window, new Event("pagehide"));
+
+    expect(passwordInput().type).toBe("password");
+  });
+
   it("describes the input with the rule, then with the error instead", () => {
     const { rerender } = render(
       <PasswordField label="Password" isBusy={false} hint={RULE} />,

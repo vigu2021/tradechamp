@@ -8,18 +8,21 @@ import { useExampleClock } from "@/components/example-signal/use-example-clock";
 
 /** The landing page's graph, playing until the target is hit, with a line under it saying what it is. */
 export function ExamplePanel() {
-  const clock = useExampleClock({ oncePerTab: false });
+  const moment = momentAt(
+    useExampleClock({ oncePerTab: false }),
+    CANDLES_TO_TARGET,
+  );
 
   return (
     <>
       <div
         role="img"
-        aria-label="Example chart. Price moves sideways, then closes above its range at 90,000. That is the entry, with a stop at 88,800 and a target at 92,400."
+        aria-label="Example chart of BTC/USDT, one hour per candle. Price moves sideways, then closes above its range at 90,000. That is the entry, with a stop at 88,800 and a target at 92,400. Price then reaches the target."
         className="relative min-h-80 flex-1 md:min-h-105"
       >
         <ExampleChart
-          clock={clock}
-          candlesAfterEntry={CANDLES_TO_TARGET}
+          moment={moment}
+          candlesAfterCount={CANDLES_TO_TARGET.length}
           place="landing"
         />
       </div>
@@ -34,7 +37,7 @@ export function ExamplePanel() {
             </b>{" "}
             Spot long, range breakout, 1h
           </p>
-          <ExampleStatus moment={momentAt(clock, CANDLES_TO_TARGET)} />
+          <ExampleStatus moment={moment} />
         </div>
         <p className="text-sm whitespace-nowrap text-soft sm:text-[0.9375rem]">
           Example data

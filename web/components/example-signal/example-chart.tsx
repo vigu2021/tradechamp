@@ -2,28 +2,28 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import type { Candle } from "@/components/example-signal/candles";
 import {
   type ChartLayout,
   drawChart,
   type Point,
 } from "@/components/example-signal/draw-chart";
-import { momentAt } from "@/components/example-signal/timeline";
+import type { Moment } from "@/components/example-signal/timeline";
 
 /** The `wide` breakpoint in `globals.css`. */
 const WIDE_SCREEN = "(min-width: 68.75rem)";
 const SHARPEST_PIXEL_RATIO = 2;
 
 type ExampleChartProps = {
-  clock: number;
-  candlesAfterEntry: readonly Candle[];
+  moment: Moment;
+  /** How many candles there will be after the entry once it has finished. */
+  candlesAfterCount: number;
   place: "landing" | "form";
 };
 
 /** The example trade on a canvas, filling its parent. Next to a form, it follows the mouse with a crosshair. */
 export function ExampleChart({
-  clock,
-  candlesAfterEntry,
+  moment,
+  candlesAfterCount,
   place,
 }: ExampleChartProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -55,20 +55,21 @@ export function ExampleChart({
     }
 
     const pixelRatio = Math.min(SHARPEST_PIXEL_RATIO, window.devicePixelRatio);
-    canvas.width = size.width * pixelRatio;
-    canvas.height = size.height * pixelRatio;
+    resize(canvas, size.width * pixelRatio, size.height * pixelRatio);
+    const layout = layoutFor(place);
     const styles = getComputedStyle(canvas);
     drawChart(pen, {
-      moment: momentAt(clock, candlesAfterEntry),
-      candlesAfterCount: candlesAfterEntry.length,
-      layout: layoutFor(place),
+      moment,
+      candlesAfterCount,
+      layout,
       ...size,
       pixelRatio,
-      pointer,
+      // The window may have shrunk since the mouse was here.
+      pointer: layout === "beside-form" ? pointer : null,
       color: (name) => styles.getPropertyValue(`--color-${name}`),
       fontFamily: styles.fontFamily,
     });
-  }, [clock, candlesAfterEntry, place, size, pointer]);
+  }, [moment, candlesAfterCount, place, size, pointer]);
 
   return (
     <canvas
@@ -85,6 +86,16 @@ export function ExampleChart({
       onPointerLeave={() => setPointer(null)}
     />
   );
+}
+
+/** Only when needed: setting a canvas's size empties it and makes the browser build it again. */
+function resize(canvas: HTMLCanvasElement, width: number, height: number) {
+  if (canvas.width !== Math.floor(width)) {
+    canvas.width = width;
+  }
+  if (canvas.height !== Math.floor(height)) {
+    canvas.height = height;
+  }
 }
 
 function layoutFor(place: ExampleChartProps["place"]): ChartLayout {

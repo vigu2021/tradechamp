@@ -41,25 +41,23 @@ test("the landing page draws its example, finished for visitors who want less mo
 
   await page.goto("/");
 
-  await expect(page.getByText("Target hit, +2R")).toBeVisible();
-  // The target's colour is on the canvas, so the drawing works and found its colours.
-  await expect
-    .poll(() =>
-      page.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
-        const pixels = canvas
-          .getContext("2d")
-          ?.getImageData(0, 0, canvas.width, canvas.height).data;
-        const [red, green, blue] = [0x6f, 0xd0, 0xbc];
-        return pixels?.some(
-          (value, index) =>
-            index % 4 === 0 &&
-            value === red &&
-            pixels[index + 1] === green &&
-            pixels[index + 2] === blue,
-        );
-      }),
-    )
-    .toBe(true);
+  // Playing it would take 5 seconds to get here.
+  await expect(page.getByText("Target hit, +2R")).toBeVisible({
+    timeout: 2000,
+  });
+  await expectDrawing(page);
+});
+
+test("the login page draws its example behind the form on a phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+
+  await page.goto("/login");
+
+  await expectDrawing(page);
+  await expect(page.getByLabel("Email")).toBeVisible();
 });
 
 test("the login example doesn't play again on the signup page", async ({
@@ -68,7 +66,8 @@ test("the login example doesn't play again on the signup page", async ({
   const errors: string[] = [];
   page.on("pageerror", ({ message }) => errors.push(message));
   await page.goto("/login");
-  await expect(page.getByText("Watching")).toBeVisible();
+  // The server's page already says "Watching", so wait until the animation has really started.
+  await page.waitForFunction(() => sessionStorage.length > 0);
 
   await page.getByRole("link", { name: "Create an account" }).click();
 
@@ -185,4 +184,25 @@ async function expectHomePageOf(page: Page, email: string) {
 async function expectLoginPage(page: Page) {
   await expect(page).toHaveURL("/login");
   await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
+}
+
+/** The target's colour is on the canvas, so the drawing works and found its colours. */
+async function expectDrawing(page: Page) {
+  await expect
+    .poll(() =>
+      page.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+        const pixels = canvas
+          .getContext("2d")
+          ?.getImageData(0, 0, canvas.width, canvas.height).data;
+        const [red, green, blue] = [0x6f, 0xd0, 0xbc];
+        return pixels?.some(
+          (value, index) =>
+            index % 4 === 0 &&
+            value === red &&
+            pixels[index + 1] === green &&
+            pixels[index + 2] === blue,
+        );
+      }),
+    )
+    .toBe(true);
 }

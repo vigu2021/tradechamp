@@ -25,7 +25,7 @@ export function ExampleTicket({ moment }: { moment: Moment }) {
           <b className="text-lg font-semibold tracking-tight wide:text-xl">
             BTC/USDT
           </b>{" "}
-          <span className="text-sm text-soft sm:text-[0.9375rem]">
+          <span className="text-sm text-soft max-[22rem]:hidden sm:text-[0.9375rem]">
             Spot long
           </span>
         </p>

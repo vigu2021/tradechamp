@@ -92,8 +92,8 @@ describe.each([
     fireEvent.click(submitButton());
 
     expect(await screen.findByText(EMAIL_ERROR)).toBeDefined();
-    expect(errorTextOf(emailInput())).toBe(EMAIL_ERROR);
-    expect(errorTextOf(passwordInput())).toBe(passwordError);
+    expect(descriptionOf(emailInput())).toBe(EMAIL_ERROR);
+    expect(descriptionOf(passwordInput())).toBe(passwordError);
     expect(emailInput().getAttribute("aria-invalid")).toBe("true");
     expect(call).not.toHaveBeenCalled();
   });
@@ -168,14 +168,19 @@ describe.each([
     expect(emailInput().form?.method).toBe("post");
   });
 
-  it("hides a shown password while it's being sent", async () => {
-    vi.mocked(call).mockReturnValue(new Promise(() => {}));
+  it("hides a shown password when it's sent, and keeps it hidden after a failure", async () => {
+    const answer = Promise.withResolvers<UserResponse>();
+    vi.mocked(call).mockReturnValue(answer.promise);
     fireEvent.click(screen.getByRole("button", { name: "Show password" }));
     expect(passwordInput().type).toBe("text");
 
     fillInAndSubmit(EMAIL, PASSWORD);
 
     await waitFor(() => expect(call).toHaveBeenCalled());
+    expect(passwordInput().type).toBe("password");
+
+    answer.reject(apiError(401, "invalid_credentials"));
+    await waitFor(() => expect(submitButton().disabled).toBe(false));
     expect(passwordInput().type).toBe("password");
   });
 
@@ -189,6 +194,13 @@ describe.each([
 describe("the password", () => {
   const SHORT_PASSWORD = " short ";
 
+  it("has its rule on SignupForm from the start", () => {
+    renderWithQueryClient(<SignupForm />);
+
+    expect(descriptionOf(passwordInput())).toBe("Use 12 to 128 characters.");
+    expect(passwordInput().getAttribute("aria-invalid")).toBe("false");
+  });
+
   it("is refused by SignupForm when it's under 12 characters", async () => {
     renderWithQueryClient(<SignupForm />);
 
@@ -198,7 +210,7 @@ describe("the password", () => {
     await waitFor(() =>
       expect(passwordInput().getAttribute("aria-invalid")).toBe("true"),
     );
-    expect(errorTextOf(passwordInput())).toBe("Use 12 to 128 characters.");
+    expect(descriptionOf(passwordInput())).toBe("Use 12 to 128 characters.");
     expect(signUp).not.toHaveBeenCalled();
   });
 
@@ -243,8 +255,8 @@ function submitButton(): HTMLButtonElement {
   });
 }
 
-/** The error a screen reader reads out for this input. */
-function errorTextOf(input: HTMLInputElement): string | null | undefined {
+/** The hint or error a screen reader reads out for this input. */
+function descriptionOf(input: HTMLInputElement): string | null | undefined {
   const errorId = input.getAttribute("aria-describedby") ?? "";
   return document.getElementById(errorId)?.textContent;
 }

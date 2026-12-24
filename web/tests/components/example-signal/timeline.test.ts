@@ -47,6 +47,17 @@ describe("momentAt", () => {
     expect(moment.price).toBe(90_801);
   });
 
+  it("draws a candle half formed when half of its time has passed", () => {
+    // The last candle before the entry takes 0.8 seconds: 89,610 to 90,000, down to 89,535 on the way.
+    const { candlesBefore } = momentAt(OPENS_AT - 0.4, CANDLES_TO_TARGET);
+    const [open, high, low, close] = candlesBefore.at(-1) ?? [];
+
+    expect(open).toBe(89_610);
+    expect(close).toBeCloseTo(89_805);
+    expect(high).toBeCloseTo(89_805);
+    expect(low).toBeCloseTo(89_572.5);
+  });
+
   it("never draws a forming candle beyond its final highest and lowest price", () => {
     for (let clock = 0; clock < ENDS_AT; clock += 0.05) {
       const { candlesAfter } = momentAt(clock, CANDLES_TO_TARGET);

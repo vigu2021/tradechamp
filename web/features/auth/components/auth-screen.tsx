@@ -31,8 +31,8 @@ export function AuthScreen({ children }: { children: ReactNode }) {
             className={`absolute -top-19 -right-50 bottom-0 left-1/5 hidden bg-[radial-gradient(closest-side_at_72%_34%,var(--color-glow),transparent)] wide:block ${isPlaying ? "transition-opacity duration-[1.4s]" : ""} ${isOpen ? "" : "opacity-0"}`}
           />
           <ExampleChart
-            clock={clock}
-            candlesAfterEntry={CANDLES_WHILE_OPEN}
+            moment={moment}
+            candlesAfterCount={CANDLES_WHILE_OPEN.length}
             place="form"
           />
         </div>
