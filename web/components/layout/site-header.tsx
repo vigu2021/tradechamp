@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 /** The bar on top of every page: the logo, which leads to the landing page, and the page's own links if it has any. */
 export function SiteHeader({ children }: { children?: ReactNode }) {
   return (
-    <header className="relative z-10 flex h-17 flex-none items-center justify-between px-4 min-[22rem]:px-6 md:h-19 md:px-gutter">
+    <header className="relative z-10 flex h-17 flex-none items-center justify-between px-4 min-[22rem]:px-6 md:h-19 md:px-8">
       {/* A plain link, not `<Link>`: Next.js would keep a login form alive in the background. */}
       <a
         href="/"

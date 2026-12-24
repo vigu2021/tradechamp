@@ -49,7 +49,7 @@ export function AuthScreen({ children }: { children: ReactNode }) {
 
         <p
           aria-hidden="true"
-          className="absolute bottom-4.5 left-6 text-sm text-soft sm:text-[0.9375rem] md:left-gutter wide:bottom-5.5"
+          className="absolute bottom-4.5 left-6 text-sm text-soft sm:text-[0.9375rem] md:left-8 wide:bottom-5.5"
         >
           Example data
           <span className="hidden wide:inline">, BTC/USDT on 1h candles</span>

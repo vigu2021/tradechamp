@@ -27,9 +27,6 @@
      because it sorts them by unit first. */
   --breakpoint-wide: 68.75rem;
 
-  /* Lines page content up with a centred 1216px column. */
-  --spacing-gutter: max(2rem, calc(50vw - 38rem));
-
   /* The card's edge lights up once, when the example signal opens. */
   --animate-light-up: light-up 1.6s ease-out both;
   @keyframes light-up {

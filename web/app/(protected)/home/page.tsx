@@ -13,7 +13,7 @@ export default function HomePage() {
   return (
     <>
       <SiteHeader />
-      <main className="px-6 py-4 md:px-gutter">
+      <main className="px-6 py-4 md:px-8">
         <h1 className="mb-4 text-3xl font-[520] tracking-tight">Home</h1>
         <Suspense fallback={<p>Loading...</p>}>
           <Account />

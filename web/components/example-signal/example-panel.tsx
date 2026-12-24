@@ -28,7 +28,7 @@ export function ExamplePanel() {
       </div>
       <div
         aria-hidden="true"
-        className="flex items-baseline justify-between gap-5 border-t border-line px-6 pt-3.5 pb-5 md:px-gutter"
+        className="flex items-baseline justify-between gap-5 border-t border-line px-6 pt-3.5 pb-5 md:px-8"
       >
         <div className="flex flex-wrap items-baseline gap-x-3 md:gap-x-6">
           <p className="text-sm text-soft sm:text-[0.9375rem]">
