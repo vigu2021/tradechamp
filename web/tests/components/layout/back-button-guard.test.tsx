@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BackButtonGuard } from "@/components/back-button-guard";
+import { BackButtonGuard } from "@/components/layout/back-button-guard";
 
 const reload = vi.fn();
 

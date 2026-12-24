@@ -18,11 +18,11 @@ export function LogoutButton() {
             onSuccess: () => window.location.replace("/login"),
           })
         }
-        className="rounded border px-3 py-2 disabled:opacity-50"
+        className="min-h-11 rounded-lg border border-edge px-4 font-medium hover:bg-raised disabled:opacity-50"
       >
         Log out
       </button>
-      <p role="alert" className="text-red-600">
+      <p role="alert" className="text-error">
         {logOut.error && authErrorMessage(logOut.error)}
       </p>
     </div>

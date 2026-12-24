@@ -32,16 +32,30 @@ describe.each([
     call: logIn,
     passwordAutoComplete: "current-password",
     passwordError: "Enter your password.",
+    busyLabel: "Logging in...",
   },
   {
     Form: SignupForm,
     call: signUp,
     passwordAutoComplete: "new-password",
-    passwordError: "Use 12 to 128 characters.",
+    passwordError: "At least 12 characters",
+    busyLabel: "Signing up...",
   },
-])("$Form.name", ({ Form, call, passwordAutoComplete, passwordError }) => {
+])("$Form.name", ({
+  Form,
+  call,
+  passwordAutoComplete,
+  passwordError,
+  busyLabel,
+}) => {
   beforeEach(() => {
     renderWithQueryClient(<Form />);
+  });
+
+  it("starts without any error", () => {
+    for (const alert of screen.getAllByRole("alert")) {
+      expect(alert.childElementCount).toBe(0);
+    }
   });
 
   it("sends the trimmed email and the password, then loads the home page", async () => {
@@ -49,7 +63,9 @@ describe.each([
 
     fillInAndSubmit(`  ${EMAIL} `, PASSWORD);
 
-    await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith("/"));
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledExactlyOnceWith("/home"),
+    );
     expect(vi.mocked(call).mock.calls[0][0]).toEqual({
       email: EMAIL,
       password: PASSWORD,
@@ -64,6 +80,7 @@ describe.each([
     fireEvent.click(submitButton());
     await waitFor(() => expect(call).toHaveBeenCalled());
     expect(submitButton().disabled).toBe(true);
+    expect(submitButton().textContent).toBe(busyLabel);
 
     await act(async () => answer.resolve(USER));
     await waitFor(() => expect(replace).toHaveBeenCalled());
@@ -75,8 +92,8 @@ describe.each([
     fireEvent.click(submitButton());
 
     expect(await screen.findByText(EMAIL_ERROR)).toBeDefined();
-    expect(errorTextOf(emailInput())).toBe(EMAIL_ERROR);
-    expect(errorTextOf(passwordInput())).toBe(passwordError);
+    expect(descriptionOf(emailInput())).toBe(EMAIL_ERROR);
+    expect(descriptionOf(passwordInput())).toBe(passwordError);
     expect(emailInput().getAttribute("aria-invalid")).toBe("true");
     expect(call).not.toHaveBeenCalled();
   });
@@ -120,7 +137,7 @@ describe.each([
     vi.mocked(call).mockResolvedValueOnce(USER);
     fireEvent.click(submitButton());
 
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/home"));
     expect(screen.queryByText(message)).toBeNull();
   });
 
@@ -151,6 +168,22 @@ describe.each([
     expect(emailInput().form?.method).toBe("post");
   });
 
+  it("hides a shown password when it's sent, and keeps it hidden after a failure", async () => {
+    const answer = Promise.withResolvers<UserResponse>();
+    vi.mocked(call).mockReturnValue(answer.promise);
+    fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+    expect(passwordInput().type).toBe("text");
+
+    fillInAndSubmit(EMAIL, PASSWORD);
+
+    await waitFor(() => expect(call).toHaveBeenCalled());
+    expect(passwordInput().type).toBe("password");
+
+    answer.reject(apiError(401, "invalid_credentials"));
+    await waitFor(() => expect(submitButton().disabled).toBe(false));
+    expect(passwordInput().type).toBe("password");
+  });
+
   it("leaves checking emails to us, and tells password managers what to fill in", () => {
     expect(emailInput().form?.noValidate).toBe(true);
     expect(emailInput().autocomplete).toBe("email");
@@ -161,12 +194,64 @@ describe.each([
 describe("the password", () => {
   const SHORT_PASSWORD = " short ";
 
+  it.each([
+    { password: "", rule: "At least 12 characters", filled: "0%" },
+    { password: "x".repeat(6), rule: "At least 12 characters", filled: "50%" },
+    { password: "😀".repeat(6), rule: "At least 12 characters", filled: "50%" },
+    {
+      password: "x".repeat(12),
+      rule: "At least 12 characters",
+      filled: "100%",
+      color: "text-success",
+    },
+    {
+      password: "😀".repeat(128),
+      rule: "At least 12 characters",
+      filled: "100%",
+      color: "text-success",
+    },
+    {
+      password: "x".repeat(129),
+      rule: "At most 128 characters",
+      filled: "100%",
+      color: "text-error",
+    },
+  ])("'$password' fills SignupForm's bar to $filled, in $color", ({
+    password,
+    rule,
+    filled,
+    color,
+  }) => {
+    renderWithQueryClient(<SignupForm />);
+
+    typePassword(password);
+
+    const lengthBar = descriptionElementOf(passwordInput());
+    const isGreen = color === "text-success";
+    expect(lengthBar?.textContent).toBe(rule);
+    expect(lengthBar?.querySelector<HTMLElement>("[style]")?.style.width).toBe(
+      filled,
+    );
+    expect(lengthBar?.querySelector(".text-success") !== null).toBe(isGreen);
+    expect(lengthBar?.querySelector("svg") !== null).toBe(isGreen);
+    expect(lengthBar?.querySelector(".text-error") !== null).toBe(
+      color === "text-error",
+    );
+    expect(passwordInput().getAttribute("aria-invalid")).toBe("false");
+  });
+
   it("is refused by SignupForm when it's under 12 characters", async () => {
     renderWithQueryClient(<SignupForm />);
 
     fillInAndSubmit(EMAIL, SHORT_PASSWORD);
 
-    expect(await screen.findByText("Use 12 to 128 characters.")).toBeDefined();
+    // The rule is on the page from the start, so its text alone wouldn't show that the password was refused.
+    await waitFor(() =>
+      expect(passwordInput().getAttribute("aria-invalid")).toBe("true"),
+    );
+    const lengthBar = descriptionElementOf(passwordInput());
+    expect(lengthBar?.textContent).toBe("At least 12 characters");
+    expect(lengthBar?.querySelector("[style]")).not.toBeNull();
     expect(signUp).not.toHaveBeenCalled();
   });
 
@@ -206,13 +291,22 @@ function passwordInput(): HTMLInputElement {
 }
 
 function submitButton(): HTMLButtonElement {
-  return screen.getByRole("button");
+  return screen.getByRole("button", {
+    name: /^(Log in|Sign up|Logging in\.\.\.|Signing up\.\.\.)$/,
+  });
 }
 
-/** The error a screen reader reads out for this input. */
-function errorTextOf(input: HTMLInputElement): string | null | undefined {
-  const errorId = input.getAttribute("aria-describedby") ?? "";
-  return document.getElementById(errorId)?.textContent;
+function typePassword(password: string) {
+  fireEvent.input(passwordInput(), { target: { value: password } });
+}
+
+/** The text a screen reader reads out for this input: its hint or error. */
+function descriptionOf(input: HTMLInputElement): string | null | undefined {
+  return descriptionElementOf(input)?.textContent;
+}
+
+function descriptionElementOf(input: HTMLInputElement): HTMLElement | null {
+  return document.getElementById(input.getAttribute("aria-describedby") ?? "");
 }
 
 function validationErrorOn(field: string) {

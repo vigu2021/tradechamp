@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 
-import { BackButtonGuard } from "@/components/back-button-guard";
+import { BackButtonGuard } from "@/components/layout/back-button-guard";
+import { SiteHeader } from "@/components/layout/site-header";
 import { LogoutButton } from "@/features/auth/components/logout-button";
 import { getCurrentUser } from "@/features/auth/current-user";
 import {
@@ -10,12 +11,15 @@ import {
 
 export default function HomePage() {
   return (
-    <main className="p-8">
-      <h1 className="mb-4 text-2xl font-bold">Tradechamp</h1>
-      <Suspense fallback={<p>Loading...</p>}>
-        <Account />
-      </Suspense>
-    </main>
+    <>
+      <SiteHeader />
+      <main className="px-6 py-4 md:px-8">
+        <h1 className="mb-4 text-3xl font-[520] tracking-tight">Home</h1>
+        <Suspense fallback={<p>Loading...</p>}>
+          <Account />
+        </Suspense>
+      </main>
+    </>
   );
 }
 

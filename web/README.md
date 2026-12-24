@@ -23,7 +23,7 @@ Start the backend first (see `../backend/README.md`), then:
 bun run dev
 ```
 
-Open http://localhost:3000. Logged out, it sends you to `/login`; sign up at `/signup` the first time. Use `localhost`, not `127.0.0.1`: the backend only accepts logins from the exact address in its `WEB_ORIGIN`.
+Open http://localhost:3000. That is the public landing page; sign up at `/signup` the first time, and you land on `/home`. Use `localhost`, not `127.0.0.1`: the backend only accepts logins from the exact address in its `WEB_ORIGIN`.
 
 ## Talking to the backend
 
@@ -65,7 +65,24 @@ Every page is protected unless it's listed as public. Three checks, each stricte
 
 **A new public page** goes in `app/(public)/`, and its path is added to the `matcher` in `proxy.ts`.
 
+`/login` and `/signup` also render `RedirectIfLoggedIn`, which sends visitors who are already logged in to `/home`. `proxy.ts` can't do that: it only sees that a cookie exists, and an expired one would bounce between `/login` and `/home` forever.
+
+The landing page shows "Open app" instead of "Log in" and "Sign up" to a visitor with a session cookie. It only picks the links, so it doesn't ask the API whether the cookie still works.
+
+**Links between public pages are plain `<a>`, not `<Link>`.** With `<Link>`, Next.js keeps the page you leave alive in the background, typed password and unfinished login included.
+
 After a login, signup or logout the browser loads the next page from scratch (`window.location.replace`), so nothing from the previous user stays in memory.
+
+## The look
+
+Every page is dark. The colours have names in `app/globals.css`, which Tailwind turns into classes (`bg-panel`, `text-soft`, `ring-error`): use those, not colour values. From the `wide:` breakpoint (1100 px) the login and signup pages show the example graph next to the form; below it there is only the form.
+
+Shared pieces in `components/`, each in a folder named after its purpose:
+
+- `forms/`: `FormField` is a label, an input and one line under it for a hint, which an error replaces; `PasswordField` adds a Show button. `FormError` is the box for an error about the whole form, and `SubmitButton` shows that the form is being sent.
+- `layout/`: `SiteHeader` is the logo, plus the page's own links if it has any. `BackButtonGuard` hides private content after a logout.
+- `icons/`: small drawings that go next to text.
+- `example-signal/`: the example trade on the landing, login and signup pages. Its prices are made up; it isn't the start of the real charts. `useExampleClock` counts the seconds, `momentAt` (`timeline.ts`) says what to show at that moment, and `ExampleChart` and `ExampleCaption` show it. The animation plays once, and not at all for visitors who asked their device for less motion.
 
 ## API types
 
@@ -110,8 +127,8 @@ bun run e2e                                           # add --headed to watch (n
 ```
 web/
 ├── app/                # routes only: layout.tsx, providers.tsx, pages; pages stay thin
-│   ├── (public)/       #   pages anyone can open: login, signup
-│   └── (protected)/    #   pages that need a login: home
+│   ├── (public)/       #   pages anyone can open: landing (`/`), login, signup
+│   └── (protected)/    #   pages that need a login: home (`/home`)
 ├── e2e/                # end-to-end tests (Playwright)
 ├── proxy.ts            # sends visitors without a session cookie to /login
 ├── features/<name>/    # one folder per feature, like the backend's app/<feature>/
@@ -119,7 +136,7 @@ web/
 │   ├── query-keys.ts   #   its TanStack Query keys
 │   ├── hooks.ts        #   its hooks; a long one can move to its own file
 │   └── components/     #   its components (login-form.tsx)
-├── components/         # shared UI, not tied to one feature (form-field.tsx, back-button-guard.tsx)
+├── components/         # shared UI, not tied to one feature, in folders by purpose (forms/, layout/, icons/, example-signal/)
 ├── hooks/              # shared hooks that more than one feature uses (none yet)
 ├── lib/                # plumbing with no business rules, like the backend's app/core/
 │   ├── api/            #   apiFetch, apiSend, serverFetch, their errors, and the generated API types and schemas (generated/)
@@ -138,7 +155,7 @@ web/
 Where things go:
 
 - **Pages only compose.** A page renders feature components; the calls, keys, hooks and components live in the feature.
-- **Shared only when shared.** A component, hook or helper starts inside its feature, and moves to the root `components/` or `hooks/` once a second feature needs it. One that has nothing to do with its feature, like a form field, goes there from the start.
+- **Shared only when shared.** A component, hook or helper starts inside its feature, and moves to the root `components/` or `hooks/` once a second feature needs it. One that has nothing to do with its feature, like a form field, goes there from the start. In `components/` it sits in a folder named after its purpose, never loose; add a folder when its first component arrives.
 - **Imports go one way.** `app/` imports `features/`; features import `lib/`, `components/` and `hooks/`. Features never import each other.
 - **Server data goes through TanStack Query.** A feature's hook calls its `api.ts` with the query's `signal`, so leaving a page cancels the call. Failed queries retry only when the failure may be temporary: no answer, a 500 or above without the error schema, or `service_unavailable`.
 - **Files:** kebab-case names, tests in `tests/` at the same path as the code (`tests/features/auth/components/logout-button.test.tsx`), newspaper order inside each file.
