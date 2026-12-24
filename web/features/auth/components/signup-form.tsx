@@ -6,21 +6,17 @@ import { FormError } from "@/components/forms/form-error";
 import { FormField } from "@/components/forms/form-field";
 import { PasswordField } from "@/components/forms/password-field";
 import { SubmitButton } from "@/components/forms/submit-button";
+import { PasswordLengthBar } from "@/features/auth/components/password-length-bar";
 import { EMAIL_SCHEMA, showSubmitError } from "@/features/auth/form-helpers";
 import { useSignUp } from "@/features/auth/hooks";
-import {
-  SignupRequest,
-  signupRequestPasswordMax,
-  signupRequestPasswordMin,
-} from "@/lib/api/generated";
+import { SignupRequest } from "@/lib/api/generated";
 
 const SIGNUP_SCHEMA = SignupRequest.extend({ email: EMAIL_SCHEMA });
-const PASSWORD_RULE = `Use ${signupRequestPasswordMin} to ${signupRequestPasswordMax} characters.`;
 
 /** On success it loads the home page from scratch, so nothing from a previous user is kept. */
 export function SignupForm() {
   const signUp = useSignUp();
-  const { register, handleSubmit, setError, formState } =
+  const { register, handleSubmit, setError, control, formState } =
     useForm<SignupRequest>({ resolver: zodResolver(SIGNUP_SCHEMA) });
   const { errors, isSubmitting, isSubmitSuccessful } = formState;
   // Still busy after success, until the home page has loaded.
@@ -53,8 +49,8 @@ export function SignupForm() {
         label="Password"
         isBusy={isBusy}
         autoComplete="new-password"
-        hint={PASSWORD_RULE}
-        error={errors.password && PASSWORD_RULE}
+        hint={<PasswordLengthBar control={control} />}
+        error={errors.password && <PasswordLengthBar control={control} />}
       />
       <FormError>
         {errors.root?.type === "email_taken" ? (

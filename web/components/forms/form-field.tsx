@@ -5,8 +5,8 @@ import { AlertIcon } from "@/components/icons/alert-icon";
 type FormFieldProps = ComponentProps<"input"> & {
   label: string;
   /** What to know before typing. An error takes its place. */
-  hint?: string;
-  error?: string;
+  hint?: ReactNode;
+  error?: ReactNode;
   /** A button inside the input's right end. */
   action?: ReactNode;
 };

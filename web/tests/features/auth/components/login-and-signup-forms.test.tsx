@@ -38,7 +38,7 @@ describe.each([
     Form: SignupForm,
     call: signUp,
     passwordAutoComplete: "new-password",
-    passwordError: "Use 12 to 128 characters.",
+    passwordError: "At least 12 characters",
     busyLabel: "Signing up...",
   },
 ])("$Form.name", ({
@@ -194,10 +194,21 @@ describe.each([
 describe("the password", () => {
   const SHORT_PASSWORD = " short ";
 
-  it("has its rule on SignupForm from the start", () => {
+  it.each([
+    [0, "At least 12 characters", "0%"],
+    [6, "At least 12 characters", "50%"],
+    [12, "At least 12 characters", "100%"],
+    [128, "At least 12 characters", "100%"],
+    [129, "At most 128 characters", "100%"],
+  ])("with %i characters says '%s' on SignupForm, with the bar at %s", (length, hint, filled) => {
     renderWithQueryClient(<SignupForm />);
 
-    expect(descriptionOf(passwordInput())).toBe("Use 12 to 128 characters.");
+    typePassword("x".repeat(length));
+
+    expect(descriptionOf(passwordInput())).toBe(hint);
+    expect(document.querySelector<HTMLElement>("[style]")?.style.width).toBe(
+      filled,
+    );
     expect(passwordInput().getAttribute("aria-invalid")).toBe("false");
   });
 
@@ -210,7 +221,7 @@ describe("the password", () => {
     await waitFor(() =>
       expect(passwordInput().getAttribute("aria-invalid")).toBe("true"),
     );
-    expect(descriptionOf(passwordInput())).toBe("Use 12 to 128 characters.");
+    expect(descriptionOf(passwordInput())).toBe("At least 12 characters");
     expect(signUp).not.toHaveBeenCalled();
   });
 
@@ -256,6 +267,10 @@ function submitButton(): HTMLButtonElement {
 }
 
 /** The hint or error a screen reader reads out for this input. */
+function typePassword(password: string) {
+  fireEvent.input(passwordInput(), { target: { value: password } });
+}
+
 function descriptionOf(input: HTMLInputElement): string | null | undefined {
   const errorId = input.getAttribute("aria-describedby") ?? "";
   return document.getElementById(errorId)?.textContent;
