@@ -33,10 +33,12 @@ describe("proxy", () => {
 
 describe("the pages proxy runs on", () => {
   it.each([
-    "/",
+    "/home",
+    "/homepage",
     "/portfolio",
     "/login-history",
     "/login/reset",
+    "/signup/reset",
     "/apikeys",
     "/favicon.ico/x",
   ])("protects %s", (url) => {
@@ -44,6 +46,8 @@ describe("the pages proxy runs on", () => {
   });
 
   it.each([
+    "/",
+    "/?from=email",
     "/login",
     "/signup",
     "/login?from=email",

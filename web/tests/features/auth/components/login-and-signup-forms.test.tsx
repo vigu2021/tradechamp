@@ -49,7 +49,9 @@ describe.each([
 
     fillInAndSubmit(`  ${EMAIL} `, PASSWORD);
 
-    await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith("/"));
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledExactlyOnceWith("/home"),
+    );
     expect(vi.mocked(call).mock.calls[0][0]).toEqual({
       email: EMAIL,
       password: PASSWORD,
@@ -120,7 +122,7 @@ describe.each([
     vi.mocked(call).mockResolvedValueOnce(USER);
     fireEvent.click(submitButton());
 
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/home"));
     expect(screen.queryByText(message)).toBeNull();
   });
 

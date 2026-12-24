@@ -23,7 +23,7 @@ Start the backend first (see `../backend/README.md`), then:
 bun run dev
 ```
 
-Open http://localhost:3000. Logged out, it sends you to `/login`; sign up at `/signup` the first time. Use `localhost`, not `127.0.0.1`: the backend only accepts logins from the exact address in its `WEB_ORIGIN`.
+Open http://localhost:3000. That is the public landing page; sign up at `/signup` the first time, and you land on `/home`. Use `localhost`, not `127.0.0.1`: the backend only accepts logins from the exact address in its `WEB_ORIGIN`.
 
 ## Talking to the backend
 
@@ -64,6 +64,10 @@ Every page is protected unless it's listed as public. Three checks, each stricte
 **A new protected page** goes in `app/(protected)/` and calls `getCurrentUser()` itself, in a component inside `<Suspense>` (see the home page). The folder doesn't protect anything, and a layout can't either: Next.js doesn't run it again when moving between its pages. Wrap private content in `BackButtonGuard`, so the Back button can't bring it back after a logout.
 
 **A new public page** goes in `app/(public)/`, and its path is added to the `matcher` in `proxy.ts`.
+
+`/login` and `/signup` also render `RedirectIfLoggedIn`, which sends visitors who are already logged in to `/home`. `proxy.ts` can't do that: it only sees that a cookie exists, and an expired one would bounce between `/login` and `/home` forever.
+
+**Links between public pages are plain `<a>`, not `<Link>`.** With `<Link>`, Next.js keeps the page you leave alive in the background, typed password and unfinished login included.
 
 After a login, signup or logout the browser loads the next page from scratch (`window.location.replace`), so nothing from the previous user stays in memory.
 
@@ -110,8 +114,8 @@ bun run e2e                                           # add --headed to watch (n
 ```
 web/
 ├── app/                # routes only: layout.tsx, providers.tsx, pages; pages stay thin
-│   ├── (public)/       #   pages anyone can open: login, signup
-│   └── (protected)/    #   pages that need a login: home
+│   ├── (public)/       #   pages anyone can open: landing (`/`), login, signup
+│   └── (protected)/    #   pages that need a login: home (`/home`)
 ├── e2e/                # end-to-end tests (Playwright)
 ├── proxy.ts            # sends visitors without a session cookie to /login
 ├── features/<name>/    # one folder per feature, like the backend's app/<feature>/

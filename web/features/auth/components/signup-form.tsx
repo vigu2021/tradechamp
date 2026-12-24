@@ -25,7 +25,7 @@ export function SignupForm() {
   async function submit(signupRequest: SignupRequest) {
     try {
       await signUp.mutateAsync(signupRequest);
-      window.location.replace("/");
+      window.location.replace("/home");
     } catch (error) {
       showSubmitError(error, setError);
     }

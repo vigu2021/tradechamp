@@ -21,6 +21,6 @@ export function proxy(request: NextRequest): NextResponse {
 
 export const config = {
   // Every page except the public ones, so a new page is protected from day one. A new public page goes in the
-  // first group. Next.js needs this written out here as plain text.
-  matcher: "/((?!(?:login|signup|favicon\\.ico)$|api/|_next/).*)",
+  // first group, where the empty one is `/`. Next.js needs this written out here as plain text.
+  matcher: "/((?!(?:|login|signup|favicon\\.ico)$|api/|_next/).*)",
 };

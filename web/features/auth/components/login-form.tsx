@@ -21,7 +21,7 @@ export function LoginForm() {
   async function submit(loginRequest: LoginRequest) {
     try {
       await logIn.mutateAsync(loginRequest);
-      window.location.replace("/");
+      window.location.replace("/home");
     } catch (error) {
       showSubmitError(error, setError);
     }

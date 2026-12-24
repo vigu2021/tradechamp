@@ -8,7 +8,7 @@ const PASSWORD = "correct horse battery";
 
 test.describe("a visitor who isn't logged in is sent to the login page", () => {
   test("with no cookie", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/home");
 
     await expectLoginPage(page);
   });
@@ -18,10 +18,20 @@ test.describe("a visitor who isn't logged in is sent to the login page", () => {
       { name: "tradechamp_session", value: "made-up", url: baseURL },
     ]);
 
-    await page.goto("/");
+    await page.goto("/home");
 
     await expectLoginPage(page);
   });
+});
+
+test("the landing page leads to both forms", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Log in" }).click();
+  await expectLoginPage(page);
+
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sign up" }).click();
+  await expect(page.getByRole("heading", { name: "Sign up" })).toBeVisible();
 });
 
 test("every page tells the browser not to be framed or guess file types", async ({
@@ -70,20 +80,31 @@ test("switching between the forms forgets the typed password", async ({
   ).toHaveValue("");
 });
 
+test("a visitor who is already logged in skips both forms", async ({
+  page,
+}) => {
+  await logIn(page);
+
+  for (const url of ["/login", "/signup"]) {
+    await page.goto(url);
+    await expectHomePageOf(page, EMAIL);
+  }
+});
+
 test("logging out ends the login", async ({ page }) => {
   await logIn(page);
 
   await page.getByRole("button", { name: "Log out" }).click();
   await expectLoginPage(page);
 
-  await page.goto("/");
+  await page.goto("/home");
   await expectLoginPage(page);
 });
 
 test("Back after logging out shows nothing private", async ({ page }) => {
   await logIn(page);
   // Logging out replaces the current page in the history, so Back needs an earlier one to return to.
-  await page.goto("/?opened=again");
+  await page.goto("/home?opened=again");
   await expectHomePageOf(page, EMAIL);
   await page.getByRole("button", { name: "Log out" }).click();
   await expectLoginPage(page);
@@ -112,6 +133,7 @@ async function submitForm(
 }
 
 async function expectHomePageOf(page: Page, email: string) {
+  await expect(page).toHaveURL(/\/home(\?|$)/);
   await expect(page.getByText(email)).toBeVisible();
   await expect(page.getByText("Role: viewer")).toBeVisible();
 }
