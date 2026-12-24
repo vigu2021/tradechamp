@@ -2,7 +2,7 @@
 
 import { type ComponentProps, useEffect, useState } from "react";
 
-import { FormField } from "@/components/form-field";
+import { FormField } from "@/components/forms/form-field";
 
 type PasswordFieldProps = Omit<
   ComponentProps<typeof FormField>,

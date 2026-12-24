@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 
-import { BackButtonGuard } from "@/components/back-button-guard";
-import { SiteHeader } from "@/components/site-header";
+import { BackButtonGuard } from "@/components/layout/back-button-guard";
+import { SiteHeader } from "@/components/layout/site-header";
 import { LogoutButton } from "@/features/auth/components/logout-button";
 import { getCurrentUser } from "@/features/auth/current-user";
 import {

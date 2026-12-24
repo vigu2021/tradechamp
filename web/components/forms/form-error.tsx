@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { AlertIcon } from "@/components/alert-icon";
+import { AlertIcon } from "@/components/icons/alert-icon";
 
 /** An error about the whole form, not one field. Always render it: screen readers only announce an alert that was
  * on the page before its text. */

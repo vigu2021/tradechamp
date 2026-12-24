@@ -1,6 +1,6 @@
 import { type ComponentProps, type ReactNode, useId } from "react";
 
-import { AlertIcon } from "@/components/alert-icon";
+import { AlertIcon } from "@/components/icons/alert-icon";
 
 type FormFieldProps = ComponentProps<"input"> & {
   label: string;

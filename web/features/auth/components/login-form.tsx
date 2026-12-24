@@ -2,11 +2,10 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-
-import { FormField } from "@/components/form-field";
-import { PasswordField } from "@/components/password-field";
-import { FormError } from "@/features/auth/components/form-error";
-import { SubmitButton } from "@/features/auth/components/submit-button";
+import { FormError } from "@/components/forms/form-error";
+import { FormField } from "@/components/forms/form-field";
+import { PasswordField } from "@/components/forms/password-field";
+import { SubmitButton } from "@/components/forms/submit-button";
 import { EMAIL_SCHEMA, showSubmitError } from "@/features/auth/form-helpers";
 import { useLogIn } from "@/features/auth/hooks";
 import { LoginRequest } from "@/lib/api/generated";

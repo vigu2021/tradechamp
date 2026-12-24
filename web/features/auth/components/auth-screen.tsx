@@ -7,7 +7,7 @@ import { ExampleChart } from "@/components/example-signal/example-chart";
 import { ExampleTicket } from "@/components/example-signal/example-ticket";
 import { ENDS_AT, momentAt } from "@/components/example-signal/timeline";
 import { useExampleClock } from "@/components/example-signal/use-example-clock";
-import { SiteHeader } from "@/components/site-header";
+import { SiteHeader } from "@/components/layout/site-header";
 
 /**
  * What the login and signup pages share: a card with the example's ticket and the form, next to the example graph.

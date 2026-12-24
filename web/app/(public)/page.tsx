@@ -1,5 +1,5 @@
 import { ExamplePanel } from "@/components/example-signal/example-panel";
-import { SiteHeader } from "@/components/site-header";
+import { SiteHeader } from "@/components/layout/site-header";
 
 export default function LandingPage() {
   return (

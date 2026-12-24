@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { PasswordField } from "@/components/password-field";
+import { PasswordField } from "@/components/forms/password-field";
 
 const RULE = "Use 12 to 128 characters.";
 const ERROR = "Enter your password.";
