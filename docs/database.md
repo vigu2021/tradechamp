@@ -21,7 +21,7 @@ erDiagram
 | Key | Type | Value | Expires |
 |---|---|---|---|
 | `session:<token_hash>` | hash | `user_id`, `created_at` | 7 days |
-| `user:<user_id>:sessions` | sorted set | the user's `token_hash`es, each scored by its expiry time in milliseconds, the same moment the session expires (for "log out everywhere"); expired entries pruned on every login, then the oldest logged out past 20 | as long as its longest session |
+| `user:<user_id>:sessions` | sorted set | the user's `token_hash`es, each scored by its expiry time in milliseconds, the same moment the session expires; expired entries pruned on every login, then the oldest logged out past 20 | as long as its longest session |
 | `login_attempts:ip:<ip>` | counter | recent login attempts from that IP | 15 minutes after the first attempt |
 | `login_attempts:email_and_ip:<email_hash>:<ip>` | counter | recent login attempts for that email from that IP (not counted if the IP is over its limit; cleared on success) | 15 minutes after the first attempt |
 | `login_attempts:email:<email_hash>` | counter | recent login attempts for that email from all IPs (not counted if an earlier counter refused the attempt) | 15 minutes after the first attempt |

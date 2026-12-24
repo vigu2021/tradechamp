@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 
-import { FormField } from "@/features/auth/components/form-field";
+import { FormField } from "@/components/form-field";
 import { EMAIL_SCHEMA, showSubmitError } from "@/features/auth/form-helpers";
 import { useLogIn } from "@/features/auth/hooks";
 import { LoginRequest } from "@/lib/api/generated";

@@ -103,7 +103,7 @@ web/
 │   ├── query-keys.ts   #   its TanStack Query keys
 │   ├── hooks.ts        #   its hooks; a long one can move to its own file
 │   └── components/     #   its components (login-form.tsx)
-├── components/         # shared UI that more than one feature uses (none yet)
+├── components/         # shared UI, not tied to one feature (form-field.tsx, back-button-guard.tsx)
 ├── hooks/              # shared hooks that more than one feature uses (none yet)
 ├── lib/                # plumbing with no business rules, like the backend's app/core/
 │   ├── api/            #   apiFetch, apiSend, serverFetch, their errors, and the generated API types and schemas (generated/)
@@ -122,7 +122,7 @@ web/
 Where things go:
 
 - **Pages only compose.** A page renders feature components; the calls, keys, hooks and components live in the feature.
-- **Shared only when shared.** A component, hook or helper starts inside its feature, and moves to the root `components/` or `hooks/` once a second feature needs it.
+- **Shared only when shared.** A component, hook or helper starts inside its feature, and moves to the root `components/` or `hooks/` once a second feature needs it. One that has nothing to do with its feature, like a form field, goes there from the start.
 - **Imports go one way.** `app/` imports `features/`; features import `lib/`, `components/` and `hooks/`. Features never import each other.
 - **Server data goes through TanStack Query.** A feature's hook calls its `api.ts` with the query's `signal`, so leaving a page cancels the call. Failed queries retry only when the failure may be temporary: no answer, a 500 or above without the error schema, or `service_unavailable`.
 - **Files:** kebab-case names, tests in `tests/` at the same path as the code (`tests/features/auth/components/logout-button.test.tsx`), newspaper order inside each file.

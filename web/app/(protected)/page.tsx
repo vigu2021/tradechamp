@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 
-import { BackButtonGuard } from "@/features/auth/components/back-button-guard";
+import { BackButtonGuard } from "@/components/back-button-guard";
 import { LogoutButton } from "@/features/auth/components/logout-button";
 import { getCurrentUser } from "@/features/auth/current-user";
 import {
