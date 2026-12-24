@@ -90,7 +90,6 @@ Read from environment variables or `backend/.env` (gitignored); see `.env.exampl
 | `POST /auth/signup` | Create a viewer account and log in. 409 `email_taken` if the email has an account; 429 `too_many_attempts` after 10 signups per IP in an hour |
 | `POST /auth/login` | Log in. 401 `invalid_credentials`; 429 `too_many_attempts` after, in 15 minutes, 20 tries from one IP, 5 for one email from one IP, or 50 for one email from all IPs. A try that fails with 503 doesn't count |
 | `POST /auth/logout` | End this browser's session. Works even if it already ended |
-| `POST /auth/logout-all` | End every session of the logged-in user |
 | `GET /auth/me` | The logged-in user, or 401 `not_authenticated` |
 
 - The session travels in the `__Host-tradechamp_session` cookie (`Secure`, `HttpOnly`, `SameSite=Lax`, 7 days from login); the `__Host-` prefix stops other subdomains from planting one. With `SESSION_COOKIE_SECURE=false` (local plain HTTP, where browsers refuse that prefix) it is `tradechamp_session`. A user keeps at most 20 sessions: a new login logs out the oldest. Logging in or signing up again ends the browser's previous session. Valkey stores only the token's SHA-256, so a leaked Valkey copy can't be used to log in. Keys: `docs/database.md`.

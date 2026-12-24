@@ -12,7 +12,7 @@ from tests.helpers import ORIGIN_HEADERS
 
 pytestmark = pytest.mark.anyio
 
-PRODUCTION_OPERATION_IDS: Final = ["auth-login", "auth-logout", "auth-logout_all", "auth-me", "auth-signup", "health-health"]
+PRODUCTION_OPERATION_IDS: Final = ["auth-login", "auth-logout", "auth-me", "auth-signup", "health-health"]
 
 
 async def test_startup_and_shutdown_pass_through_every_layer(api: FastAPI) -> None:

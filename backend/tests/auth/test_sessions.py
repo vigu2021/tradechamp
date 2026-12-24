@@ -11,7 +11,6 @@ from app.auth.sessions import (
     MAX_SESSIONS_PER_USER,
     SESSION_LIFETIME_SECONDS,
     create_login_session,
-    delete_all_login_sessions,
     delete_login_session,
     find_login_session_user_id,
 )
@@ -66,23 +65,6 @@ async def test_parallel_deletes_of_one_session_report_it_ended_once(valkey_clien
         assert sorted(reported_user_ids, key=str) == [USER_ID, None, None]
 
 
-async def test_deleting_all_sessions_ends_every_one(valkey_client: Redis) -> None:
-    session_tokens = [await create_login_session(valkey_client, USER_ID) for _ in range(3)]
-
-    ended_sessions = await delete_all_login_sessions(valkey_client, USER_ID)
-
-    assert ended_sessions == len(session_tokens)
-    assert [await find_login_session_user_id(valkey_client, session_token) for session_token in session_tokens] == [None] * 3
-    assert await valkey_client.exists(INDEX_KEY) == 0
-
-
-async def test_deleting_all_sessions_counts_only_sessions_that_still_existed(valkey_client: Redis) -> None:
-    await create_login_session(valkey_client, USER_ID)
-    await valkey_client.zadd(INDEX_KEY, {"expired-not-yet-pruned": (time.time() - 60) * 1000})
-
-    assert await delete_all_login_sessions(valkey_client, USER_ID) == 1
-
-
 async def test_a_new_session_prunes_expired_entries_from_the_index(valkey_client: Redis) -> None:
     await valkey_client.zadd(INDEX_KEY, {"long-expired-session": (time.time() - 60) * 1000})
 
@@ -130,33 +112,13 @@ async def test_a_new_session_never_shortens_the_index_expiry(valkey_client: Redi
     assert await valkey_client.pexpiretime(INDEX_KEY) == later_than_any_new_session_ms
 
 
-async def test_logging_out_everywhere_while_logging_in_leaves_no_session_outside_the_index(valkey_client: Redis) -> None:
-    """Every surviving session must be in the index, or a later "log out everywhere" would miss it.
-
-    Zero survivors is fine: "log out everywhere" may run after every login.
-    """
-    for _ in range(RACE_ROUNDS):
-        async with anyio.create_task_group() as task_group:
-            for _ in range(3):
-                task_group.start_soon(create_login_session, valkey_client, USER_ID)
-            task_group.start_soon(delete_all_login_sessions, valkey_client, USER_ID)
-            for _ in range(3):
-                task_group.start_soon(create_login_session, valkey_client, USER_ID)
-
-        surviving_session_keys = await _keys_matching(valkey_client, "session:*")
-        for session_key in surviving_session_keys:
-            assert await valkey_client.zscore(INDEX_KEY, session_key.removeprefix("session:")) is not None
-
-
-async def test_the_scripts_find_sessions_by_the_prefix_python_uses(valkey_client: Redis, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_script_finds_sessions_by_the_prefix_python_uses(valkey_client: Redis, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sessions, "SESSION_KEY_PREFIX", "renamed_session:")
 
     for _ in range(MAX_SESSIONS_PER_USER + 1):
         await create_login_session(valkey_client, USER_ID)
-    assert len(await _keys_matching(valkey_client, "renamed_session:*")) == MAX_SESSIONS_PER_USER
 
-    assert await delete_all_login_sessions(valkey_client, USER_ID) == MAX_SESSIONS_PER_USER
-    assert await _keys_matching(valkey_client, "*") == []
+    assert len(await _keys_matching(valkey_client, "renamed_session:*")) == MAX_SESSIONS_PER_USER
 
 
 async def _keys_matching(valkey_client: Redis, pattern: str) -> list[str]:

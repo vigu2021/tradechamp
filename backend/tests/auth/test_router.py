@@ -275,19 +275,6 @@ async def test_logout_ends_the_session_and_works_twice(client: httpx2.AsyncClien
     assert_error(await client.get("/auth/me"), 401, "not_authenticated")
 
 
-async def test_logout_all_ends_every_session_of_the_user(client: httpx2.AsyncClient) -> None:
-    await _sign_up(client, EMAIL, PASSWORD)
-    first_token = client.cookies[SESSION_COOKIE_NAME]
-    client.cookies.clear()
-    await _log_in(client, EMAIL, PASSWORD)
-
-    response = await client.post("/auth/logout-all", headers=ORIGIN_HEADERS)
-
-    assert response.status_code == 204
-    client.cookies.set(SESSION_COOKIE_NAME, first_token)
-    assert_error(await client.get("/auth/me"), 401, "not_authenticated")
-
-
 async def test_logging_in_again_ends_the_previous_session(client: httpx2.AsyncClient, valkey_client: Redis) -> None:
     """The browser's cookie is replaced, so nothing else could ever end the previous session."""
     user_id = (await _sign_up(client, EMAIL, PASSWORD)).json()["id"]
@@ -410,7 +397,6 @@ async def test_the_login_check_leaves_the_routes_session_untouched_and_is_never_
         ("/auth/signup", "post", {"403", "409", "422", "429", "503"}),
         ("/auth/login", "post", {"401", "403", "422", "429", "503"}),
         ("/auth/logout", "post", {"403", "503"}),
-        ("/auth/logout-all", "post", {"401", "403", "503"}),
         ("/auth/me", "get", {"401", "503"}),
     ],
 )
@@ -423,10 +409,6 @@ async def test_the_api_docs_show_the_real_error_shape(api: FastAPI, path: str, m
     for entry in json_errors.values():
         assert entry["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/ErrorBody"}
     assert documented_errors[PLAIN_TEXT_ERROR_STATUS]["content"] == {"text/plain": {"schema": {"type": "string"}}}
-
-
-async def test_logout_all_needs_a_login(client: httpx2.AsyncClient) -> None:
-    assert_error(await client.post("/auth/logout-all", headers=ORIGIN_HEADERS), 401, "not_authenticated")
 
 
 async def test_admin_routes_refuse_viewers_and_accept_admins(client: httpx2.AsyncClient, database_session: AsyncSession) -> None:
