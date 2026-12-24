@@ -1,6 +1,7 @@
 """Shared test values and assertions."""
 
 import os
+import re
 from pathlib import Path
 from typing import Any, Final, Protocol
 from urllib.parse import urlsplit
@@ -44,43 +45,62 @@ def make_test_settings() -> Settings:
     """Settings for tests: every setting is read with a `TEST_` prefix (`TEST_DATABASE_URL`, `TEST_VALKEY_URL`),
     so the dev values in `backend/.env` are never used.
 
-    Raises `ValueError` unless `TEST_DATABASE_URL` is on the compose Postgres (`127.0.0.1:5432`), names a database
-    ending in `_test` and has no query options (`?dbname=` would override the name), and `PGHOSTADDR` is unset (it
-    would override the host), since tests drop its tables; and unless `TEST_VALKEY_URL` is the compose valkey-test
-    (`127.0.0.1:6382`), since tests empty it.
+    Raises `ValueError` unless the database's name ends in `_test`, the Valkey database is 0 (the end-to-end tests
+    use 1), and both pass `refuse_unsafe_stores`: tests drop the tables and empty the Valkey database.
     """
     test_settings = Settings(_env_prefix="TEST_", web_origin=WEB_ORIGIN, session_cookie_secure=False)
-    test_database_url = make_url(test_settings.database_url.get_secret_value())
-    database_name = test_database_url.database or ""
-    if not database_name.endswith("_test") or test_database_url.query:
-        message = f"TEST_DATABASE_URL must name a database ending in _test, with no query options; got {database_name!r}"
+    refuse_unsafe_stores(test_settings, env_prefix="TEST_", database_name_pattern=r".*_test", valkey_database=0)
+    return test_settings
+
+
+def refuse_unsafe_stores(settings: Settings, *, env_prefix: str, database_name_pattern: str, valkey_database: int) -> None:
+    """Check the settings name stores that may be wiped. `env_prefix` only names the settings in the errors.
+
+    Raises `ValueError` unless the database is on the compose Postgres (`127.0.0.1:5432`) with a name fully matching
+    the pattern, `PGHOSTADDR` is unset (it would override the host), and Valkey is the compose valkey-test
+    (`127.0.0.1:6382`) with that database number. Neither URL may have query options: `?dbname=` and `?db=` would
+    override what was checked.
+    """
+    database_url = make_url(settings.database_url.get_secret_value())
+    database_name = database_url.database or ""
+    if not re.fullmatch(database_name_pattern, database_name) or database_url.query:
+        message = (
+            f"{env_prefix}DATABASE_URL must name a database matching {database_name_pattern}, with no query options; got {database_name!r}"
+        )
         raise ValueError(message)
-    test_database_address = (test_database_url.host, test_database_url.port)
-    if test_database_address not in TEST_DATABASE_ADDRESSES:
-        message = f"TEST_DATABASE_URL must be on the compose Postgres (127.0.0.1:5432); got {test_database_address}"
+    database_address = (database_url.host, database_url.port)
+    if database_address not in TEST_DATABASE_ADDRESSES:
+        message = f"{env_prefix}DATABASE_URL must be on the compose Postgres (127.0.0.1:5432); got {database_address}"
         raise ValueError(message)
     if "PGHOSTADDR" in os.environ:
-        message = "Unset PGHOSTADDR: Postgres's client library connects there instead of to TEST_DATABASE_URL's host"
+        message = f"Unset PGHOSTADDR: Postgres's client library connects there instead of to {env_prefix}DATABASE_URL's host"
         raise ValueError(message)
-    test_valkey_url = urlsplit(test_settings.valkey_url.get_secret_value())
-    test_valkey_address = (test_valkey_url.scheme, test_valkey_url.hostname, test_valkey_url.port)
-    if test_valkey_address not in TEST_VALKEY_ADDRESSES:
-        message = f"TEST_VALKEY_URL must be the compose valkey-test (redis://127.0.0.1:6382); got {test_valkey_address}"
+
+    valkey_url = urlsplit(settings.valkey_url.get_secret_value())
+    valkey_address = (valkey_url.scheme, valkey_url.hostname, valkey_url.port)
+    if valkey_address not in TEST_VALKEY_ADDRESSES:
+        message = f"{env_prefix}VALKEY_URL must be the compose valkey-test (redis://127.0.0.1:6382); got {valkey_address}"
         raise ValueError(message)
-    return test_settings
+    if valkey_url.path != f"/{valkey_database}" or valkey_url.query:
+        message = f"{env_prefix}VALKEY_URL must end in /{valkey_database}, with no query options; got {valkey_url.path!r}"
+        raise ValueError(message)
 
 
 async def refuse_a_valkey_that_saves_to_disk(valkey_client: Redis) -> None:
     """Raises `RuntimeError` unless both ways of saving to disk are off, as in valkey-test: tests empty it."""
     persistence = await valkey_client.config_get("appendonly", "save")
     if persistence != {"appendonly": "no", "save": ""}:
-        message = "TEST_VALKEY_URL must point at the memory-only valkey-test, which tests empty"
+        message = "Tests empty their Valkey, so it must be the memory-only valkey-test; this one saves to disk"
         raise RuntimeError(message)
 
 
 def alembic_config_for_test_database() -> Config:
     """Alembic's settings from `pyproject.toml`, pointed at the test database (see `migrations/env.py`)."""
-    return Config(toml_file=PYPROJECT_FILE, attributes={"database_url": make_test_settings().database_url})
+    return alembic_config_for(make_test_settings().database_url)
+
+
+def alembic_config_for(database_url: SecretStr) -> Config:
+    return Config(toml_file=PYPROJECT_FILE, attributes={"database_url": database_url})
 
 
 def assert_error(response: httpx2.Response, http_status: int, code: str) -> dict[str, Any]:

@@ -88,7 +88,22 @@ bun run test        # Vitest
 bun run build       # production build (needs BACKEND_URL)
 ```
 
-GitHub Actions runs the same checks, plus "are the generated API types current?" and "does a build without `BACKEND_URL` fail?", on every push to `master` and on every pull request that changes `web/` or `backend/openapi.json`: `.github/workflows/web.yml`, with Node from `.nvmrc` and Bun from `packageManager`. The check required for merging is `web-required`: it always runs, and passes only if the checks passed, or were skipped because the pull request doesn't touch the web app.
+GitHub Actions runs the same checks, plus "are the generated API types current?" and "does a build without `BACKEND_URL` fail?", on every push to `master` and on every pull request that changes `web/` or `backend/openapi.json`: the `web` job in `.github/workflows/ci.yml`, with Node from `.nvmrc` and Bun from `packageManager`.
+
+## End-to-end tests
+
+Playwright opens a real browser and uses the app like a person would: sign up, log in, log out, press Back (`e2e/`). Keep them few, for the journeys that matter most; details belong in Vitest.
+
+```bash
+docker compose up -d --wait                           # from the repo root
+bunx playwright install --only-shell chromium         # once, and after upgrading Playwright
+bun run e2e                                           # add --headed to watch (needs the full browser: leave out --only-shell above)
+```
+
+- It builds the app and starts its own web server (port 3100) and backend (port 8100), so your dev servers can keep running. The addresses are in `playwright.config.ts`.
+- It has its own stores, emptied before each run, so your data is never touched. A Postgres volume from before `tradechamp_e2e` was added to `compose.yaml` needs it created once: `docker compose exec postgres createdb --username tradechamp tradechamp_e2e`.
+- It leaves `.next` holding a build that calls port 8100: run `bun run build` again before `bun run start`.
+- When a test fails, `bunx playwright show-trace` with the printed path steps through what the browser saw. In CI, download `playwright-report` from the run's page.
 
 ## Layout
 
@@ -97,6 +112,7 @@ web/
 ├── app/                # routes only: layout.tsx, providers.tsx, pages; pages stay thin
 │   ├── (public)/       #   pages anyone can open: login, signup
 │   └── (protected)/    #   pages that need a login: home
+├── e2e/                # end-to-end tests (Playwright)
 ├── proxy.ts            # sends visitors without a session cookie to /login
 ├── features/<name>/    # one folder per feature, like the backend's app/<feature>/
 │   ├── api.ts          #   its calls, through apiFetch, typed with the generated types

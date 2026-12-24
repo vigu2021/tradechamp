@@ -12,7 +12,7 @@ tradechamp/
 ├── web/           # Next.js web app: Bun, TypeScript (see web/README.md)
 ├── docs/          # database.md: tables, Valkey keys and data rules
 ├── compose.yaml   # local Postgres, Valkey and valkey-test (used by CI too)
-└── .github/       # CI workflows
+└── .github/       # the CI workflow
 ```
 
 ## Quick start
@@ -29,7 +29,9 @@ Then follow `backend/README.md` to run the API on http://localhost:8000, and `we
 
 Each part has its own checks: lint, format, types and tests for the backend (with a coverage floor), and lint, types, tests and a production build for the web app. The commands are in each README.
 
-GitHub Actions runs them on every pull request that touches that part, and on every push to `master`. Merging needs `backend-required` and `web-required`, which pass only if the checks passed or were skipped because nothing relevant changed.
+End-to-end tests then try the whole app in a real browser, with stores of their own: `bun run e2e` in `web/` (see `web/README.md`).
+
+GitHub Actions runs a part's checks on every pull request that touches it, the end-to-end tests when either part changed, and everything on every push to `master` (`.github/workflows/ci.yml`). Merging needs `ci-required`, which passes only if each of them passed, or was skipped because nothing relevant changed.
 
 ## Operations
 

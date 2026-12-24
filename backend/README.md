@@ -143,7 +143,9 @@ uv run pytest              # tests, with branch coverage of app/ (fails below 95
 
 `pytest` lists the lines no test runs, and any warning fails its test, so a deprecation shows up when a library is upgraded.
 
-GitHub Actions runs the same checks (format with `--check`) on every push to `master` and on every pull request that changes `backend/` or `compose.yaml`: `.github/workflows/backend.yml`. It starts Postgres and valkey-test with `docker compose`, the same as local development. The check required for merging is `backend-required`: it always runs, and passes only if the checks passed, or were skipped because the pull request doesn't touch the backend.
+GitHub Actions runs the same checks (format with `--check`) on every push to `master` and on every pull request that changes `backend/` or `compose.yaml`: the `backend` job in `.github/workflows/ci.yml`. It starts Postgres and valkey-test with `docker compose`, the same as local development.
+
+The end-to-end tests run this backend too, with their own database (`tradechamp_e2e`) and Valkey database 1 on `valkey-test`; pytest uses `tradechamp_test` and Valkey database 0, so neither wipes the other. `tests/e2e/reset.py` empties theirs before each run. How to run them: `web/README.md`.
 
 ## Layout
 
@@ -160,6 +162,7 @@ backend/
 ├── openapi.json        # the API's schema, written by `export-openapi`; the web generates its types from it
 ├── tests/              # pytest tests, mirroring app/
 │   ├── conftest.py     # fixtures: `client` (async HTTP client), test-only routes
+│   ├── e2e/            # reset.py: empties the browser tests' stores and adds their account
 │   └── helpers.py      # shared test values and assertions
 ├── pyproject.toml      # dependencies and tool settings
 └── uv.lock             # exact dependency versions (managed by uv, don't edit)
