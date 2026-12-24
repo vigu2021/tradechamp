@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from app.auth import service
 from app.auth.dependencies import SECURE_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME, SessionCookieWriter
 from app.auth.passwords import hash_password, password_matches
-from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL_AND_IP, MAX_SIGNUPS_PER_IP
+from app.auth.rate_limit import ATTEMPT_WINDOW_SECONDS, MAX_ATTEMPTS_PER_EMAIL_AND_IP, MAX_SIGNUPS_PER_IP, SIGNUP_WINDOW_SECONDS
 from app.auth.sessions import MAX_SESSIONS_PER_USER, create_login_session, find_login_session_user_id
 from app.core.config import Settings
 from app.core.errors.codes import AppError, CoreError
@@ -62,7 +62,10 @@ async def test_signup_is_refused_past_the_signups_allowed_per_ip(client: httpx2.
     for signup_number in range(MAX_SIGNUPS_PER_IP):
         await _sign_up(client, f"user{signup_number}@example.com", PASSWORD)
 
-    assert_error(await _sign_up(client, EMAIL, PASSWORD), 429, "too_many_attempts")
+    response = await _sign_up(client, EMAIL, PASSWORD)
+
+    assert_error(response, 429, "too_many_attempts")
+    assert 0 < int(response.headers["Retry-After"]) <= SIGNUP_WINDOW_SECONDS
     assert await database_session.scalar(select(User.id).where(User.email == EMAIL)) is None
 
 
@@ -142,7 +145,10 @@ async def test_login_is_blocked_after_too_many_attempts_even_with_the_right_pass
     for _ in range(MAX_ATTEMPTS_PER_EMAIL_AND_IP):
         await _log_in(client, EMAIL, "the wrong password")
 
-    assert_error(await _log_in(client, EMAIL, PASSWORD), 429, "too_many_attempts")
+    response = await _log_in(client, EMAIL, PASSWORD)
+
+    assert_error(response, 429, "too_many_attempts")
+    assert 0 < int(response.headers["Retry-After"]) <= ATTEMPT_WINDOW_SECONDS
 
 
 async def test_logins_while_postgres_is_unreachable_count_no_attempts(open_client_with: OpenClient, valkey_client: Redis) -> None:

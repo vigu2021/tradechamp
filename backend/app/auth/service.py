@@ -43,9 +43,10 @@ async def sign_up(database_session: AsyncSession, valkey_client: Redis, *, email
     `AuthError.TOO_MANY_ATTEMPTS`.
     """
     # Count the attempt first, so a flood of signups is refused before the slow password hash.
-    if not await reserve_signup_attempt(valkey_client, ip=browser.ip):
-        log.info("signup_blocked", ip=browser.ip)
-        raise AppError(AuthError.TOO_MANY_ATTEMPTS)
+    retry_after_seconds = await reserve_signup_attempt(valkey_client, ip=browser.ip)
+    if retry_after_seconds is not None:
+        log.info("signup_blocked", ip=browser.ip, retry_after_seconds=retry_after_seconds)
+        raise AppError(AuthError.TOO_MANY_ATTEMPTS, retry_after_seconds=retry_after_seconds)
 
     password_hash = await hash_password(password)
     user = await create_user(database_session, email=email, password_hash=password_hash, role=Role.VIEWER)
@@ -74,9 +75,9 @@ async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email:
 
     # Count the attempt first, so parallel attempts can't all slip under the limit.
     login_attempt = await reserve_login_attempt(valkey_client, email=normalized_email, ip=browser.ip)
-    if not login_attempt.allowed:
-        log.info("login_blocked", ip=browser.ip)
-        raise AppError(AuthError.TOO_MANY_ATTEMPTS)
+    if refusal := login_attempt.refusal:
+        log.info("login_blocked", ip=browser.ip, full_counter=refusal.full_counter, retry_after_seconds=refusal.retry_after_seconds)
+        raise AppError(AuthError.TOO_MANY_ATTEMPTS, retry_after_seconds=refusal.retry_after_seconds)
 
     # If the password couldn't be checked (an outage, a bug), take the attempt back so nobody gets locked out.
     try:

@@ -2,7 +2,9 @@
 
 import hashlib
 import ipaddress
+import math
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
@@ -19,11 +21,29 @@ RESERVE_LOGIN_ATTEMPT_SCRIPT: Final = (Path(__file__).parent / "lua" / "reserve_
 TAKE_BACK_LOGIN_ATTEMPT_SCRIPT: Final = (Path(__file__).parent / "lua" / "take_back_login_attempt.lua").read_text()
 
 
+class LoginCounter(StrEnum):
+    """What login tries are counted by, in the order of the counters in `reserve_login_attempt.lua`."""
+
+    IP = "ip"
+    EMAIL_AND_IP = "email_and_ip"
+    EMAIL = "email"
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """Why an attempt was refused: the counter that is full, and how long until it resets. If several are full, it's
+    the one with the longest wait, since the attempt stays blocked until they have all reset."""
+
+    full_counter: LoginCounter
+    retry_after_seconds: int
+
+
 @dataclass(frozen=True)
 class LoginAttempt:
-    """One counted attempt, with the window it was counted in for each counter, so a take-back stays in it."""
+    """One attempt: its refusal, if it was refused, and the window it was counted in for each counter, so a
+    take-back stays in it."""
 
-    allowed: bool
+    refusal: Refusal | None
     ip_window_ends_at_ms: int
     email_and_ip_window_ends_at_ms: int
     email_window_ends_at_ms: int
@@ -33,15 +53,24 @@ async def reserve_login_attempt(valkey_client: Redis, *, email: str, ip: str) ->
     """Count one login attempt, before the password is checked, so parallel attempts can't all slip under the limit.
 
     The tight limit is per email and IP, so a stranger only locks themselves out; the looser email-wide limit stops
-    guessing spread across IPs. A refused attempt never counts against the email counters.
+    guessing spread across IPs. A refused attempt never counts against the email counters. If several counters
+    are full, the refusal carries the one with the longest wait.
     """
     reserve_script = valkey_client.register_script(RESERVE_LOGIN_ATTEMPT_SCRIPT)
-    allowed, ip_window_ends_at_ms, email_and_ip_window_ends_at_ms, email_window_ends_at_ms = await reserve_script(
+    allowed, waits_ms, window_ends_at_ms = await reserve_script(
         keys=_login_keys(email, ip),
         args=[MAX_ATTEMPTS_PER_IP, MAX_ATTEMPTS_PER_EMAIL_AND_IP, MAX_ATTEMPTS_PER_EMAIL, ATTEMPT_WINDOW_SECONDS],
     )
+
+    # Refused: name the full counter with the longest wait, since trying again before then can't work.
+    refusal = None
+    if not allowed:
+        longest_wait_ms, full_counter = max(zip(waits_ms, LoginCounter, strict=True))
+        refusal = Refusal(full_counter=full_counter, retry_after_seconds=whole_seconds_to_wait(longest_wait_ms))
+
+    ip_window_ends_at_ms, email_and_ip_window_ends_at_ms, email_window_ends_at_ms = window_ends_at_ms
     return LoginAttempt(
-        allowed=allowed == 1,
+        refusal=refusal,
         ip_window_ends_at_ms=ip_window_ends_at_ms,
         email_and_ip_window_ends_at_ms=email_and_ip_window_ends_at_ms,
         email_window_ends_at_ms=email_window_ends_at_ms,
@@ -62,8 +91,9 @@ async def take_back_login_attempt(valkey_client: Redis, login_attempt: LoginAtte
     )
 
 
-async def reserve_signup_attempt(valkey_client: Redis, *, ip: str) -> bool:
-    """Count one signup attempt for the IP, before the password is hashed. False if over `MAX_SIGNUPS_PER_IP`.
+async def reserve_signup_attempt(valkey_client: Redis, *, ip: str) -> int | None:
+    """Count one signup attempt for the IP, before the password is hashed. Returns None if it's allowed, or the
+    seconds to wait if it's over `MAX_SIGNUPS_PER_IP`.
 
     Every attempt counts, successful or not: this limits how fast accounts are created, not password guessing.
     The window starts at the first attempt; counting and starting it are one step (MULTI/EXEC).
@@ -71,8 +101,17 @@ async def reserve_signup_attempt(valkey_client: Redis, *, ip: str) -> bool:
     async with valkey_client.pipeline(transaction=True) as pipeline:
         pipeline.incr(_signup_ip_key(ip))
         pipeline.expire(_signup_ip_key(ip), SIGNUP_WINDOW_SECONDS, nx=True)
-        signup_attempts, _ = await pipeline.execute()
-    return signup_attempts <= MAX_SIGNUPS_PER_IP
+        pipeline.pttl(_signup_ip_key(ip))
+        signup_attempts, _, wait_ms = await pipeline.execute()
+
+    if signup_attempts <= MAX_SIGNUPS_PER_IP:
+        return None
+    return whole_seconds_to_wait(wait_ms)
+
+
+def whole_seconds_to_wait(wait_ms: int) -> int:
+    """Rounded up, and at least 1, so trying again after this long is never too early."""
+    return max(1, math.ceil(wait_ms / 1000))
 
 
 def _login_keys(email: str, ip: str) -> list[str]:

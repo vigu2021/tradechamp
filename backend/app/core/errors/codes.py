@@ -32,10 +32,12 @@ class CoreError(ErrorCode):
 
 
 class AppError(Exception):
-    """The one exception the app raises on purpose. Handlers turn it into the error shape."""
+    """The one exception the app raises on purpose. Handlers turn it into the error shape, and send
+    `retry_after_seconds`, if given, as the `Retry-After` header."""
 
-    def __init__(self, error_code: ErrorCode) -> None:
+    def __init__(self, error_code: ErrorCode, *, retry_after_seconds: int | None = None) -> None:
         self.error_code = error_code
+        self.retry_after_seconds = retry_after_seconds
         super().__init__(error_code.code)
 
 

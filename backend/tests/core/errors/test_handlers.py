@@ -87,6 +87,7 @@ async def test_app_error_uses_its_code_and_default_message(client: httpx2.AsyncC
     error_object = assert_error(response, 404, "not_found")
     assert error_object["message"] == "Not found."
     assert "fields" not in error_object
+    assert "Retry-After" not in response.headers
 
 
 async def test_unexpected_error_returns_internal_error_without_details(client: httpx2.AsyncClient) -> None:
