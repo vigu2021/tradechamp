@@ -32,16 +32,30 @@ describe.each([
     call: logIn,
     passwordAutoComplete: "current-password",
     passwordError: "Enter your password.",
+    busyLabel: "Logging in...",
   },
   {
     Form: SignupForm,
     call: signUp,
     passwordAutoComplete: "new-password",
     passwordError: "Use 12 to 128 characters.",
+    busyLabel: "Signing up...",
   },
-])("$Form.name", ({ Form, call, passwordAutoComplete, passwordError }) => {
+])("$Form.name", ({
+  Form,
+  call,
+  passwordAutoComplete,
+  passwordError,
+  busyLabel,
+}) => {
   beforeEach(() => {
     renderWithQueryClient(<Form />);
+  });
+
+  it("starts without any error", () => {
+    for (const alert of screen.getAllByRole("alert")) {
+      expect(alert.childElementCount).toBe(0);
+    }
   });
 
   it("sends the trimmed email and the password, then loads the home page", async () => {
@@ -66,6 +80,7 @@ describe.each([
     fireEvent.click(submitButton());
     await waitFor(() => expect(call).toHaveBeenCalled());
     expect(submitButton().disabled).toBe(true);
+    expect(submitButton().textContent).toBe(busyLabel);
 
     await act(async () => answer.resolve(USER));
     await waitFor(() => expect(replace).toHaveBeenCalled());
@@ -153,6 +168,17 @@ describe.each([
     expect(emailInput().form?.method).toBe("post");
   });
 
+  it("hides a shown password while it's being sent", async () => {
+    vi.mocked(call).mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+    expect(passwordInput().type).toBe("text");
+
+    fillInAndSubmit(EMAIL, PASSWORD);
+
+    await waitFor(() => expect(call).toHaveBeenCalled());
+    expect(passwordInput().type).toBe("password");
+  });
+
   it("leaves checking emails to us, and tells password managers what to fill in", () => {
     expect(emailInput().form?.noValidate).toBe(true);
     expect(emailInput().autocomplete).toBe("email");
@@ -168,7 +194,11 @@ describe("the password", () => {
 
     fillInAndSubmit(EMAIL, SHORT_PASSWORD);
 
-    expect(await screen.findByText("Use 12 to 128 characters.")).toBeDefined();
+    // The rule is on the page from the start, so its text alone wouldn't show that the password was refused.
+    await waitFor(() =>
+      expect(passwordInput().getAttribute("aria-invalid")).toBe("true"),
+    );
+    expect(errorTextOf(passwordInput())).toBe("Use 12 to 128 characters.");
     expect(signUp).not.toHaveBeenCalled();
   });
 
@@ -208,7 +238,9 @@ function passwordInput(): HTMLInputElement {
 }
 
 function submitButton(): HTMLButtonElement {
-  return screen.getByRole("button");
+  return screen.getByRole("button", {
+    name: /^(Log in|Sign up|Logging in\.\.\.|Signing up\.\.\.)$/,
+  });
 }
 
 /** The error a screen reader reads out for this input. */

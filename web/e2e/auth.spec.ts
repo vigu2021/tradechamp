@@ -68,15 +68,15 @@ test("switching between the forms forgets the typed password", async ({
   page,
 }) => {
   await page.goto("/login");
-  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
 
   await page.getByRole("link", { name: "Create an account" }).click();
   await expect(page.getByRole("heading", { name: "Sign up" })).toBeVisible();
-  await page.getByRole("link", { name: "I already have an account" }).click();
+  await page.getByRole("link", { name: "Log in" }).click();
 
   await expectLoginPage(page);
   await expect(
-    page.getByLabel("Password").filter({ visible: true }),
+    page.getByLabel("Password", { exact: true }).filter({ visible: true }),
   ).toHaveValue("");
 });
 
@@ -128,7 +128,7 @@ async function submitForm(
   password: string,
 ) {
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: buttonName }).click();
 }
 

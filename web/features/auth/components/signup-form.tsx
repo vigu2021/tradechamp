@@ -4,6 +4,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 
 import { FormField } from "@/components/form-field";
+import { PasswordField } from "@/components/password-field";
+import { FormError } from "@/features/auth/components/form-error";
+import { SubmitButton } from "@/features/auth/components/submit-button";
 import { EMAIL_SCHEMA, showSubmitError } from "@/features/auth/form-helpers";
 import { useSignUp } from "@/features/auth/hooks";
 import {
@@ -13,7 +16,7 @@ import {
 } from "@/lib/api/generated";
 
 const SIGNUP_SCHEMA = SignupRequest.extend({ email: EMAIL_SCHEMA });
-const PASSWORD_ERROR = `Use ${signupRequestPasswordMin} to ${signupRequestPasswordMax} characters.`;
+const PASSWORD_RULE = `Use ${signupRequestPasswordMin} to ${signupRequestPasswordMax} characters.`;
 
 /** On success it loads the home page from scratch, so nothing from a previous user is kept. */
 export function SignupForm() {
@@ -21,6 +24,8 @@ export function SignupForm() {
   const { register, handleSubmit, setError, formState } =
     useForm<SignupRequest>({ resolver: zodResolver(SIGNUP_SCHEMA) });
   const { errors, isSubmitting, isSubmitSuccessful } = formState;
+  // Still busy after success, until the home page has loaded.
+  const isBusy = isSubmitting || isSubmitSuccessful;
 
   async function submit(signupRequest: SignupRequest) {
     try {
@@ -33,13 +38,10 @@ export function SignupForm() {
 
   return (
     // `post` and `noValidate`: see `LoginForm`.
-    <form
-      method="post"
-      noValidate
-      onSubmit={handleSubmit(submit)}
-      className="flex max-w-sm flex-col gap-4"
-    >
-      <h1 className="text-2xl font-bold">Sign up</h1>
+    <form method="post" noValidate onSubmit={handleSubmit(submit)}>
+      <h1 className="mb-3.5 text-3xl font-[520] tracking-[-0.03em] md:mb-5 md:text-[2rem]">
+        Sign up
+      </h1>
       <FormField
         {...register("email")}
         label="Email"
@@ -47,33 +49,39 @@ export function SignupForm() {
         autoComplete="email"
         error={errors.email && "Enter a valid email address."}
       />
-      <FormField
+      <PasswordField
         {...register("password")}
         label="Password"
-        type="password"
+        isBusy={isBusy}
         autoComplete="new-password"
-        error={errors.password && PASSWORD_ERROR}
+        hint={PASSWORD_RULE}
+        error={errors.password && PASSWORD_RULE}
       />
-      <p role="alert" className="text-red-600">
-        {errors.root?.message}{" "}
-        {errors.root?.type === "email_taken" && (
-          <a href="/login" className="underline">
-            Log in instead
-          </a>
+      <FormError>
+        {errors.root?.type === "email_taken" ? (
+          <>
+            {errors.root.message}{" "}
+            <a
+              href="/login"
+              className="-my-2.5 inline-block py-2.5 font-semibold underline underline-offset-4"
+            >
+              Log in instead
+            </a>
+          </>
+        ) : (
+          errors.root?.message
         )}
+      </FormError>
+      <SubmitButton label="Sign up" busyLabel="Signing up..." isBusy={isBusy} />
+      <p className="mt-3 text-[0.9375rem] text-soft">
+        Already have an account? {/* A plain link: see `LoginForm`. */}
+        <a
+          href="/login"
+          className="inline-block py-2.5 font-semibold text-ink underline decoration-edge underline-offset-4 hover:decoration-current"
+        >
+          Log in
+        </a>
       </p>
-      <button
-        type="submit"
-        // Still disabled after success, until the home page has loaded.
-        disabled={isSubmitting || isSubmitSuccessful}
-        className="rounded bg-black px-3 py-2 text-white disabled:opacity-50"
-      >
-        Sign up
-      </button>
-      {/* A plain link: see `LoginForm`. */}
-      <a href="/login" className="underline">
-        I already have an account
-      </a>
     </form>
   );
 }
