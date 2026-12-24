@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 
 import { CANDLES_WHILE_OPEN } from "@/components/example-signal/candles";
 import { ExampleCaption } from "@/components/example-signal/example-caption";
@@ -14,7 +14,8 @@ import { SiteHeader } from "@/components/layout/site-header";
  * what Tradechamp is about.
  */
 export function AuthScreen({ children }: { children: ReactNode }) {
-  const clock = useExampleClock({ oncePerTab: true });
+  const panelRef = useRef<HTMLElement>(null);
+  const clock = useExampleClock({ oncePerTab: true, panelRef });
   const moment = momentAt(clock, CANDLES_WHILE_OPEN);
   const glowFade = clock < ENDS_AT ? "transition-opacity duration-[1.4s]" : "";
 
@@ -24,7 +25,10 @@ export function AuthScreen({ children }: { children: ReactNode }) {
         <SiteHeader />
       </div>
 
-      <section className="hidden w-1/2 flex-col justify-center border-r border-line bg-panel pt-19 wide:flex">
+      <section
+        ref={panelRef}
+        className="hidden w-1/2 flex-col justify-center border-r border-line bg-panel pt-19 wide:flex"
+      >
         <div className="px-8">
           <p className="text-2xl font-medium tracking-tight">
             Better trades start with a plan.

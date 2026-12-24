@@ -49,6 +49,18 @@ describe("useExampleClock", () => {
     expect(frames.size).toBe(0);
   });
 
+  it("doesn't play in a hidden panel, and still plays once it's visible", () => {
+    const { result, unmount } = renderClock({
+      oncePerTab: true,
+      panelWidth: 0,
+    });
+    expect(result.current).toBe(ENDS_AT);
+    expect(frames.size).toBe(0);
+    unmount();
+
+    expect(renderClock({ oncePerTab: true }).result.current).toBe(0);
+  });
+
   it("doesn't play twice in a tab, even when left halfway", () => {
     const { unmount } = renderClock({ oncePerTab: true });
     playFor(1);
@@ -107,12 +119,19 @@ describe("useExampleClock", () => {
 
 function renderClock({
   oncePerTab = false,
+  panelWidth = 600,
   wrapper,
 }: {
   oncePerTab?: boolean;
+  panelWidth?: number;
   wrapper?: typeof StrictMode;
 } = {}) {
-  return renderHook(() => useExampleClock({ oncePerTab }), { wrapper });
+  const panel = document.createElement("div");
+  vi.spyOn(panel, "clientWidth", "get").mockReturnValue(panelWidth);
+  const panelRef = { current: panel };
+  return renderHook(() => useExampleClock({ oncePerTab, panelRef }), {
+    wrapper,
+  });
 }
 
 function playFor(seconds: number) {

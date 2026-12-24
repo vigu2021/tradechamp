@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { type RefObject, useLayoutEffect, useState } from "react";
 
 import { ENDS_AT } from "@/components/example-signal/timeline";
 
@@ -8,9 +8,16 @@ const LONGEST_STEP_SECONDS = 0.05;
 
 /**
  * Seconds since the example's animation started. It plays once and stops at `ENDS_AT`. It's there from the start
- * for visitors who asked for less motion and, with `oncePerTab`, when it has already played in this tab.
+ * for visitors who asked for less motion, when `panelRef` is hidden and, with `oncePerTab`, when it has already
+ * played in this tab.
  */
-export function useExampleClock({ oncePerTab }: { oncePerTab: boolean }) {
+export function useExampleClock({
+  oncePerTab,
+  panelRef,
+}: {
+  oncePerTab: boolean;
+  panelRef: RefObject<HTMLElement | null>;
+}) {
   // Always 0 at first, because the server can't know any of this. The effect corrects it as soon as React runs.
   const [clock, setClock] = useState(0);
 
@@ -18,7 +25,8 @@ export function useExampleClock({ oncePerTab }: { oncePerTab: boolean }) {
     const wantsLessMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
-    if (wantsLessMotion || (oncePerTab && hasPlayed())) {
+    const isHidden = panelRef.current?.clientWidth === 0;
+    if (wantsLessMotion || isHidden || (oncePerTab && hasPlayed())) {
       setClock(ENDS_AT);
       return;
     }
@@ -45,7 +53,7 @@ export function useExampleClock({ oncePerTab }: { oncePerTab: boolean }) {
     }
 
     return () => cancelAnimationFrame(frameId);
-  }, [oncePerTab]);
+  }, [oncePerTab, panelRef]);
 
   return clock;
 }

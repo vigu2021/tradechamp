@@ -50,14 +50,19 @@ test("the landing page draws its example, finished for visitors who want less mo
   await expectDrawing(page);
 });
 
-test("the login page draws its example next to the form, but not on a phone", async ({
+test("the login page draws its example in the left half, on wide screens only", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1100, height: 800 });
   await page.goto("/login");
   await expectDrawing(page);
 
-  await page.setViewportSize({ width: 375, height: 812 });
+  const formHalf = await page.getByRole("main").boundingBox();
+  expect(formHalf?.x).toBeCloseTo(550, 0);
+  expect(formHalf?.width).toBeCloseTo(550, 0);
+
+  await page.setViewportSize({ width: 1099, height: 800 });
 
   await expect(page.locator("canvas")).toBeHidden();
   await expect(page.getByLabel("Email")).toBeVisible();

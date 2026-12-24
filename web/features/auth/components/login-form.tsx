@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
+
 import { FormError } from "@/components/forms/form-error";
 import { FormField } from "@/components/forms/form-field";
 import { PasswordField } from "@/components/forms/password-field";
@@ -60,7 +61,7 @@ export function LoginForm() {
             unfinished login included. */}
         <a
           href="/signup"
-          className="inline-block py-2.5 font-semibold text-accent underline-offset-4 hover:underline"
+          className="inline-block py-2.5 font-semibold text-accent underline underline-offset-4"
         >
           Create an account
         </a>

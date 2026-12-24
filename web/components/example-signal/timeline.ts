@@ -12,7 +12,7 @@ export type Moment = {
   status: "watching" | "open" | "target";
   candlesBefore: readonly Candle[];
   candlesAfter: readonly Candle[];
-  /** The price on the tag and the ticket. */
+  /** The price on the tag. */
   price: number;
 };
 

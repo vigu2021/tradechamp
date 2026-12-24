@@ -195,33 +195,49 @@ describe("the password", () => {
   const SHORT_PASSWORD = " short ";
 
   it.each([
-    [0, "At least 12 characters", "0%"],
-    [6, "At least 12 characters", "50%"],
-    [12, "At least 12 characters", "100%"],
-    [128, "At least 12 characters", "100%"],
-    [129, "At most 128 characters", "100%"],
-  ])("with %i characters says '%s' on SignupForm, with the bar at %s", (length, hint, filled) => {
+    { password: "", rule: "At least 12 characters", filled: "0%" },
+    { password: "x".repeat(6), rule: "At least 12 characters", filled: "50%" },
+    { password: "😀".repeat(6), rule: "At least 12 characters", filled: "50%" },
+    {
+      password: "x".repeat(12),
+      rule: "At least 12 characters",
+      filled: "100%",
+      color: "text-success",
+    },
+    {
+      password: "😀".repeat(128),
+      rule: "At least 12 characters",
+      filled: "100%",
+      color: "text-success",
+    },
+    {
+      password: "x".repeat(129),
+      rule: "At most 128 characters",
+      filled: "100%",
+      color: "text-error",
+    },
+  ])("'$password' fills SignupForm's bar to $filled, in $color", ({
+    password,
+    rule,
+    filled,
+    color,
+  }) => {
     renderWithQueryClient(<SignupForm />);
 
-    typePassword("x".repeat(length));
+    typePassword(password);
 
-    expect(descriptionOf(passwordInput())).toBe(hint);
-    expect(document.querySelector<HTMLElement>("[style]")?.style.width).toBe(
+    const lengthBar = descriptionElementOf(passwordInput());
+    const isGreen = color === "text-success";
+    expect(lengthBar?.textContent).toBe(rule);
+    expect(lengthBar?.querySelector<HTMLElement>("[style]")?.style.width).toBe(
       filled,
     );
-    expect(passwordInput().getAttribute("aria-invalid")).toBe("false");
-  });
-
-  it("turns its rule red on SignupForm as soon as it's over 128 characters", () => {
-    renderWithQueryClient(<SignupForm />);
-
-    typePassword("x".repeat(128));
-    expect(document.querySelector("p .text-error")).toBeNull();
-
-    typePassword("x".repeat(129));
-    expect(document.querySelector("p .text-error")?.textContent).toBe(
-      "At most 128 characters",
+    expect(lengthBar?.querySelector(".text-success") !== null).toBe(isGreen);
+    expect(lengthBar?.querySelector("svg") !== null).toBe(isGreen);
+    expect(lengthBar?.querySelector(".text-error") !== null).toBe(
+      color === "text-error",
     );
+    expect(passwordInput().getAttribute("aria-invalid")).toBe("false");
   });
 
   it("is refused by SignupForm when it's under 12 characters", async () => {
@@ -233,7 +249,9 @@ describe("the password", () => {
     await waitFor(() =>
       expect(passwordInput().getAttribute("aria-invalid")).toBe("true"),
     );
-    expect(descriptionOf(passwordInput())).toBe("At least 12 characters");
+    const lengthBar = descriptionElementOf(passwordInput());
+    expect(lengthBar?.textContent).toBe("At least 12 characters");
+    expect(lengthBar?.querySelector("[style]")).not.toBeNull();
     expect(signUp).not.toHaveBeenCalled();
   });
 
@@ -278,14 +296,17 @@ function submitButton(): HTMLButtonElement {
   });
 }
 
-/** The hint or error a screen reader reads out for this input. */
 function typePassword(password: string) {
   fireEvent.input(passwordInput(), { target: { value: password } });
 }
 
+/** The text a screen reader reads out for this input: its hint or error. */
 function descriptionOf(input: HTMLInputElement): string | null | undefined {
-  const errorId = input.getAttribute("aria-describedby") ?? "";
-  return document.getElementById(errorId)?.textContent;
+  return descriptionElementOf(input)?.textContent;
+}
+
+function descriptionElementOf(input: HTMLInputElement): HTMLElement | null {
+  return document.getElementById(input.getAttribute("aria-describedby") ?? "");
 }
 
 function validationErrorOn(field: string) {

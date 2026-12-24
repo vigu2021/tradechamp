@@ -32,7 +32,7 @@ export function FormField({
         <input
           {...inputProps}
           id={inputId}
-          aria-invalid={error !== undefined}
+          aria-invalid={Boolean(error)}
           aria-describedby={hint && !error ? hintId : errorId}
           className={`h-12 w-full rounded-lg bg-panel pl-4 ring-1 ring-edge ring-inset autofill:caret-ink autofill:shadow-[inset_0_0_0_100px_var(--color-raised)] autofill:[-webkit-text-fill-color:var(--color-ink)] not-aria-invalid:hover:ring-soft focus:outline-2 focus:outline-offset-1 focus:outline-accent aria-invalid:ring-2 aria-invalid:ring-error ${action ? "pr-21" : "pr-4"}`}
         />

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { PasswordField } from "@/components/forms/password-field";
 
-const RULE = "Use 12 to 128 characters.";
+const RULE = "At least 12 characters";
 const ERROR = "Enter your password.";
 
 describe("PasswordField", () => {
