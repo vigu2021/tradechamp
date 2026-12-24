@@ -20,7 +20,7 @@ export function PasswordLengthBar({
 
   return (
     <span
-      className={`flex flex-1 items-center gap-3 ${isLongEnough ? "text-success" : ""}`}
+      className={`flex flex-1 items-center gap-3 ${isTooLong ? "text-error" : isLongEnough ? "text-success" : ""}`}
     >
       <span className="flex gap-2">
         {isLongEnough && <CheckIcon />}

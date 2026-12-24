@@ -212,6 +212,18 @@ describe("the password", () => {
     expect(passwordInput().getAttribute("aria-invalid")).toBe("false");
   });
 
+  it("turns its rule red on SignupForm as soon as it's over 128 characters", () => {
+    renderWithQueryClient(<SignupForm />);
+
+    typePassword("x".repeat(128));
+    expect(document.querySelector("p .text-error")).toBeNull();
+
+    typePassword("x".repeat(129));
+    expect(document.querySelector("p .text-error")?.textContent).toBe(
+      "At most 128 characters",
+    );
+  });
+
   it("is refused by SignupForm when it's under 12 characters", async () => {
     renderWithQueryClient(<SignupForm />);
 
