@@ -14,13 +14,13 @@ import { SignupRequest } from "@/lib/api/generated";
 
 const SIGNUP_SCHEMA = SignupRequest.extend({ email: EMAIL_SCHEMA });
 
-/** On success it loads the home page from scratch, so nothing from a previous user is kept. */
+/** On success it loads the home page from scratch: see `LoginForm`. */
 export function SignupForm() {
   const signUp = useSignUp();
   const { register, handleSubmit, setError, control, formState } =
     useForm<SignupRequest>({ resolver: zodResolver(SIGNUP_SCHEMA) });
   const { errors, isSubmitting, isSubmitSuccessful } = formState;
-  // Still busy after success, until the home page has loaded.
+  // See `LoginForm`.
   const isBusy = isSubmitting || isSubmitSuccessful;
 
   async function submit(signupRequest: SignupRequest) {

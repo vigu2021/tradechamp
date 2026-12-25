@@ -9,8 +9,7 @@ const API_BASE_PATH = "/api";
 /**
  * Call the API from the browser, through the `/api` rewrite, and return the JSON body as `T`.
  *
- * @throws the errors listed on `requestJson`: `ApiError` for an error answer from the backend,
- * `ApiUnavailableError` for no usable answer.
+ * @throws the errors listed on `requestJson`.
  */
 export function apiFetch<T>(
   path: string,
