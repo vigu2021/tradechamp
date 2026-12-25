@@ -61,6 +61,10 @@ async def test_logs_never_contain_secrets(client: httpx2.AsyncClient, capsys: py
         {"new_password": FAKE_PASSWORD},
         {"accessToken": FAKE_SESSION_TOKEN},
         {"api_key": FAKE_SESSION_TOKEN},
+        {"binance_key": FAKE_SESSION_TOKEN},
+        {"webhook_url": f"https://example.com/{FAKE_SESSION_TOKEN}"},
+        {"database_url": f"postgresql://user:{FAKE_PASSWORD}@localhost/x"},
+        {"token": 123456},
         {"headers": {"Set-Cookie": FAKE_SESSION_TOKEN}},
         {"headers": Headers({"Cookie": FAKE_SESSION_TOKEN})},
         {"params": QueryParams({"listenKey": FAKE_SESSION_TOKEN})},
@@ -73,6 +77,10 @@ async def test_logs_never_contain_secrets(client: httpx2.AsyncClient, capsys: py
         "password",
         "camel-case",
         "api-key",
+        "exchange-key",
+        "webhook",
+        "database-url",
+        "number",
         "nested-header",
         "request-headers",
         "query-params",
@@ -88,14 +96,14 @@ def test_private_fields_are_hidden(capsys: pytest.CaptureFixture[str], log_forma
 
     output = capsys.readouterr().err
     assert "[hidden]" in output
-    for secret in FAKE_SECRETS:
+    for secret in (*FAKE_SECRETS, "123456"):
         assert secret not in output
 
 
 def test_other_fields_are_logged_as_they_are(capsys: pytest.CaptureFixture[str]) -> None:
     configure_logging(LogFormat.JSON, "INFO")
     fields = {"user_id": 42, "full_counter": "email_and_ip", "symbol": "BTCUSDT", "prices": [1, 2.5], "limits": {"per_ip": 20}}
-    counts_and_flags = {"candle_body": 12.5, "emails_queued": 3, "email_sent": True}
+    counts_and_flags = {"body_size": 512, "token_count": 52, "emails_queued": 3, "email_sent": True}
 
     structlog.get_logger().info("something_happened", **fields, **counts_and_flags)
 

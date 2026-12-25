@@ -19,9 +19,11 @@ TRACING_STATE_KEY: Final = "tracing"
 
 HIDDEN_VALUE: Final = "[hidden]"
 PRIVATE_FIELD_NAME: Final = re.compile(
-    r"(^|_)(password|passwd|pwd|passphrase|token|jwt|cookie|email|secret|authorization|credential|signature|body"
-    r"|(api|private|listen)_?key)s?(_|$)|(^|_)session_id$"
+    r"(^|_)(password|passwd|pwd|passphrase|token|jwt|cookie|email|secret|authorization|credential|signature|webhook|body"
+    r"|(api|private|listen)_?key)s?(_|$)|(^|_)(key|session_id|dsn|(database|valkey)_url)$"
 )
+# Unlike a count, such as `emails_queued` or `token_count`, whose name says what is counted.
+PRIVATE_NUMBER_NAME: Final = re.compile(r"(^|_)(password|passwd|pwd|passphrase|token|secret|credential|signature|key|session_id)$")
 MAX_NESTING_IN_A_LOG_FIELD: Final = 5
 WORD_START_IN_CAMEL_CASE: Final = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 
@@ -115,10 +117,9 @@ def _hide_private_fields(_logger: WrappedLogger, _method_name: str, event_dict: 
 
 
 def _without_private_data(field: str, value: object, depth: int = 0) -> object:
-    # A count or a flag, like `emails_sent`, is never the private value itself.
-    if value is None or isinstance(value, Number):
-        return value
-    if PRIVATE_FIELD_NAME.search(WORD_START_IN_CAMEL_CASE.sub("_", field).replace("-", "_").lower()):
+    field_name = WORD_START_IN_CAMEL_CASE.sub("_", field).replace("-", "_").lower()
+    private_name = PRIVATE_NUMBER_NAME if value is None or isinstance(value, Number) else PRIVATE_FIELD_NAME
+    if private_name.search(field_name):
         return HIDDEN_VALUE
 
     # Printing a whole object would show its fields, such as a signup request's password.

@@ -17,6 +17,9 @@ const FETCH_ON_THE_GLOBAL_OBJECT =
 const SWITCHED_OFF_CHECK =
   /biome-ignore|@ts-(?:ignore|expect-error|nocheck)|eslint-disable/;
 
+const SKIPPED_TEST =
+  /\b(?:it|test|describe|suite)(?:\.\w+)*\.(?:skip|skipIf|runIf|todo|fails|fail|fixme)\b|\b(?:xit|xtest|xdescribe)\b/;
+
 const everyFile = readdirSync(WEB_FOLDER)
   .filter((name) => !NOT_OUR_CODE.test(name))
   .flatMap(filesAt)
@@ -36,6 +39,12 @@ describe("the code follows the structure rules", () => {
     ).toEqual([]);
   });
 
+  it("skips no test", () => {
+    expect(everyFile.filter((path) => SKIPPED_TEST.test(read(path)))).toEqual(
+      [],
+    );
+  });
+
   it("names every unit test tests/**/*.test.ts, the only ones Vitest runs", () => {
     expect(
       everyFile.filter(
@@ -48,6 +57,16 @@ describe("the code follows the structure rules", () => {
 });
 
 describe("each rule catches a break", () => {
+  it.each([
+    'it.skip("logs in", () => {});',
+    'it.todo("logs in");',
+    'describe.skip("login", () => {});',
+    'it.concurrent.skip("logs in", () => {});',
+    'test.fixme("logs in", () => {});',
+  ])("a skipped test: %s", (source) => {
+    expect(SKIPPED_TEST.test(source)).toBe(true);
+  });
+
   it.each([
     ["features/signals/api.ts", 'import { logIn } from "@/features/auth/api";'],
     ["features/signals/api.ts", 'import { logIn } from "../auth/api";'],

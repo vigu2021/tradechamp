@@ -136,14 +136,14 @@ describe("apiFetch", () => {
     stubFetch().mockResolvedValue(
       jsonResponse(409, {
         error: {
-          code: "portfolio_full",
-          message: "Too many portfolios.",
+          code: "never_a_real_code",
+          message: "From a newer backend.",
           ...TRACING_IDS,
         },
       }),
     );
 
-    const failure = await apiFetch("/portfolios").catch(
+    const failure = await apiFetch("/anything").catch(
       (error: unknown) => error,
     );
 

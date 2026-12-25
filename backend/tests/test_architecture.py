@@ -19,6 +19,7 @@ TEST_FILES: Final = [path.relative_to(BACKEND_FOLDER).as_posix() for path in sor
 
 FILES_OTHER_FEATURES_MAY_IMPORT: Final = {"service", "dependencies", "errors", "schemas", "models"}
 ERROR_DISCOVERY_FILE: Final = "app/core/errors/codes.py"
+DISCOVERED_ERRORS_FILE: Final = re.compile(r"app/\w+/errors\.py")
 IMPORTLIB_MODULES_THAT_ONLY_READ: Final = ("importlib.resources", "importlib.metadata")
 SQLALCHEMY_OUTSIDE_CRUD: Final = ("sqlalchemy.ext.asyncio.AsyncSession", "sqlalchemy.exc")
 DATABASE_HANDLE_NAME: Final = re.compile(r"(^|[._])(database|db)_(session|connection|engine)$")
@@ -26,10 +27,12 @@ DATABASE_HANDLE_TYPE: Final = re.compile(r"\b(AsyncSession|AsyncConnection|Async
 SESSION_FACTORY_NAME: Final = re.compile(r"session_factory(\(.*\))?$")
 SESSION_FACTORY_TYPE: Final = re.compile(r"\b(DatabaseSessionFactory|async_sessionmaker)\b")
 HANDLE_USE_OUTSIDE_CRUD: Final = {"commit", "rollback", "close", "dispose"}
+QUERY_BUILDERS: Final = {"sqlalchemy.select", "sqlalchemy.insert", "sqlalchemy.update", "sqlalchemy.delete"}
 TRANSACTION_ENDINGS: Final = {"commit", "rollback", "close", "begin"}
 LOGGER: Final = re.compile(r"(^|[._])(log|logger)(\.|$)|get_logger\(")
 LOG_METHODS: Final = {"debug", "info", "warning", "warn", "error", "exception", "critical", "fatal", "msg"}
 EVENT_NAME: Final = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
+SKIPPED_TEST: Final = re.compile(r"pytest\.(mark\.)?(skip|skipif|xfail|importorskip)")
 CONSTANT_NAME: Final = re.compile(r"_?[A-Z][A-Z0-9]+(_[A-Z0-9]+)*")
 FINAL_ANNOTATION: Final = re.compile(r"(typing\.)?Final\b")
 SWITCHED_OFF_CHECK: Final = re.compile(
@@ -70,6 +73,49 @@ def test_the_tests_follow_the_rules_for_constants_and_checks(path: str) -> None:
     assert [*_constant_problems(ast.parse(source)), *_switched_off_checks(source)] == []
 
 
+@pytest.mark.parametrize("path", TEST_FILES)
+def test_no_test_is_skipped(path: str) -> None:
+    assert _skipped_tests((BACKEND_FOLDER / path).read_text()) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "@pytest.mark.skip\ndef test_a(): ...",
+        "@pytest.mark.skipif(True, reason='slow')\ndef test_a(): ...",
+        "pytestmark = pytest.mark.xfail",
+        "def test_a():\n    pytest.skip('later')",
+        "from pytest import skip",
+    ],
+)
+def test_every_way_to_skip_a_test_is_caught(source: str) -> None:
+    assert _skipped_tests(source) != []
+
+
+def test_no_feature_builds_on_a_service_that_commits() -> None:
+    assert _shared_commits({path: (BACKEND_FOLDER / path).read_text() for path in APP_FILES}) == []
+
+
+@pytest.mark.parametrize(
+    ("path", "source", "is_caught"),
+    [
+        ("app/signals/service.py", "from app.users.service import create_user", True),
+        ("app/signals/service.py", "from app.users import service\nservice.create_user()", True),
+        ("app/signals/service.py", "from app.users import service as users\nusers.create_user()", True),
+        ("app/signals/service.py", "from app.users.service import find_user", False),
+        ("app/users/router.py", "from app.users.service import create_user", False),
+        ("app/cli/create_user.py", "from app.users.service import create_user", False),
+    ],
+)
+def test_building_on_another_features_commit_is_caught(path: str, source: str, is_caught: bool) -> None:
+    users_service = """
+async def create_user(database_session: AsyncSession): await database_session.commit()
+async def find_user(database_session: AsyncSession): await crud.select_user(database_session)
+"""
+
+    assert bool(_shared_commits({"app/users/service.py": users_service, path: source})) is is_caught
+
+
 def test_every_models_file_is_listed_in_app_models() -> None:
     listed_names = set(_imported_names(ast.parse((BACKEND_FOLDER / "app/models.py").read_text())))
     models_files = [path for path in APP_FILES if path.endswith("/models.py") and path != "app/models.py"]
@@ -92,6 +138,11 @@ def test_every_way_to_import_another_features_crud_is_caught(source: str) -> Non
         ("app/main.py", "from app.users import crud"),
         ("app/signals/service.py", "from app.main import build_api"),
         ("app/signals/crud.py", "from app.users.models import User"),
+        ("app/signals/service.py", "from sqlalchemy.ext.asyncio import AsyncSession as Session"),
+        ("app/signals/crud.py", "from app.core.db import DatabaseSession as Session"),
+        ("app/signals/models.py", "from sqlalchemy import select"),
+        ("app/signals/models.py", "import sqlalchemy\nsqlalchemy.select(Signal)"),
+        ("app/signals/models.py", "async def find(session: AsyncSession): await session.get(Signal, 1)"),
         ("app/signals/service.py", "query = User.__table__.select()"),
         ("app/signals/service.py", "from sqlalchemy import select"),
         ("app/signals/service.py", "from sqlalchemy.ext.asyncio import create_async_engine"),
@@ -116,9 +167,11 @@ def test_every_way_to_import_another_features_crud_is_caught(source: str) -> Non
         ("app/signals/service.py", "async def find(database_engine):\n    database_engine.connect()"),
         ("app/signals/crud.py", "async def save(database_session): await database_session.commit()"),
         ("app/signals/crud.py", "async def save(database_session):\n    async with database_session.begin(): ..."),
-        ("app/signals/service.py", "MAX_CANDLES = 500"),
-        ("app/signals/service.py", "MAX_CANDLES: int = 500"),
-        ("app/signals/service.py", "_MAX_CANDLES: Final = 500"),
+        ("app/signals/service.py", "class SignalError(ErrorCode): ..."),
+        ("app/signals/live/errors.py", "class LiveError(codes.ErrorCode): ..."),
+        ("app/signals/service.py", "MAX_ROWS = 500"),
+        ("app/signals/service.py", "MAX_ROWS: int = 500"),
+        ("app/signals/service.py", "_MAX_ROWS: Final = 500"),
         ("app/signals/service.py", "MIN_PRICE, MAX_PRICE = 1, 10"),
         ("app/signals/service.py", "log.info(f'signal {signal_id}')"),
         ("app/signals/service.py", "log.info(event_name)"),
@@ -129,6 +182,10 @@ def test_every_way_to_import_another_features_crud_is_caught(source: str) -> Non
         ("app/signals/service.py", "logger.info(f'signal {signal_id}')"),
         ("app/signals/service.py", "request_log.warn(f'signal {signal_id}')"),
         ("app/signals/service.py", "structlog.get_logger().info(f'signal {signal_id}')"),
+        ("app/signals/service.py", "try: ...\nexcept OSError as error:\n    log.error('failed', reason=str(error))"),
+        ("app/signals/service.py", "try: ...\nexcept OSError as error:\n    log.error('failed', reason=error)"),
+        ("app/signals/service.py", "try: ...\nexcept OSError as error:\n    log.error('failed', reason=f'got {error}')"),
+        ("app/signals/service.py", "try: ...\nexcept OSError as error:\n    log.error('failed', reason=error.args)"),
         ("app/signals/service.py", "import os  # noqa: F401"),
         ("app/signals/service.py", "import os  # needed later  # noqa: F401"),
         ("app/signals/service.py", "# ruff: disable[F401]\nimport os"),
@@ -153,16 +210,20 @@ def test_each_rule_catches_a_break(path: str, source: str) -> None:
         ("app/signals/service.py", "async def save(database_session: AsyncSession): await database_session.rollback()"),
         ("app/signals/service.py", "import app.signals.crud\napp.signals.crud.select_signals"),
         ("app/signals/service.py", "from importlib.resources import files"),
-        ("app/signals/engine.py", "def run(engine: SignalEngine, signal_engine):\n    engine.evaluate(candle)\n    signal_engine.start()"),
+        ("app/signals/engine.py", "def run(engine: SignalEngine, signal_engine):\n    engine.evaluate(rows)\n    signal_engine.start()"),
         ("app/signals/feed.py", "async def read(connection: WebSocket): await connection.receive_text()"),
         ("app/signals/feed.py", "async def read(http_session): await http_session.get('/klines')"),
-        ("app/candles/crud.py", "from sqlalchemy import select\nselect(Candle.close)"),
-        ("app/candles/crud.py", "async def read(candle_rows): await candle_rows.close()"),
+        ("app/signals/crud.py", "from sqlalchemy import select\nselect(Signal.close)"),
+        ("app/signals/crud.py", "async def read(found_rows): await found_rows.close()"),
         ("app/cli/export.py", "from app.main import build_api"),
-        ("app/signals/service.py", "import typing\nMAX_CANDLES: typing.Final = 500"),
+        ("app/signals/service.py", "import typing\nMAX_ROWS: typing.Final = 500"),
+        ("app/signals/models.py", "from sqlalchemy import BigInteger, func, text"),
+        ("app/signals/service.py", "try: ...\nexcept OSError as error:\n    log.error('failed', exc_info=error)"),
+        ("app/signals/service.py", "try: ...\nexcept OSError as error:\n    log.error('failed', exception_type=type(error).__name__)"),
         ("app/signals/service.py", "T = TypeVar('T')"),
         ("app/signals/service.py", "async def save(pipeline): await pipeline.execute()"),
-        ("app/signals/service.py", "MAX_CANDLES: Final[int] = 500"),
+        ("app/signals/errors.py", "class SignalError(ErrorCode): ..."),
+        ("app/signals/service.py", "MAX_ROWS: Final[int] = 500"),
         ("app/signals/service.py", "log.info('signal_opened', signal_id=signal_id)"),
     ],
 )
@@ -172,11 +233,19 @@ def test_allowed_code_passes(path: str, source: str) -> None:
 
 def _broken_rules(path: str, source: str) -> list[str]:
     tree = ast.parse(source)
-    problems = [*_import_problems(path, tree), *_constant_problems(tree), *_log_problems(tree), *_switched_off_checks(source)]
+    problems = [
+        *_import_problems(path, tree),
+        *_constant_problems(tree),
+        *_log_problems(tree),
+        *_error_code_problems(path, tree),
+        *_switched_off_checks(source),
+    ]
     if path.endswith("/crud.py"):
         problems += _transaction_problems(tree)
-    elif not path.endswith("/models.py") and not path.startswith("app/core/"):
-        problems += _query_problems(tree)
+    elif path.endswith("/models.py"):
+        problems += [*_model_query_problems(tree), *_handle_problems(tree)]
+    elif not path.startswith("app/core/"):
+        problems += [*_query_problems(tree), *_handle_problems(tree)]
     return problems
 
 
@@ -192,6 +261,8 @@ def _import_problems(path: str, tree: ast.Module) -> Iterator[str]:
             yield f"{name}: not something {path} may import"
 
     for node in ast.walk(tree):
+        if isinstance(node, ast.alias) and node.asname and DATABASE_HANDLE_TYPE.search(node.name):
+            yield f"line {node.lineno}: {node.name} keeps its name, so a session can be recognised"
         if isinstance(node, ast.Attribute) and node.attr == "crud" and ast.unparse(node) != f"app.{importer}.crud":
             yield f"line {node.lineno}: reaches a crud.py through another module"
         if isinstance(node, ast.Name) and node.id == "__import__":
@@ -223,15 +294,25 @@ def _query_problems(tree: ast.Module) -> Iterator[str]:
         if name.split(".")[0] in {"sqlalchemy", "psycopg"} and not is_allowed:
             yield f"{name}: only crud.py builds or runs queries"
 
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and ast.unparse(node.value) == "sqlalchemy" and node.attr != "exc":
+            yield f"line {node.lineno}: only crud.py uses sqlalchemy.{node.attr}"
+        if isinstance(node, ast.Attribute) and node.attr == "__table__":
+            yield f"line {node.lineno}: only crud.py builds queries"
+
+
+def _model_query_problems(tree: ast.Module) -> Iterator[str]:
+    used_names = {ast.unparse(node) for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+    for name in QUERY_BUILDERS & {*_imported_names(tree), *used_names}:
+        yield f"{name}: a model declares its table, only crud.py builds queries"
+
+
+def _handle_problems(tree: ast.Module) -> Iterator[str]:
     database_handles = _database_handles(tree)
     for node in ast.walk(tree):
         if not isinstance(node, ast.Attribute):
             continue
         owner = ast.unparse(node.value)
-        if owner == "sqlalchemy" and node.attr != "exc":
-            yield f"line {node.lineno}: only crud.py uses sqlalchemy.{node.attr}"
-        if node.attr == "__table__":
-            yield f"line {node.lineno}: only crud.py builds queries"
         if owner in database_handles and node.attr not in HANDLE_USE_OUTSIDE_CRUD:
             yield f"line {node.lineno}: only crud.py calls {owner}.{node.attr}"
 
@@ -241,6 +322,43 @@ def _transaction_problems(tree: ast.Module) -> Iterator[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and node.attr in TRANSACTION_ENDINGS and ast.unparse(node.value) in database_handles:
             yield f"line {node.lineno}: crud.py never calls {node.attr}, its caller does"
+
+
+def _shared_commits(sources: dict[str, str]) -> list[str]:
+    """Functions that commit but are used by another feature, whose own work would then be saved half done.
+
+    The CLI may use them: a command is itself the outermost step.
+    """
+    trees = {path: ast.parse(source) for path, source in sources.items()}
+    committing_functions = {
+        (path.split("/")[1], f"{path.removesuffix('.py').replace('/', '.')}.{function.name}")
+        for path, tree in trees.items()
+        for function in ast.walk(tree)
+        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) and path.count("/") > 1
+        if any(isinstance(node, ast.Attribute) and node.attr == "commit" for node in ast.walk(function))
+    }
+    return [
+        f"{path} uses {function_name}, which commits"
+        for path, tree in trees.items()
+        for feature, function_name in committing_functions
+        if path.split("/")[1] not in {feature, "cli"} and function_name in _used_names(tree)
+    ]
+
+
+def _used_names(tree: ast.Module) -> set[str]:
+    """Imported names, and what is reached through them: `service.create_user` gives `app.users.service.create_user`."""
+    imported_as = {
+        alias.asname or alias.name: f"{node.module}.{alias.name}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+    }
+    reached = {
+        f"{imported_as.get(ast.unparse(node.value), ast.unparse(node.value))}.{node.attr}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute)
+    }
+    return {*_imported_names(tree), *reached}
 
 
 def _database_handles(tree: ast.Module) -> set[str]:
@@ -280,6 +398,14 @@ def _bindings(tree: ast.Module) -> Iterator[tuple[str, ast.expr]]:
             yield ast.unparse(node.optional_vars), node.context_expr
 
 
+def _error_code_problems(path: str, tree: ast.Module) -> Iterator[str]:
+    if path == ERROR_DISCOVERY_FILE or DISCOVERED_ERRORS_FILE.fullmatch(path):
+        return
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and any(ast.unparse(base).endswith("ErrorCode") for base in node.bases):
+            yield f"{node.name}: error codes go in app/<feature>/errors.py, or the web never learns them"
+
+
 def _constant_problems(tree: ast.Module) -> Iterator[str]:
     for statement in tree.body:
         if isinstance(statement, ast.Assign):
@@ -299,17 +425,37 @@ def _constant_problems(tree: ast.Module) -> Iterator[str]:
 
 
 def _log_problems(tree: ast.Module) -> Iterator[str]:
+    exceptions = {node.name for node in ast.walk(tree) if isinstance(node, ast.ExceptHandler) and node.name}
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and LOGGER.search(ast.unparse(node.func.value))):
             continue
         if node.func.attr not in LOG_METHODS and node.func.attr.removeprefix("a") not in LOG_METHODS:
             continue
 
+        for field in node.keywords:
+            if field.arg != "exc_info" and _holds_an_exceptions_text(field.value, exceptions):
+                yield f"line {node.lineno}: {field.arg} can hold private data from the exception's text, use exc_info"
+
         match node.args:
             case [ast.Constant(value=str(event))] if EVENT_NAME.fullmatch(event):
                 continue
             case _:
                 yield f"line {node.lineno}: a log event is one fixed snake_case name, the rest are keyword fields"
+
+
+def _holds_an_exceptions_text(value: ast.expr, exceptions: set[str]) -> bool:
+    """`type(error)` is the one safe use: its text and attributes can hold a URL, an email or SQL values."""
+    if isinstance(value, ast.Name):
+        return value.id in exceptions
+    if isinstance(value, ast.Call) and ast.unparse(value.func) == "type":
+        return False
+    return any(_holds_an_exceptions_text(child, exceptions) for child in ast.iter_child_nodes(value) if isinstance(child, ast.expr))
+
+
+def _skipped_tests(source: str) -> list[str]:
+    tree = ast.parse(source)
+    used_names = {ast.unparse(node) for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+    return [f"{name}: a test is fixed, never skipped" for name in {*_imported_names(tree), *used_names} if SKIPPED_TEST.fullmatch(name)]
 
 
 def _switched_off_checks(source: str) -> Iterator[str]:
