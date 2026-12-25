@@ -42,7 +42,16 @@
         "noExcessiveCognitiveComplexity": "error"
       },
       "style": {
-        "noNonNullAssertion": "error"
+        "noNonNullAssertion": "error",
+        "noRestrictedGlobals": {
+          "level": "error",
+          "options": {
+            "deniedGlobals": {
+              "fetch": "Call the API through apiFetch, apiSend or serverFetch.",
+              "XMLHttpRequest": "Call the API through apiFetch, apiSend or serverFetch."
+            }
+          }
+        }
       }
     },
     "domains": {
@@ -51,6 +60,12 @@
       "test": "recommended"
     }
   },
+  "overrides": [
+    {
+      "includes": ["lib/api/request.ts"],
+      "linter": { "rules": { "style": { "noRestrictedGlobals": "off" } } }
+    }
+  ],
   "assist": {
     "actions": {
       "source": {

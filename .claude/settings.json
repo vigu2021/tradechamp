@@ -1,5 +1,18 @@
 {
   "permissions": {
-    "deny": ["Bash(gh pr merge:*)", "Bash(git worktree add:*)"]
+    "deny": [
+      "Bash(gh pr merge:*)",
+      "Bash(gh api *pulls/*/merge*)",
+      "mcp__github__merge_pull_request",
+      "mcp__ccd_pr__set_auto_merge",
+      "Bash(git worktree add:*)",
+      "EnterWorktree",
+      "Bash(git push *--force*)",
+      "Bash(git push -f:*)",
+      "Bash(docker compose down:*)",
+      "Bash(docker compose stop:*)",
+      "Read(**/.env)",
+      "Read(**/.env.local)"
+    ]
   }
 }

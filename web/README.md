@@ -50,7 +50,7 @@ Which function to call depends on where the code runs:
 
 All three share `lib/api/request.ts`: a correlation ID, a 10 s timeout, and every failure becomes one of two errors from `lib/api/errors.ts`:
 
-- `ApiError`: the backend answered with its error schema (`code`, `message`, tracing IDs, `fields`), plus `retryAfterSeconds` when it says how long to wait. A real answer, such as `email_taken`. The page shows its own text for each `code`, never the backend's `message`.
+- `ApiError`: the backend answered with its error schema. It holds the `code`, the tracing IDs, the names of the refused `fields`, and `retryAfterSeconds` when the backend says how long to wait. A real answer, such as `email_taken`. The page shows its own text for each `code`: the backend's texts are left out.
 - `ApiUnavailableError`: no usable answer. A network error, a timeout, or a body without the error shape, such as the rewrite's plain-text 500 when the backend is down.
 
 ## Login and protected pages

@@ -125,10 +125,10 @@ describe("apiFetch", () => {
     expect(failure).toMatchObject({
       status: 422,
       code: "validation_error",
-      message: "Some fields are invalid.",
+      message: "validation_error",
       requestId: "req-1",
       correlationId: "corr-1",
-      fields: [{ field: "email", message: "Invalid value." }],
+      fields: ["email"],
     });
   });
 
@@ -136,14 +136,14 @@ describe("apiFetch", () => {
     stubFetch().mockResolvedValue(
       jsonResponse(409, {
         error: {
-          code: "portfolio_full",
-          message: "Too many portfolios.",
+          code: "never_a_real_code",
+          message: "From a newer backend.",
           ...TRACING_IDS,
         },
       }),
     );
 
-    const failure = await apiFetch("/portfolios").catch(
+    const failure = await apiFetch("/anything").catch(
       (error: unknown) => error,
     );
 

@@ -8,9 +8,12 @@ import httpx2
 import pytest
 import structlog
 from redis.asyncio import Redis
+from starlette.datastructures import Headers, QueryParams
 
 from app.auth.dependencies import SESSION_COOKIE_NAME
 from app.auth.rate_limit import MAX_ATTEMPTS_PER_EMAIL_AND_IP, MAX_SIGNUPS_PER_IP
+from app.auth.schemas import SignupRequest
+from app.auth.service import Browser
 from app.core.config import LogFormat
 from app.core.logging import configure_logging
 from tests.helpers import (
@@ -48,6 +51,74 @@ async def test_logs_never_contain_secrets(client: httpx2.AsyncClient, capsys: py
     issued_token_hashes = [hashlib.sha256(session_token.encode()).hexdigest() for session_token in issued_session_tokens]
     for secret in (*FAKE_SECRETS, *issued_session_tokens, *issued_token_hashes):
         assert secret not in output
+
+
+@pytest.mark.parametrize("log_format", list(LogFormat))
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"email": FAKE_EMAIL},
+        {"new_password": FAKE_PASSWORD},
+        {"accessToken": FAKE_SESSION_TOKEN},
+        {"api_key": FAKE_SESSION_TOKEN},
+        {"binance_key": FAKE_SESSION_TOKEN},
+        {"webhook_url": f"https://example.com/{FAKE_SESSION_TOKEN}"},
+        {"database_url": f"postgresql://user:{FAKE_PASSWORD}@localhost/x"},
+        {"token": 123456},
+        {"headers": {"Set-Cookie": FAKE_SESSION_TOKEN}},
+        {"headers": Headers({"Cookie": FAKE_SESSION_TOKEN})},
+        {"params": QueryParams({"listenKey": FAKE_SESSION_TOKEN})},
+        {"attempts": [{"account": {"password": FAKE_PASSWORD}}]},
+        {"signup": SignupRequest(email=FAKE_EMAIL, password=FAKE_PASSWORD)},
+        {"browser": Browser(ip="203.0.113.7", session_token=FAKE_SESSION_TOKEN)},
+    ],
+    ids=[
+        "email",
+        "password",
+        "camel-case",
+        "api-key",
+        "exchange-key",
+        "webhook",
+        "database-url",
+        "number",
+        "nested-header",
+        "request-headers",
+        "query-params",
+        "list",
+        "request-model",
+        "dataclass",
+    ],
+)
+def test_private_fields_are_hidden(capsys: pytest.CaptureFixture[str], log_format: LogFormat, fields: dict[str, object]) -> None:
+    configure_logging(log_format, "INFO")
+
+    structlog.get_logger().info("something_happened", **fields)
+
+    output = capsys.readouterr().err
+    assert "[hidden]" in output
+    for secret in (*FAKE_SECRETS, "123456"):
+        assert secret not in output
+
+
+def test_other_fields_are_logged_as_they_are(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(LogFormat.JSON, "INFO")
+    fields = {"user_id": 42, "full_counter": "email_and_ip", "symbol": "BTCUSDT", "prices": [1, 2.5], "limits": {"per_ip": 20}}
+    counts_and_flags = {"body_size": 512, "token_count": 52, "emails_queued": 3, "email_sent": True}
+
+    structlog.get_logger().info("something_happened", **fields, **counts_and_flags)
+
+    log_line = json.loads(capsys.readouterr().err)
+    assert log_line.items() >= {**fields, **counts_and_flags}.items()
+
+
+def test_a_value_that_contains_itself_is_still_logged(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(LogFormat.JSON, "INFO")
+    state: dict[str, object] = {"symbol": "BTCUSDT"}
+    state["self"] = state
+
+    structlog.get_logger().info("something_happened", state=state)
+
+    assert json.loads(capsys.readouterr().err)["state"]["symbol"] == "BTCUSDT"
 
 
 async def test_access_line_carries_the_route_and_tracing_ids(client: httpx2.AsyncClient, capsys: pytest.CaptureFixture[str]) -> None:

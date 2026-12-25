@@ -66,16 +66,28 @@ extend-select = [
     "I", "B", "UP",
     "ANN", "T20", "ERA", "BLE", "TRY", "PGH", "RUF", "ARG", "C90", "PL", "SIM", "RET", "C4",
     "DTZ", "ASYNC", "FAST", "S",
-    "PT", "N", "PTH", "PERF", "LOG", "G",
+    "PT", "N", "PTH", "PERF", "LOG", "G", "TID",
 ]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"fastapi.HTTPException".msg = "Raise AppError with an error code instead."
+"fastapi.exceptions.HTTPException".msg = "Raise AppError with an error code instead."
+"starlette.exceptions.HTTPException".msg = "Raise AppError with an error code instead."
+"logging.getLogger".msg = "Use structlog.get_logger() instead."
 
 [tool.ruff.lint.isort]
 split-on-trailing-comma = false
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "PLR2004"]
+"tests/**" = ["S101", "S105", "PLR2004", "TID251"]
 # A command's output is what it prints.
 "app/cli/*.py" = ["T20"]
+# They handle what the ban on `HTTPException` and `logging.getLogger` keeps out of the features.
+"app/core/errors/handlers.py" = ["TID251"]
+"app/core/logging.py" = ["TID251"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
