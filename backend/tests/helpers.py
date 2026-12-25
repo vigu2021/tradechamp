@@ -1,7 +1,6 @@
 """Shared test values and assertions."""
 
 import os
-import re
 from pathlib import Path
 from typing import Any, Final, Protocol
 from urllib.parse import urlsplit
@@ -31,6 +30,12 @@ TEST_DATABASE_ADDRESSES: Final = frozenset({("127.0.0.1", 5432), ("localhost", 5
 TEST_VALKEY_ADDRESSES: Final = frozenset({("redis", "127.0.0.1", 6382), ("redis", "localhost", 6382)})
 
 PYPROJECT_FILE: Final = Path(__file__).parents[1] / "pyproject.toml"
+REPO_FOLDER: Final = Path(__file__).parents[2]
+
+# A builder's worktree is a numbered slot, and its number picks its stores and ports (see `scripts/worktree.sh`).
+# There is no slot 1: that Valkey database belongs to the end-to-end tests.
+MAIN_FOLDER_SLOT: Final = 0
+WORKTREE_SLOTS: Final[dict[str, int]] = {"w2": 2, "w3": 3}
 
 FAKE_SECRETS: Final = (FAKE_EMAIL, FAKE_NOT_AN_EMAIL, FAKE_PASSWORD, FAKE_SHORT_PASSWORD, FAKE_SESSION_TOKEN, FAKE_CRASH_MESSAGE)
 
@@ -45,28 +50,41 @@ def make_test_settings() -> Settings:
     """Settings for tests: every setting is read with a `TEST_` prefix (`TEST_DATABASE_URL`, `TEST_VALKEY_URL`),
     so the dev values in `backend/.env` are never used.
 
-    Raises `ValueError` unless the database's name ends in `_test`, the Valkey database is 0 (the end-to-end tests
-    use 1), and both pass `refuse_unsafe_stores`: tests drop the tables and empty the Valkey database.
+    Raises `ValueError` unless both stores are the ones of the folder the tests run in, and pass
+    `refuse_unsafe_stores`: tests drop the tables and empty the Valkey database, so two folders must never share them.
     """
+    slot = worktree_slot(REPO_FOLDER)
+    database_name = "tradechamp_test" if slot == MAIN_FOLDER_SLOT else f"tradechamp_w{slot}_test"
     test_settings = Settings(_env_prefix="TEST_", web_origin=WEB_ORIGIN, session_cookie_secure=False)
-    refuse_unsafe_stores(test_settings, env_prefix="TEST_", database_name_pattern=r".*_test", valkey_database=0)
+    refuse_unsafe_stores(test_settings, env_prefix="TEST_", database_name=database_name, valkey_database=slot)
     return test_settings
 
 
-def refuse_unsafe_stores(settings: Settings, *, env_prefix: str, database_name_pattern: str, valkey_database: int) -> None:
+def worktree_slot(repo_folder: Path) -> int:
+    """Raises `ValueError` for a folder with no stores of its own, such as a worktree made by hand or half deleted."""
+    # Git gives the main folder a `.git` directory, and each worktree a `.git` file.
+    git_path = repo_folder / ".git"
+    if git_path.is_dir():
+        return MAIN_FOLDER_SLOT
+
+    slot = WORKTREE_SLOTS.get(repo_folder.name) if git_path.is_file() else None
+    if slot is None:
+        message = f"The folder {repo_folder.name!r} has no test stores of its own: make one with scripts/worktree.sh"
+        raise ValueError(message)
+    return slot
+
+
+def refuse_unsafe_stores(settings: Settings, *, env_prefix: str, database_name: str, valkey_database: int) -> None:
     """Check the settings name stores that may be wiped. `env_prefix` only names the settings in the errors.
 
-    Raises `ValueError` unless the database is on the compose Postgres (`127.0.0.1:5432`) with a name fully matching
-    the pattern, `PGHOSTADDR` is unset (it would override the host), and Valkey is the compose valkey-test
+    Raises `ValueError` unless the database is on the compose Postgres (`127.0.0.1:5432`) with that name,
+    `PGHOSTADDR` is unset (it would override the host), and Valkey is the compose valkey-test
     (`127.0.0.1:6382`) with that database number. Neither URL may have query options: `?dbname=` and `?db=` would
     override what was checked.
     """
     database_url = make_url(settings.database_url.get_secret_value())
-    database_name = database_url.database or ""
-    if not re.fullmatch(database_name_pattern, database_name) or database_url.query:
-        message = (
-            f"{env_prefix}DATABASE_URL must name a database matching {database_name_pattern}, with no query options; got {database_name!r}"
-        )
+    if database_url.database != database_name or database_url.query:
+        message = f"{env_prefix}DATABASE_URL must name the database {database_name}, with no query options; got {database_url.database!r}"
         raise ValueError(message)
     database_address = (database_url.host, database_url.port)
     if database_address not in TEST_DATABASE_ADDRESSES:

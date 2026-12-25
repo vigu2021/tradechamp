@@ -11,6 +11,7 @@ tradechamp/
 ├── backend/       # FastAPI API: Python 3.14, Postgres, Valkey (see backend/README.md)
 ├── web/           # Next.js web app: Bun, TypeScript (see web/README.md)
 ├── docs/          # database.md: tables, Valkey keys and data rules
+├── scripts/       # worktree.sh: a second working folder with its own databases and ports
 ├── compose.yaml   # local Postgres, Valkey and valkey-test (used by CI too)
 └── .github/       # the CI workflow
 ```
@@ -24,6 +25,27 @@ docker compose up -d --wait    # Postgres, Valkey and valkey-test, ready to use
 ```
 
 Then follow `backend/README.md` to run the API on http://localhost:8000, and `web/README.md` to run the web app on http://localhost:3000.
+
+## Working on two branches at once
+
+```bash
+scripts/worktree.sh new 42-short-slug docs/specs/my-spec.md    # the spec is optional
+scripts/worktree.sh remove w2                                  # after its pull request is merged
+```
+
+`new` makes a second folder, `.claude/worktrees/w2` or `w3`, with the branch cut from `master`, everything installed, and the databases migrated. The compose services must be running. The number decides the rest:
+
+| | Main folder | `w2` | `w3` |
+|---|---|---|---|
+| Web app | http://localhost:3000 | http://w2.localhost:3002 | http://w3.localhost:3003 |
+| API port | 8000 | 8002 | 8003 |
+| Databases | `tradechamp`, `tradechamp_test` | `tradechamp_w2`, `tradechamp_w2_test` | `tradechamp_w3`, `tradechamp_w3_test` |
+| Valkey database | 0 | 2 | 3 |
+
+- The backend tests refuse any store that isn't their own folder's, so two test runs can't touch each other's data.
+- End-to-end tests run in the main folder and in CI, not in a worktree.
+- To start the app by hand in `w2`, add the port: `--port 8002` for Uvicorn, `bun run dev --port 3002` for the web app.
+- `remove` deletes the folder, its databases and its Valkey data, and keeps the branch. It refuses while the app runs, or if there is uncommitted work or a spec the main folder doesn't have.
 
 ## Checks and CI
 
