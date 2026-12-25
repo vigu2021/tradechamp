@@ -1,9 +1,9 @@
 from collections.abc import Iterator
-from typing import Final
 
 import httpx2
 import pytest
 from fastapi import FastAPI
+from fastapi.routing import iter_route_contexts
 from starlette.types import Message
 
 from app.core.config import Settings
@@ -11,8 +11,6 @@ from app.main import MAX_REQUEST_BODY_BYTES, build_api, wrap_with_tracing
 from tests.helpers import ORIGIN_HEADERS
 
 pytestmark = pytest.mark.anyio
-
-PRODUCTION_OPERATION_IDS: Final = ["auth-login", "auth-logout", "auth-me", "auth-signup", "health-health"]
 
 
 async def test_startup_and_shutdown_pass_through_every_layer(api: FastAPI) -> None:
@@ -42,11 +40,16 @@ async def test_a_body_over_the_limit_is_refused_before_it_is_parsed(client: http
 
 
 async def test_operations_are_named_tag_then_function(settings: Settings) -> None:
-    schema = build_api(settings).openapi()
+    api = build_api(settings)
+    function_names = {route.path: set[str | None]() for route in iter_route_contexts(api.routes)}
+    for route in iter_route_contexts(api.routes):
+        function_names[route.path].add(route.name)
 
-    operation_ids = sorted(operation["operationId"] for path_item in schema["paths"].values() for operation in path_item.values())
-
-    assert operation_ids == PRODUCTION_OPERATION_IDS
+    for path, path_item in api.openapi()["paths"].items():
+        for operation in path_item.values():
+            tag, function_name = operation["operationId"].split("-")
+            assert tag == operation["tags"][0]
+            assert function_name in function_names[path]
 
 
 async def test_an_untagged_route_keeps_its_function_name(api: FastAPI) -> None:

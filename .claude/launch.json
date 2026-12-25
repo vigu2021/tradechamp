@@ -38,6 +38,19 @@
       "runtimeArgs": ["run", "--cwd", "web", "dev", "--port", "3003"],
       "port": 3003,
       "url": "http://w3.localhost:3003"
+    },
+    {
+      "name": "backend-w4",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "--directory", "backend", "uvicorn", "app.main:create_app", "--factory", "--reload", "--no-access-log", "--port", "8004"],
+      "port": 8004
+    },
+    {
+      "name": "web-w4",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["run", "--cwd", "web", "dev", "--port", "3004"],
+      "port": 3004,
+      "url": "http://w4.localhost:3004"
     }
   ]
 }

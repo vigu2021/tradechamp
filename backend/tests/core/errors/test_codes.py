@@ -1,4 +1,5 @@
 import importlib
+from pathlib import Path
 from typing import Final
 
 import pytest
@@ -7,7 +8,8 @@ from app.auth.errors import AuthError
 from app.core.errors.codes import CoreError, all_error_codes
 from app.users.errors import UserError
 
-FEATURE_ERROR_MODULES: Final = {"app.auth.errors", "app.users.errors"}
+APP_FOLDER: Final = Path(__file__).parents[3] / "app"
+FEATURE_ERROR_MODULES: Final = {f"app.{errors_file.parent.name}.errors" for errors_file in APP_FOLDER.glob("*/errors.py")}
 
 
 def test_error_codes_are_unique_across_features() -> None:

@@ -6,9 +6,10 @@ Before changing anything in `backend/` or `web/`, read that folder's own `CLAUDE
 
 ## Working rules
 
-- The owner chooses the tasks. At most two run at once, each with its own session, issue, branch, worktree and pull request. Tasks run together only if neither needs the other and they don't change the same files; shared interfaces merge first. Make a worktree with `scripts/worktree.sh new <issue>-<slug> [spec file]`, never by hand: it gets its own databases and ports, and the tests refuse any other. Its end-to-end tests run in CI.
+- The owner chooses the tasks. At most three run at once, each with its own session, issue, branch, worktree and pull request. Tasks run together only if neither needs the other and they don't change the same files; shared interfaces merge first. Make a worktree with `scripts/worktree.sh new <issue>-<slug> [spec file]`, never by hand: it gets its own databases and ports, and the tests refuse any other. Its end-to-end tests run in CI.
+- Don't start a new task while two pull requests are waiting for the owner's review.
 - For a large milestone, a lead session writes a parent issue and its child issues, and the owner approves them before they are created. A child says what blocks it, how to check it's done, and which files it changes.
-- Stay in your task's files. If something the other running task uses has to change (an existing route, model, error code or shared code), stop and ask the owner. Additions your own task needs, with their regenerated files, are fine.
+- Stay in your task's files. If something another running task uses has to change (an existing route, model, error code or shared code), stop and ask the owner. Additions your own task needs, with their regenerated files, are fine.
 - For each task, write a spec (`docs/specs/<date>-<task>.md`) and get the owner's OK before coding. Specs and plans stay local: they are gitignored.
 - Write a plan (`docs/plans/<date>-<task>.md`) only for big tasks: many files, several sessions, or a tricky order of steps. For small tasks, list the planned commits in chat instead.
 - The owner is learning the codebase: explain what each task builds and why, in plain words.
@@ -16,11 +17,11 @@ Before changing anything in `backend/` or `web/`, read that folder's own `CLAUDE
 - Size commits by judgment: aim for one commit per issue, so the owner does one main review. Don't show tiny intermediate steps, but keep each review small: as a guideline, about 8 files of app code per commit (tests don't count; the owner skims new ones). Split a clearly bigger change into several commits, or check with the owner first.
 - Each task gets a GitHub issue and its own branch, `<issue number>-<short-slug>`, cut from an up-to-date `master`. Never commit to `master` directly.
 - Every issue has a type (Feature: new behaviour; Bug: something broken; Task: chores, upgrades, docs), area labels (`backend`, `web`, `infra`; `documentation` for doc-only work) and a milestone. Milestones follow the v1 spec's big steps (Foundation, then Signals, Portfolio, Deployment), each created when its work starts. The pull request gets the same labels and milestone.
-- Run the Claude and Codex reviews on the finished code before asking for the commit, and apply the proven findings, so the owner reviews what will be merged.
+- Before asking for the commit, have the finished code reviewed by one Claude reviewer in a fresh session and one Codex review, at the same time and without seeing each other's findings. Apply the proven findings, so the owner reviews what will be merged.
 - Never weaken a test or check to make it pass. List every test you changed, deleted or skipped, for the owner to read in full.
 - Before each commit, tell the owner the change is ready to review; they review it themselves in GitHub Desktop. Never open the diff pane for them. Commit only after they approve.
 - When the branch is done, push it and open a pull request that says `Closes #<issue>`. The owner merges it on GitHub: agents never merge a pull request or turn on auto-merge.
-- Only one open pull request at a time may add a database migration: check before adding one, and if another already does, stop and ask the owner. If two exist anyway, the one merging second moves its migration onto the new head and is checked by hand; never just regenerate it, which loses hand-written steps.
+- Only one task at a time may add a database migration, counting work in progress as well as open pull requests. The owner decides which one when handing out tasks; if yours turns out to need one, stop and ask. If two exist anyway, the one merging second moves its migration onto the new head and is checked by hand; never just regenerate it, which loses hand-written steps.
 - Never resolve a conflict in a generated file or lockfile by hand: fix its source, then regenerate it.
 - Don't start the next task until the owner says so.
 

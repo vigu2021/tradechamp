@@ -1,5 +1,5 @@
 {
   "permissions": {
-    "deny": ["Bash(gh pr merge:*)", "Bash(git worktree add:*)"]
+    "deny": ["Bash(gh pr merge:*)", "Bash(git worktree add:*)", "Bash(git push --force:*)", "Bash(git push -f:*)", "Bash(docker compose down -v:*)", "Bash(docker compose down --volumes:*)"]
   }
 }

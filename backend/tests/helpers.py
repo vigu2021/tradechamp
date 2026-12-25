@@ -35,7 +35,7 @@ REPO_FOLDER: Final = Path(__file__).parents[2]
 # A builder's worktree is a numbered slot, and its number picks its stores and ports (see `scripts/worktree.sh`).
 # There is no slot 1: that Valkey database belongs to the end-to-end tests.
 MAIN_FOLDER_SLOT: Final = 0
-WORKTREE_SLOTS: Final[dict[str, int]] = {"w2": 2, "w3": 3}
+WORKTREE_SLOTS: Final[dict[str, int]] = {"w2": 2, "w3": 3, "w4": 4}
 
 FAKE_SECRETS: Final = (FAKE_EMAIL, FAKE_NOT_AN_EMAIL, FAKE_PASSWORD, FAKE_SHORT_PASSWORD, FAKE_SESSION_TOKEN, FAKE_CRASH_MESSAGE)
 

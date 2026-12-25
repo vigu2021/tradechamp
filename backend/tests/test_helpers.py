@@ -17,12 +17,12 @@ def test_the_main_folder_has_slot_0_whatever_its_name(tmp_path: Path) -> None:
     assert worktree_slot(main_folder) == MAIN_FOLDER_SLOT
 
 
-@pytest.mark.parametrize(("folder_name", "slot"), [("w2", 2), ("w3", 3)])
+@pytest.mark.parametrize(("folder_name", "slot"), [("w2", 2), ("w3", 3), ("w4", 4)])
 def test_a_builders_worktree_has_its_folders_slot(tmp_path: Path, folder_name: str, slot: int) -> None:
     assert worktree_slot(_make_worktree(tmp_path, folder_name)) == slot
 
 
-@pytest.mark.parametrize("folder_name", ["w0", "w1", "w4", "page-designs"])
+@pytest.mark.parametrize("folder_name", ["w0", "w1", "w5", "page-designs"])
 def test_any_other_worktree_is_refused(tmp_path: Path, folder_name: str) -> None:
     with pytest.raises(ValueError, match=r"scripts/worktree\.sh"):
         worktree_slot(_make_worktree(tmp_path, folder_name))
@@ -37,7 +37,8 @@ def test_a_folder_without_git_is_refused_even_with_a_slots_name(tmp_path: Path) 
 
 
 @pytest.mark.parametrize(
-    ("slot", "database_name", "valkey_database"), [(0, "tradechamp_test", 0), (2, "tradechamp_w2_test", 2), (3, "tradechamp_w3_test", 3)]
+    ("slot", "database_name", "valkey_database"),
+    [(0, "tradechamp_test", 0), (2, "tradechamp_w2_test", 2), (3, "tradechamp_w3_test", 3), (4, "tradechamp_w4_test", 4)],
 )
 def test_each_folder_gets_its_own_stores(monkeypatch: pytest.MonkeyPatch, slot: int, database_name: str, valkey_database: int) -> None:
     _act_as_slot(monkeypatch, slot)

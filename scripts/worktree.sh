@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Makes and removes a builder's worktree: a second folder of this repo, with its own branch, databases and ports.
+# Makes and removes a builder's worktree: an extra folder of this repo, with its own branch, databases and ports.
 #
 #   scripts/worktree.sh new <issue>-<slug> [spec file]
-#   scripts/worktree.sh remove <w2|w3>
+#   scripts/worktree.sh remove <w2|w3|w4>
 #
 # The folder is a numbered slot, and everything else follows from the number: w2 has the databases tradechamp_w2 and
 # tradechamp_w2_test, Valkey database 2, the web app on port 3002 and the API on 8002. The tests check it (WORKTREE_SLOTS
 # in backend/tests/helpers.py), and .claude/launch.json has the ports, so a new slot goes in all three.
 set -euo pipefail
 
-SLOTS=(2 3)
+SLOTS=(2 3 4)
 BIG_PICTURE_SPEC="docs/specs/2026-12-18-tradechamp-v1.md"
 
 # The main folder, even when this runs from a worktree's copy of the script.
@@ -32,7 +32,7 @@ main() {
   elif [[ "$command" == "remove" && "$argument_count" -eq 2 ]]; then
     remove_worktree "$2"
   else
-    fail "Usage: scripts/worktree.sh new <issue>-<slug> [spec file] | remove <w2|w3>"
+    fail "Usage: scripts/worktree.sh new <issue>-<slug> [spec file] | remove <w2|w3|w4>"
   fi
 }
 
