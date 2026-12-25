@@ -12,6 +12,9 @@ const SECURITY_HEADERS = [
 ];
 
 const nextConfig: NextConfig = {
+  // Off, or `next dev` writes an AGENTS.md, and Codex would then skip our CLAUDE.md.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
