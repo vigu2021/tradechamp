@@ -16,7 +16,14 @@ from app.core.valkey import create_valkey_client
 from app.models import Base
 from app.users.models import Role
 from app.users.service import create_user
-from tests.helpers import alembic_config_for, refuse_a_valkey_that_saves_to_disk, refuse_unsafe_stores
+from tests.helpers import (
+    MAIN_FOLDER_SLOT,
+    REPO_FOLDER,
+    alembic_config_for,
+    refuse_a_valkey_that_saves_to_disk,
+    refuse_unsafe_stores,
+    worktree_slot,
+)
 
 # Also in web/e2e/auth.spec.ts, which logs in with them.
 ACCOUNT_EMAIL: Final = "bob@example.com"
@@ -25,8 +32,13 @@ ACCOUNT_PASSWORD: Final = "correct horse battery"
 
 def main() -> None:
     """Check both stores before touching either. Raises `ValueError` or `RuntimeError` if one may not be wiped."""
+    # Every folder shares this database, which is never rebuilt: one branch's migration would break the next one's run.
+    if worktree_slot(REPO_FOLDER) != MAIN_FOLDER_SLOT:
+        message = "End-to-end tests don't run in a worktree: run them in the main folder, or let CI run them"
+        raise ValueError(message)
+
     settings = Settings()
-    refuse_unsafe_stores(settings, env_prefix="", database_name_pattern="tradechamp_e2e", valkey_database=1)
+    refuse_unsafe_stores(settings, env_prefix="", database_name="tradechamp_e2e", valkey_database=1)
     anyio.run(_check_valkey, settings)
 
     # Migrating starts an event loop of its own, so it can't run inside the async steps.

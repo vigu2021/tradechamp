@@ -15,6 +15,9 @@ dist/
 # Candle cache (re-downloadable)
 data/
 
+# Second working folders (scripts/worktree.sh)
+.claude/worktrees/
+
 # Local specs and plans (not committed)
 docs/specs/
 docs/plans/

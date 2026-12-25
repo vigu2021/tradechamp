@@ -1,5 +1,5 @@
 {
   "permissions": {
-    "deny": ["Bash(gh pr merge:*)"]
+    "deny": ["Bash(gh pr merge:*)", "Bash(git worktree add:*)"]
   }
 }

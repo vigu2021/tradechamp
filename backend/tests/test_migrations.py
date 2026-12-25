@@ -11,7 +11,16 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.models import Base
+from tests import helpers
 from tests.helpers import alembic_config_for_test_database, make_test_settings, refuse_a_valkey_that_saves_to_disk
+
+
+@pytest.fixture
+def main_folder_stores(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Act as the main folder with its own valid stores, so a refusal is only about the setting a test changes."""
+    monkeypatch.setattr(helpers, "worktree_slot", lambda _: helpers.MAIN_FOLDER_SLOT)
+    monkeypatch.setenv("TEST_DATABASE_URL", "postgresql+psycopg://tester:tester@127.0.0.1:5432/tradechamp_test")
+    monkeypatch.setenv("TEST_VALKEY_URL", "redis://127.0.0.1:6382/0")
 
 
 def test_migrations_have_a_single_head() -> None:
@@ -40,6 +49,7 @@ async def test_models_match_the_migrations(database_engine: AsyncEngine) -> None
     assert differences == []
 
 
+@pytest.mark.usefixtures("main_folder_stores")
 @pytest.mark.parametrize(
     "test_database_url",
     [
@@ -58,6 +68,7 @@ def test_test_settings_refuse_a_database_that_is_not_a_test_one(monkeypatch: pyt
         make_test_settings()
 
 
+@pytest.mark.usefixtures("main_folder_stores")
 def test_test_settings_refuse_an_environment_that_redirects_postgres(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PGHOSTADDR", "192.0.2.1")
 
@@ -65,6 +76,7 @@ def test_test_settings_refuse_an_environment_that_redirects_postgres(monkeypatch
         make_test_settings()
 
 
+@pytest.mark.usefixtures("main_folder_stores")
 @pytest.mark.parametrize(
     "test_valkey_url",
     [

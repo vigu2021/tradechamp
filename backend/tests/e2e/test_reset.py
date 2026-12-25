@@ -4,9 +4,16 @@ import pytest
 from redis.asyncio import Redis
 
 from tests.e2e import reset
+from tests.helpers import MAIN_FOLDER_SLOT
 
 E2E_DATABASE_URL: Final = "postgresql+psycopg://tester:tester@127.0.0.1:5432/tradechamp_e2e"
 E2E_VALKEY_URL: Final = "redis://127.0.0.1:6382/1"
+
+
+@pytest.fixture(autouse=True)
+def main_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Act as the main folder, so these tests also pass in a worktree, where the reset refuses to run."""
+    monkeypatch.setattr(reset, "worktree_slot", lambda _: MAIN_FOLDER_SLOT)
 
 
 @pytest.fixture
@@ -44,6 +51,16 @@ def test_the_reset_touches_nothing_when_a_store_is_not_its_own(
     _set_store_urls(monkeypatch, database_url, valkey_url)
 
     with pytest.raises(ValueError, match=rf"^{refused_setting}"):
+        reset.main()
+
+    assert steps_run == []
+
+
+def test_the_reset_refuses_to_run_in_a_worktree(monkeypatch: pytest.MonkeyPatch, steps_run: list[str]) -> None:
+    _set_store_urls(monkeypatch, E2E_DATABASE_URL, E2E_VALKEY_URL)
+    monkeypatch.setattr(reset, "worktree_slot", lambda _: 2)
+
+    with pytest.raises(ValueError, match="worktree"):
         reset.main()
 
     assert steps_run == []

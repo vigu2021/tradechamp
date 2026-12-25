@@ -12,6 +12,32 @@
       "runtimeExecutable": "bun",
       "runtimeArgs": ["run", "--cwd", "web", "dev"],
       "port": 3000
+    },
+    {
+      "name": "backend-w2",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "--directory", "backend", "uvicorn", "app.main:create_app", "--factory", "--reload", "--no-access-log", "--port", "8002"],
+      "port": 8002
+    },
+    {
+      "name": "web-w2",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["run", "--cwd", "web", "dev", "--port", "3002"],
+      "port": 3002,
+      "url": "http://w2.localhost:3002"
+    },
+    {
+      "name": "backend-w3",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "--directory", "backend", "uvicorn", "app.main:create_app", "--factory", "--reload", "--no-access-log", "--port", "8003"],
+      "port": 8003
+    },
+    {
+      "name": "web-w3",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["run", "--cwd", "web", "dev", "--port", "3003"],
+      "port": 3003,
+      "url": "http://w3.localhost:3003"
     }
   ]
 }

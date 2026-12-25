@@ -6,7 +6,7 @@ Before changing anything in `backend/` or `web/`, read that folder's own `CLAUDE
 
 ## Working rules
 
-- The owner chooses the tasks. At most two run at once, each with its own session, issue, branch, worktree and pull request. Tasks run together only if neither needs the other and they don't change the same files; shared interfaces merge first. Until the worktree setup (issue 33) is merged, run only one: two would wipe each other's test data.
+- The owner chooses the tasks. At most two run at once, each with its own session, issue, branch, worktree and pull request. Tasks run together only if neither needs the other and they don't change the same files; shared interfaces merge first. Make a worktree with `scripts/worktree.sh new <issue>-<slug> [spec file]`, never by hand: it gets its own databases and ports, and the tests refuse any other. Its end-to-end tests run in CI.
 - For a large milestone, a lead session writes a parent issue and its child issues, and the owner approves them before they are created. A child says what blocks it, how to check it's done, and which files it changes.
 - Stay in your task's files. If something the other running task uses has to change (an existing route, model, error code or shared code), stop and ask the owner. Additions your own task needs, with their regenerated files, are fine.
 - For each task, write a spec (`docs/specs/<date>-<task>.md`) and get the owner's OK before coding. Specs and plans stay local: they are gitignored.
@@ -31,4 +31,6 @@ Before changing anything in `backend/` or `web/`, read that folder's own `CLAUDE
 - **Names:** a name says what the thing is or does, clearly enough to understand where it's used without opening its file: `api-unavailable`, not `unavailable`; `browser-fetch.ts`, not `browser.ts`. Use one word per idea across the code, logs and docs.
 - **Steps in a function:** a function that does several steps splits them into blocks separated by a blank line, using early returns (or raises) instead of nested or chained conditions. Comment a block or field only to give a reason the code can't show, such as an outside limit or a deliberate order.
 - **Helpers:** extract one when two places need it, or when the function is too long to follow without it. Otherwise keep the code inline, so it reads top to bottom.
+- **Test setup:** a feature's fixtures and helpers stay in its own test folder (`backend/tests/signals/conftest.py`). They move to the shared files only once a second feature needs them.
+- **Broken tests:** if a change keeps the behaviour the same but breaks tests, stop and tell the owner why before editing them. Either the behaviour did change, or the tests check how the code works inside.
 - **The contract:** after changing a route, model or error code, run `uv run tradechamp export-openapi` in `backend/`, then `bun run api:generate` in `web/`, and commit both. CI fails if either is stale.
