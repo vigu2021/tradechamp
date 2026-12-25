@@ -42,7 +42,7 @@ async def password_matches(password: str, stored_hash: str | None) -> bool:
 
 
 async def _run_in_hashing_slot[*Args, Result](function: Callable[[*Args], Result], *args: *Args) -> Result:
-    """Run in a worker thread once one of the `MAX_CONCURRENT_HASHES` slots is free, so it never blocks the event loop.
+    """Run in a worker thread once one of the `MAX_CONCURRENT_HASHES` slots is free.
 
     Only the wait for a slot is limited: a hash that has started always finishes. The thread comes with a limiter of
     its own: the default one is shared with all other threaded work, so a hash could wait there again, with no limit.

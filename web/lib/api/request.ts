@@ -102,7 +102,6 @@ function failureFrom(
   response: Response,
   body: unknown,
 ): ApiError | ApiUnavailableError {
-  // The body matches the backend's error schema: a real error answer from it.
   const errorSchemaCheck = ErrorBody.safeParse(body);
   if (errorSchemaCheck.success) {
     return new ApiError(

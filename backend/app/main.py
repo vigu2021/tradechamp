@@ -46,7 +46,7 @@ def build_api(settings: Settings) -> FastAPI:
     The Postgres engine and Valkey client are created when the server starts (opening no connection
     until first used) and closed when it stops. Request bodies over `MAX_REQUEST_BODY_BYTES` are refused
     (413) before they are parsed; a route that needs more sets its own limit. The schema documents the
-    answers any route can give (`API_WIDE_RESPONSES`) and names each operation `<tag>-<function>`.
+    answers any route can give (`API_WIDE_RESPONSES`).
     """
     api = FastAPI(
         title="Tradechamp",

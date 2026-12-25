@@ -45,7 +45,7 @@ export function FormField({
             {hint}
           </p>
         )}
-        {/* Always on the page: screen readers only announce an alert that was there before its text. */}
+        {/* Always on the page: see `FormError`. */}
         <p
           id={errorId}
           role="alert"

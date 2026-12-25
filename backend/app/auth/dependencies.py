@@ -51,7 +51,6 @@ async def get_current_user(
     if session_token is None:
         raise AppError(AuthError.NOT_AUTHENTICATED)
 
-    # The session expired, was ended, or never existed.
     user_id = await find_login_session_user_id(valkey_client, session_token)
     if user_id is None:
         raise AppError(AuthError.NOT_AUTHENTICATED)
@@ -62,7 +61,6 @@ async def get_current_user(
     if user is None:
         raise AppError(AuthError.NOT_AUTHENTICATED)
 
-    # Logged in: never cache the answer, and tag every log line of this request with the user.
     response.headers["Cache-Control"] = "no-store"
     structlog.contextvars.bind_contextvars(user_id=user.id)
     return AuthenticatedUser(id=user.id, email=user.email, role=user.role)
@@ -76,7 +74,6 @@ async def require_admin(current_user: CurrentUser) -> AuthenticatedUser:
 
 
 async def get_session_token(request: Request, settings: AppSettings) -> str | None:
-    """The session token from this request's cookie, if any (see `session_cookie_name`)."""
     return request.cookies.get(session_cookie_name(settings))
 
 
@@ -87,10 +84,7 @@ def session_cookie_name(settings: Settings) -> str:
 
 
 async def browser_from_request(request: Request, session_token: SessionToken) -> Browser:
-    """The browser making the request: its IP (for the rate limit and audit lines) and its session cookie, if any.
-
-    Uvicorn takes the IP from `X-Forwarded-For` if a trusted proxy sent the request, else from the connection.
-    """
+    """Uvicorn takes the IP from `X-Forwarded-For` if a trusted proxy sent the request, else from the connection."""
     client_ip = _ip_or_unknown(request.client.host) if request.client is not None else UNKNOWN_CLIENT_IP
     return Browser(ip=client_ip, session_token=session_token)
 

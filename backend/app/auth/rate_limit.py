@@ -50,11 +50,10 @@ class LoginAttempt:
 
 
 async def reserve_login_attempt(valkey_client: Redis, *, email: str, ip: str) -> LoginAttempt:
-    """Count one login attempt, before the password is checked, so parallel attempts can't all slip under the limit.
+    """Count one login attempt, before the password is checked.
 
     The tight limit is per email and IP, so a stranger only locks themselves out; the looser email-wide limit stops
-    guessing spread across IPs. A refused attempt never counts against the email counters. If several counters
-    are full, the refusal carries the one with the longest wait.
+    guessing spread across IPs. A refused attempt never counts against the email counters.
     """
     reserve_script = valkey_client.register_script(RESERVE_LOGIN_ATTEMPT_SCRIPT)
     allowed, waits_ms, window_ends_at_ms = await reserve_script(
@@ -62,7 +61,6 @@ async def reserve_login_attempt(valkey_client: Redis, *, email: str, ip: str) ->
         args=[MAX_ATTEMPTS_PER_IP, MAX_ATTEMPTS_PER_EMAIL_AND_IP, MAX_ATTEMPTS_PER_EMAIL, ATTEMPT_WINDOW_SECONDS],
     )
 
-    # Refused: name the full counter with the longest wait, since trying again before then can't work.
     refusal = None
     if not allowed:
         longest_wait_ms, full_counter = max(zip(waits_ms, LoginCounter, strict=True))

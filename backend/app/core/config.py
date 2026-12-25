@@ -38,7 +38,6 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    """Return the settings, loaded once per process."""
     return Settings()
 
 

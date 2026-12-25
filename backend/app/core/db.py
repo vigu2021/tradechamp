@@ -108,7 +108,6 @@ def is_postgres_unavailable(exception: Exception) -> bool:
     An error Postgres answered with (a deadlock, a cancelled query, a broken constraint) is not unavailability: it's a
     bug in how we use it, told apart by its SQLSTATE code.
     """
-    # Every pooled connection stayed busy for the whole wait: we're overloaded, Postgres itself is fine.
     if isinstance(exception, sqlalchemy.exc.TimeoutError):
         return True
 
