@@ -1,18 +1,29 @@
 """Structured logging with structlog, and the tracing IDs every request's log lines carry."""
 
 import logging
+import re
 import sys
 import traceback
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, is_dataclass
+from numbers import Number
 from typing import Final
 
 import structlog
+from pydantic import BaseModel
 from structlog.typing import EventDict, Processor, WrappedLogger
 
 from app.core.config import LogFormat, LogLevel
 
 TRACING_STATE_KEY: Final = "tracing"
+
+HIDDEN_VALUE: Final = "[hidden]"
+PRIVATE_FIELD_NAME: Final = re.compile(
+    r"(^|_)(password|passwd|pwd|passphrase|token|jwt|cookie|email|secret|authorization|credential|signature|body"
+    r"|(api|private|listen)_?key)s?(_|$)|(^|_)session_id$"
+)
+MAX_NESTING_IN_A_LOG_FIELD: Final = 5
+WORD_START_IN_CAMEL_CASE: Final = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 
 UVICORN_LOGGERS: Final = ("uvicorn", "uvicorn.error", "uvicorn.access")
 
@@ -32,14 +43,15 @@ def configure_logging(log_format: LogFormat, log_level: LogLevel) -> None:
     """Send structlog and standard-library logs (Uvicorn, SQLAlchemy) through one formatter to stderr.
 
     Any logged exception, from our code or a library, is reduced to its type, the types of its causes and its
-    stack frames: its message and local variables can hold passwords, emails or SQL values. Safe to call again:
-    it replaces the previous setup.
+    stack frames: its message and local variables can hold passwords, emails or SQL values. A field named like
+    private data shows `[hidden]`; text inside another field, or inside a library's own message, can't be checked. Safe to call again: it replaces the previous setup.
     """
     shared_processors: list[Processor] = [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.add_log_level,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         _keep_only_exception_type_and_frames,
+        _hide_private_fields,
     ]
     structlog.configure(
         processors=[*shared_processors, structlog.stdlib.ProcessorFormatter.wrap_for_formatter],
@@ -94,3 +106,29 @@ def _cause_types(exception: BaseException) -> list[str]:
         cause_types.append(type(cause).__name__)
         cause = cause.__cause__
     return cause_types
+
+
+def _hide_private_fields(_logger: WrappedLogger, _method_name: str, event_dict: EventDict) -> EventDict:
+    for field, value in event_dict.items():
+        event_dict[field] = _without_private_data(field, value)
+    return event_dict
+
+
+def _without_private_data(field: str, value: object, depth: int = 0) -> object:
+    # A count or a flag, like `emails_sent`, is never the private value itself.
+    if value is None or isinstance(value, Number):
+        return value
+    if PRIVATE_FIELD_NAME.search(WORD_START_IN_CAMEL_CASE.sub("_", field).replace("-", "_").lower()):
+        return HIDDEN_VALUE
+
+    # Printing a whole object would show its fields, such as a signup request's password.
+    is_whole_object = isinstance(value, BaseModel) or is_dataclass(value) or hasattr(value, "_fields")
+    # A value that contains itself would otherwise never end.
+    if is_whole_object or depth > MAX_NESTING_IN_A_LOG_FIELD:
+        return HIDDEN_VALUE
+
+    if isinstance(value, Mapping):
+        return {key: _without_private_data(str(key), nested_value, depth + 1) for key, nested_value in value.items()}
+    if isinstance(value, list | tuple | set | frozenset):
+        return [_without_private_data("", nested_value, depth + 1) for nested_value in value]
+    return value
