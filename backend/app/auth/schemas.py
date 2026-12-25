@@ -1,5 +1,3 @@
-"""Request and response shapes for auth."""
-
 from typing import Final
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field

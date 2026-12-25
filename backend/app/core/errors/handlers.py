@@ -29,7 +29,6 @@ CORE_ERRORS_BY_HTTP_STATUS: Final[dict[int, CoreError]] = {
 
 
 def register_error_handlers(api: FastAPI) -> None:
-    """Make every error the API returns use the standard error shape."""
     api.exception_handler(AppError)(_handle_app_error)
     api.exception_handler(RequestValidationError)(_handle_validation_error)
     api.exception_handler(StarletteHTTPException)(_handle_http_exception)
@@ -68,27 +67,25 @@ async def _handle_http_exception(request: Request, http_exception: StarletteHTTP
 
 
 async def _handle_postgres_error(request: Request, exception: Exception) -> JSONResponse:
-    """Postgres can't serve the request right now (503: unreachable, or no free pooled connection), or answered with
-    an error (500: a bug). `exception_type` in the log tells the two 503s apart: `OperationalError` or `TimeoutError`."""
-    # Postgres couldn't be reached, or every pooled connection stayed busy.
+    # Postgres couldn't be reached, or every pooled connection stayed busy: the log line's `exception_type` is then
+    # `OperationalError` or `TimeoutError`.
     if is_postgres_unavailable(exception):
         log.warning("store_unavailable", store="postgres", exception_type=type(exception).__name__)
         return error_response(request.scope, CoreError.SERVICE_UNAVAILABLE)
 
-    # Postgres answered with an error, such as a deadlock, a cancelled query or a broken constraint: a bug in how we use
-    # it. Its SQLSTATE code says which (`40P01`, `57014`, `23505`).
+    # Postgres answered with an error, a bug in how we use it: see `is_postgres_unavailable`.
     log.error("unhandled_exception", exc_info=exception, sqlstate=postgres_sqlstate(exception))
     return error_response(request.scope, CoreError.INTERNAL_ERROR)
 
 
 async def _handle_valkey_outage(request: Request, exception: Exception) -> JSONResponse:
-    """Valkey couldn't be reached or didn't answer in time: an outage, never treated as "logged out"."""
+    """Valkey couldn't be reached or didn't answer in time."""
     log.warning("store_unavailable", store="valkey", exception_type=type(exception).__name__)
     return error_response(request.scope, CoreError.SERVICE_UNAVAILABLE)
 
 
 async def _handle_unexpected_error(request: Request, exception: Exception) -> JSONResponse:
-    """Log the exception (the logging setup keeps only its type, its causes' types and its stack frames), then answer 500."""
+    """Logging the exception is safe: see `configure_logging`."""
     log.error("unhandled_exception", exc_info=exception)
     return error_response(request.scope, CoreError.INTERNAL_ERROR)
 

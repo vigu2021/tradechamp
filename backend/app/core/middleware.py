@@ -27,9 +27,8 @@ class TracingMiddleware:
     """Gives each request a request ID and a correlation ID, and writes one access line per request.
 
     The IDs are bound to every log line of the request, stored in the request scope for error bodies,
-    and added to the response headers. It is a plain ASGI wrapper placed outside FastAPI, so it also
-    sees FastAPI's 500 responses (an ordinary FastAPI middleware loses them). The access line logs the
-    route template (`/users/{user_id}`), never the raw path, which could hold an email or a token.
+    and added to the response headers. The access line logs the route template (`/users/{user_id}`), never
+    the raw path, which could hold an email or a token. It wraps FastAPI from outside: see `wrap_with_tracing`.
 
     FastAPI re-raises an unexpected exception after answering it with a 500; that exception was already
     logged by the error handler, so it is not raised again here. Any other exception is re-raised for
@@ -102,7 +101,6 @@ class _ResponseTracker:
 
 
 def _tracing_ids_for(request_headers: Headers) -> TracingIds:
-    """Make a new request ID; reuse the caller's correlation ID if it is well-formed, else the request ID."""
     request_id = uuid.uuid4().hex
     incoming_correlation_id = request_headers.get(CORRELATION_ID_HEADER) or ""
     is_valid = TRACING_ID_PATTERN.fullmatch(incoming_correlation_id) is not None

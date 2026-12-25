@@ -1,5 +1,3 @@
-"""Error codes for auth."""
-
 from app.core.errors.codes import ErrorCode
 
 

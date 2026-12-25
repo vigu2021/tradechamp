@@ -23,7 +23,8 @@ log = structlog.get_logger()
 
 @dataclass(frozen=True)
 class Browser:
-    """The browser making the request: its IP, and the session token its cookie holds, if any."""
+    """The browser making the request: its IP, for the rate limit and audit lines, and the session token its cookie
+    holds, if any."""
 
     ip: str
     session_token: str | None
@@ -38,9 +39,7 @@ class SignedInUser:
 async def sign_up(database_session: AsyncSession, valkey_client: Redis, *, email: str, password: str, browser: Browser) -> SignedInUser:
     """Create a viewer and log them in, ending the browser's previous session if it had one.
 
-    The user is committed only after every Valkey step: if Valkey fails, the request ends without a commit, so
-    no user is left behind and a retry works. Raises `AppError` with `UserError.EMAIL_TAKEN` or
-    `AuthError.TOO_MANY_ATTEMPTS`.
+    Raises `AppError` with `UserError.EMAIL_TAKEN` or `AuthError.TOO_MANY_ATTEMPTS`.
     """
     # Count the attempt first, so a flood of signups is refused before the slow password hash.
     retry_after_seconds = await reserve_signup_attempt(valkey_client, ip=browser.ip)
@@ -51,11 +50,10 @@ async def sign_up(database_session: AsyncSession, valkey_client: Redis, *, email
     password_hash = await hash_password(password)
     user = await create_user(database_session, email=email, password_hash=password_hash, role=Role.VIEWER)
 
-    # End the session the browser's cookie holds before creating the new one: nothing could end it later, and a user
-    # at the session limit keeps every other device.
+    # Before creating the new session: see `end_login_session`.
     await end_login_session(valkey_client, session_token=browser.session_token, ip=browser.ip)
 
-    # Commit only once the Valkey steps are done, so a Valkey failure leaves no user behind.
+    # Commit only once every Valkey step is done: if one fails, no user is left behind and a retry works.
     session_token = await create_login_session(valkey_client, user.id)
     await database_session.commit()
 
@@ -67,8 +65,7 @@ async def sign_up(database_session: AsyncSession, valkey_client: Redis, *, email
 async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email: str, password: str, browser: Browser) -> SignedInUser:
     """Check the password and create a session, ending the browser's previous session if it had one.
 
-    The attempt is counted before the password is checked; once let through, it stays counted only if the password
-    is wrong.
+    An attempt that was let through stays counted only if the password is wrong.
     Raises `AppError` with `AuthError.TOO_MANY_ATTEMPTS` or `AuthError.INVALID_CREDENTIALS`.
     """
     normalized_email = normalize_email(email)
@@ -102,8 +99,7 @@ async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email:
 
     await take_back_login_attempt(valkey_client, login_attempt, email=normalized_email, ip=browser.ip, succeeded=True)
 
-    # End the session the browser's cookie holds before creating the new one: nothing could end it later, and a user
-    # at the session limit keeps every other device.
+    # Before creating the new session: see `end_login_session`.
     await end_login_session(valkey_client, session_token=browser.session_token, ip=browser.ip)
     session_token = await create_login_session(valkey_client, user.id)
 
@@ -113,7 +109,11 @@ async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email:
 
 
 async def end_login_session(valkey_client: Redis, *, session_token: str | None, ip: str) -> None:
-    """End one browser's session. Does nothing if there is none, and only a session it really ended is logged."""
+    """End one browser's session. Does nothing if there is none, and only a session it really ended is logged.
+
+    Signup and login call this before they create the new session: nothing could end the old one later, and a user at
+    the session limit who logs in again keeps every other device.
+    """
     if session_token is None:
         return
 

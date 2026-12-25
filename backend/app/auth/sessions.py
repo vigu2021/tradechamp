@@ -22,9 +22,8 @@ CREATE_SESSION_SCRIPT: Final = (Path(__file__).parent / "lua" / "create_session.
 async def create_login_session(valkey_client: Redis, user_id: int) -> str:
     """Store a new session for the user and return its token, for the cookie.
 
-    One step (`create_session.lua`), timed by Valkey's clock: the session and its index entry expire at the
-    same moment. Expired entries in the user's index are pruned here, then, past `MAX_SESSIONS_PER_USER`, the
-    oldest sessions are logged out, so the index stays small.
+    Past `MAX_SESSIONS_PER_USER`, the oldest sessions are logged out, so the index stays small. It all happens in one
+    step: see `create_session.lua`.
     """
     session_token = secrets.token_urlsafe(32)
     session_hash = _hash_token(session_token)

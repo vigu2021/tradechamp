@@ -1,5 +1,3 @@
-"""Error codes for users."""
-
 from app.core.errors.codes import ErrorCode
 
 

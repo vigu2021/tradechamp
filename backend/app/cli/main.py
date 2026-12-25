@@ -27,7 +27,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    """Each command is a subparser whose `run` default is the function that carries it out."""
     parser = argparse.ArgumentParser(prog="tradechamp", description="Tradechamp jobs run by hand.")
     subparsers = parser.add_subparsers(required=True, metavar="command")
 

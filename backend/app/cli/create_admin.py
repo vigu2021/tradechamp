@@ -87,7 +87,6 @@ def _ask_hidden(prompt: str) -> str:
 
 
 async def _create_admin_in_database(settings: Settings, email: str, password: str) -> User:
-    """Open the database just for this one change, with the API's query timeouts, and close it after."""
     database_engine = create_database_engine(settings.database_url)
     try:
         async with create_database_session_factory(database_engine)() as database_session:
@@ -97,7 +96,7 @@ async def _create_admin_in_database(settings: Settings, email: str, password: st
 
 
 def _report_database_error(database_error: sqlalchemy.exc.SQLAlchemyError) -> int:
-    """Tell Postgres being unavailable apart from a failed query, which is a bug. Neither prints the error's own message: it can hold row values."""
+    """Never prints the error's own message: it can hold row values."""
     # Postgres unreachable, or the connection dropped (possibly after the commit).
     if is_postgres_unavailable(database_error):
         return fail(
@@ -106,7 +105,7 @@ def _report_database_error(database_error: sqlalchemy.exc.SQLAlchemyError) -> in
             EXIT_FAILED,
         )
 
-    # A query Postgres refused: logged by type and stack frames, like the API's unexpected errors.
+    # A query Postgres refused, which is a bug: logged by type and stack frames, like the API's unexpected errors.
     log.error("admin_creation_failed", exc_info=database_error)
     return fail("Couldn't create the admin because of a database error (logged above).", EXIT_FAILED)
 
