@@ -35,6 +35,6 @@ function refusedFieldsIn(error: unknown): (keyof Credentials)[] {
   if (!(error instanceof ApiError) || error.code !== "validation_error") {
     return [];
   }
-  const namedFields = error.fields?.map(({ field }) => field) ?? [];
+  const namedFields = error.fields ?? [];
   return CREDENTIAL_FIELDS.filter((field) => namedFields.includes(field));
 }

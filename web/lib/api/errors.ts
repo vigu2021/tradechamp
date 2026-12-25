@@ -1,4 +1,4 @@
-import type { ErrorDetailOutput, FieldError } from "@/lib/api/generated";
+import type { ErrorDetailOutput } from "@/lib/api/generated";
 
 /** One of the codes in the backend's schema. A code outside it fails the schema check (see `request.ts`). */
 export type ApiErrorCode = ErrorDetailOutput["code"];
@@ -9,7 +9,8 @@ export class ApiError extends Error {
   readonly code: ApiErrorCode;
   readonly requestId: string | null;
   readonly correlationId: string | null;
-  readonly fields: FieldError[] | null;
+  /** The names of the fields the backend refused. */
+  readonly fields: string[] | null;
   readonly retryAfterSeconds: number | null;
 
   /** `detail` is the error from a body that passed the generated `ErrorBody` check. */
@@ -18,13 +19,14 @@ export class ApiError extends Error {
     detail: ErrorDetailOutput,
     retryAfterSeconds: number | null = null,
   ) {
-    super(detail.message);
+    // Only the code and field names are kept: the backend's wording must never reach the user.
+    super(detail.code);
     this.name = "ApiError";
     this.status = status;
     this.code = detail.code;
     this.requestId = detail.request_id;
     this.correlationId = detail.correlation_id;
-    this.fields = detail.fields ?? null;
+    this.fields = detail.fields?.map(({ field }) => field) ?? null;
     this.retryAfterSeconds = retryAfterSeconds;
   }
 }

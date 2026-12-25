@@ -125,10 +125,10 @@ describe("apiFetch", () => {
     expect(failure).toMatchObject({
       status: 422,
       code: "validation_error",
-      message: "Some fields are invalid.",
+      message: "validation_error",
       requestId: "req-1",
       correlationId: "corr-1",
-      fields: [{ field: "email", message: "Invalid value." }],
+      fields: ["email"],
     });
   });
 
