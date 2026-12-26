@@ -20,6 +20,7 @@ TEST_FILES: Final = [path.relative_to(BACKEND_FOLDER).as_posix() for path in sor
 FILES_OTHER_FEATURES_MAY_IMPORT: Final = {"service", "dependencies", "errors", "schemas", "models"}
 ERROR_DISCOVERY_FILE: Final = "app/core/errors/codes.py"
 DISCOVERED_ERRORS_FILE: Final = re.compile(r"app/\w+/errors\.py")
+UTC_DATE_TIME_FILE: Final = "app/core/time.py"
 IMPORTLIB_MODULES_THAT_ONLY_READ: Final = ("importlib.resources", "importlib.metadata")
 SQLALCHEMY_OUTSIDE_CRUD: Final = ("sqlalchemy.ext.asyncio.AsyncSession", "sqlalchemy.exc")
 DATABASE_HANDLE_NAME: Final = re.compile(r"(^|[._])(database|db)_(session|connection|engine)$")
@@ -186,6 +187,22 @@ def test_every_way_to_import_another_features_crud_is_caught(source: str) -> Non
         ("app/signals/service.py", "try: ...\nexcept OSError as error:\n    log.error('failed', reason=error)"),
         ("app/signals/service.py", "try: ...\nexcept OSError as error:\n    log.error('failed', reason=f'got {error}')"),
         ("app/signals/service.py", "try: ...\nexcept OSError as error:\n    log.error('failed', reason=error.args)"),
+        ("app/signals/service.py", "from datetime import datetime\ndef close(at: datetime): ..."),
+        ("app/signals/service.py", "from datetime import datetime\ndef closed_at() -> datetime | None: ..."),
+        ("app/signals/service.py", "from datetime import datetime as moment\ndef close(at: moment): ..."),
+        ("app/signals/service.py", "import datetime\ndef close(at: datetime.datetime): ..."),
+        ("app/signals/service.py", "import datetime as dt\ndef close(at: dt.datetime): ..."),
+        ("app/signals/service.py", "from datetime import datetime\ntype CloseTimes = list[datetime]"),
+        ("app/signals/schemas.py", "from datetime import datetime\nclass Signal:\n    closed_at: datetime"),
+        ("app/signals/models.py", "from datetime import datetime\nclass Signal(Base):\n    closed_at: Mapped[datetime] = mapped_column()"),
+        ("app/core/clock.py", "from datetime import datetime\ndef now() -> datetime: ..."),
+        ("app/signals/service.py", "from app.core.time import UtcDateTime\nclosed_at = UtcDateTime(moment)"),
+        ("app/signals/service.py", "from app.core import time\nclosed_at = time.UtcDateTime(moment)"),
+        ("app/signals/service.py", "from app.core.time import UtcDateTime as Moment"),
+        ("app/signals/service.py", "closed_at = cast(UtcDateTime, moment)"),
+        ("app/signals/service.py", "closed_at = typing.cast('UtcDateTime', moment)"),
+        ("app/signals/service.py", "without_time_zone = closed_at.replace(tzinfo=None)"),
+        ("app/signals/service.py", "local_time = closed_at.astimezone(new_york)"),
         ("app/signals/service.py", "import os  # noqa: F401"),
         ("app/signals/service.py", "import os  # needed later  # noqa: F401"),
         ("app/signals/service.py", "# ruff: disable[F401]\nimport os"),
@@ -223,6 +240,12 @@ def test_each_rule_catches_a_break(path: str, source: str) -> None:
         ("app/signals/service.py", "T = TypeVar('T')"),
         ("app/signals/service.py", "async def save(pipeline): await pipeline.execute()"),
         ("app/signals/errors.py", "class SignalError(ErrorCode): ..."),
+        ("app/signals/service.py", "from datetime import UTC, datetime\nclosed_at = to_utc(datetime.now(UTC))"),
+        ("app/signals/service.py", "from datetime import timedelta\ndef close(at: UtcDateTime, delay: timedelta): ..."),
+        ("app/signals/service.py", "day_start = closed_at.replace(hour=0, minute=0)\nsymbol = name.replace('-', '')"),
+        ("app/signals/service.py", "price = cast(Decimal, value)"),
+        ("app/signals/router.py", "async def read(until: AwareDatetime): await read_candles(until=to_utc(until))"),
+        ("app/core/time.py", "from datetime import datetime\ndef to_utc(moment: datetime): return UtcDateTime(moment)"),
         ("app/signals/service.py", "MAX_ROWS: Final[int] = 500"),
         ("app/signals/service.py", "log.info('signal_opened', signal_id=signal_id)"),
     ],
@@ -238,6 +261,7 @@ def _broken_rules(path: str, source: str) -> list[str]:
         *_constant_problems(tree),
         *_log_problems(tree),
         *_error_code_problems(path, tree),
+        *_time_problems(path, tree),
         *_switched_off_checks(source),
     ]
     if path.endswith("/crud.py"):
@@ -404,6 +428,52 @@ def _error_code_problems(path: str, tree: ast.Module) -> Iterator[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef) and any(ast.unparse(base).endswith("ErrorCode") for base in node.bases):
             yield f"{node.name}: error codes go in app/<feature>/errors.py, or the web never learns them"
+
+
+def _time_problems(path: str, tree: ast.Module) -> Iterator[str]:
+    if path == UTC_DATE_TIME_FILE:
+        return
+
+    datetime_names = _names_of_datetime(tree)
+    for annotation in _annotations(tree):
+        if any(ast.unparse(node) in datetime_names for node in ast.walk(annotation)):
+            yield f"line {annotation.lineno}: the type of a time is UtcDateTime, never datetime"
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.alias) and node.name == "UtcDateTime" and node.asname:
+            yield f"line {node.lineno}: UtcDateTime keeps its name, so it can be recognised"
+        if isinstance(node, ast.Call):
+            yield from _time_call_problems(node)
+
+
+def _time_call_problems(call: ast.Call) -> Iterator[str]:
+    """ty doesn't notice a changed time zone: to it, the result is still a `UtcDateTime`."""
+    function_name = ast.unparse(call.func).split(".")[-1]
+    if function_name == "UtcDateTime" or (function_name == "cast" and "UtcDateTime" in ast.unparse(call.args[0])):
+        yield f"line {call.lineno}: this checks nothing, use to_utc"
+    if function_name == "astimezone" or (function_name == "replace" and any(field.arg == "tzinfo" for field in call.keywords)):
+        yield f"line {call.lineno}: only to_utc changes a time zone"
+
+
+def _names_of_datetime(tree: ast.Module) -> set[str]:
+    """What this file calls `datetime.datetime`, which depends on how it was imported."""
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names |= {f"{alias.asname or alias.name}.datetime" for alias in node.names if alias.name == "datetime"}
+        if isinstance(node, ast.ImportFrom) and node.module == "datetime":
+            names |= {alias.asname or alias.name for alias in node.names if alias.name == "datetime"}
+    return names
+
+
+def _annotations(tree: ast.Module) -> Iterator[ast.expr]:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.arg | ast.AnnAssign) and node.annotation:
+            yield node.annotation
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.returns:
+            yield node.returns
+        if isinstance(node, ast.TypeAlias):
+            yield node.value
 
 
 def _constant_problems(tree: ast.Module) -> Iterator[str]:

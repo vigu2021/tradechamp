@@ -157,6 +157,7 @@ backend/
 │   ├── core/           # shared plumbing: settings, errors, logging, middleware
 │   ├── auth/           # signup, login, sessions, rate limit; Lua scripts in auth/lua/
 │   ├── health/         # /health: checks Postgres and Valkey
+│   ├── market_data/    # instruments and their candles: saving 1-minute ones, reading them in any timeframe
 │   └── users/          # the users table, its queries (crud.py), and creating and finding users
 ├── migrations/         # Alembic: `env.py`, and `versions/` with one file per database change
 ├── openapi.json        # the API's schema, written by `export-openapi`; the web generates its types from it

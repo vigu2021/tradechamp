@@ -1,12 +1,12 @@
 """The `users` table: who can log in, and with which role."""
 
-from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import BigInteger, CheckConstraint, DateTime, Identity, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
+from app.core.time import UtcDateTime
 
 
 class Role(StrEnum):
@@ -25,4 +25,4 @@ class User(Base):
     email: Mapped[str] = mapped_column(Text, unique=True)
     password_hash: Mapped[str] = mapped_column(Text)
     role: Mapped[Role]
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[UtcDateTime] = mapped_column(DateTime(timezone=True), server_default=func.now())
