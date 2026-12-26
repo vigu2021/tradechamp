@@ -14,7 +14,28 @@ erDiagram
         varchar role "admin | viewer"
         timestamptz created_at
     }
+    instruments ||--o{ candles : has
+    instruments {
+        bigint id PK
+        text symbol "BTCUSDT, trimmed and uppercase, unique with market"
+        varchar market "spot | perp"
+        boolean is_active "false once removed from the watchlist"
+        timestamptz created_at
+    }
+    candles {
+        bigint instrument_id PK, FK
+        timestamptz open_time PK "a whole minute"
+        numeric open
+        numeric high
+        numeric low
+        numeric close
+        numeric volume "in the coin, not in USDT"
+    }
 ```
+
+An instrument is one thing you can trade, such as BTCUSDT on spot; its market is only the spot or perp part. It is never deleted, only made inactive, so its candles stay.
+
+`candles` holds finished 1-minute candles only. Larger timeframes are built from them when read, and start on UTC boundaries. A missing minute has no row.
 
 ## Valkey keys
 
@@ -39,7 +60,7 @@ Multi-step logic that reads and then writes runs as Lua scripts (`app/<feature>/
 
 ## Conventions
 
-- Postgres primary keys: `bigint` identity (`GENERATED ALWAYS AS IDENTITY`).
+- Postgres primary keys: `bigint` identity (`GENERATED ALWAYS AS IDENTITY`). Except `candles`: an instrument and a minute already identify a row, and an extra id would need a second index on the largest table.
 - IDs are guessable, so rows owned by a user are only loaded through their owner (filter by `id` and `user_id`); another user's ID is "not found". Every user-owned endpoint gets a test for this, starting with the first one.
 - Timestamps: `timestamptz`, always UTC.
 - Fixed-choice columns (`role`, `status`, ...): text + `CHECK` constraint, not Postgres enum types.
