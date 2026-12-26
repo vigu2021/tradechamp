@@ -49,6 +49,33 @@ def shared_commits(sources: dict[str, str]) -> list[str]:
     ]
 
 
+def database_handles(tree: ast.Module) -> set[str]:
+    """Every expression that holds a session, connection or engine: by its type, its name, or where its value came from."""
+    names = {ast.unparse(node) for node in ast.walk(tree) if isinstance(node, ast.Name | ast.Attribute)}
+    factories = _annotated_with(tree, SESSION_FACTORY_TYPE) | set(filter(SESSION_FACTORY_NAME.search, names))
+    handles = _annotated_with(tree, DATABASE_HANDLE_TYPE) | set(filter(DATABASE_HANDLE_NAME.search, names))
+
+    all_bindings = list(bindings(tree))
+    for _ in all_bindings:
+        for target, value in all_bindings:
+            if ast.unparse(value) in factories:
+                factories.add(target)
+            if ast.unparse(value) in handles or _makes_a_session(value, factories):
+                handles.add(target)
+    return handles
+
+
+def bindings(tree: ast.Module) -> Iterator[tuple[str, ast.expr]]:
+    """Each place a value gets a name, as the name and the value: `rows = run()` gives `rows` and `run()`."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            yield from ((ast.unparse(target), node.value) for target in node.targets)
+        if isinstance(node, ast.AnnAssign) and node.value:
+            yield ast.unparse(node.target), node.value
+        if isinstance(node, ast.withitem) and node.optional_vars:
+            yield ast.unparse(node.optional_vars), node.context_expr
+
+
 def _renamed_handle_problems(tree: ast.Module) -> Iterator[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.alias) and node.asname and DATABASE_HANDLE_TYPE.search(node.name):
@@ -56,9 +83,9 @@ def _renamed_handle_problems(tree: ast.Module) -> Iterator[str]:
 
 
 def _transaction_problems(tree: ast.Module) -> Iterator[str]:
-    database_handles = _database_handles(tree)
+    handles = database_handles(tree)
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr in TRANSACTION_ENDINGS and ast.unparse(node.value) in database_handles:
+        if isinstance(node, ast.Attribute) and node.attr in TRANSACTION_ENDINGS and ast.unparse(node.value) in handles:
             yield f"line {node.lineno}: crud.py never calls {node.attr}, its caller does"
 
 
@@ -82,12 +109,12 @@ def _query_problems(tree: ast.Module) -> Iterator[str]:
 
 
 def _handle_problems(tree: ast.Module) -> Iterator[str]:
-    database_handles = _database_handles(tree)
+    handles = database_handles(tree)
     for node in ast.walk(tree):
         if not isinstance(node, ast.Attribute):
             continue
         owner = ast.unparse(node.value)
-        if owner in database_handles and node.attr not in HANDLE_USE_OUTSIDE_CRUD:
+        if owner in handles and node.attr not in HANDLE_USE_OUTSIDE_CRUD:
             yield f"line {node.lineno}: only crud.py calls {owner}.{node.attr}"
 
 
@@ -107,22 +134,6 @@ def _used_names(tree: ast.Module) -> set[str]:
     return {*imported_names(tree), *reached}
 
 
-def _database_handles(tree: ast.Module) -> set[str]:
-    """Every expression that holds a session, connection or engine: by its type, its name, or where its value came from."""
-    names = {ast.unparse(node) for node in ast.walk(tree) if isinstance(node, ast.Name | ast.Attribute)}
-    factories = _annotated_with(tree, SESSION_FACTORY_TYPE) | set(filter(SESSION_FACTORY_NAME.search, names))
-    handles = _annotated_with(tree, DATABASE_HANDLE_TYPE) | set(filter(DATABASE_HANDLE_NAME.search, names))
-
-    bindings = list(_bindings(tree))
-    for _ in bindings:
-        for target, value in bindings:
-            if ast.unparse(value) in factories:
-                factories.add(target)
-            if ast.unparse(value) in handles or _makes_a_session(value, factories):
-                handles.add(target)
-    return handles
-
-
 def _makes_a_session(value: ast.expr, factories: set[str]) -> bool:
     if not isinstance(value, ast.Call):
         return False
@@ -134,11 +145,3 @@ def _annotated_with(tree: ast.Module, type_pattern: re.Pattern[str]) -> set[str]
     annotations = [(node.arg, node.annotation) for node in ast.walk(tree) if isinstance(node, ast.arg) and node.annotation]
     annotations += [(ast.unparse(node.target), node.annotation) for node in ast.walk(tree) if isinstance(node, ast.AnnAssign)]
     return {name for name, annotation in annotations if type_pattern.search(ast.unparse(annotation))}
-
-
-def _bindings(tree: ast.Module) -> Iterator[tuple[str, ast.expr]]:
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign):
-            yield from ((ast.unparse(target), node.value) for target in node.targets)
-        if isinstance(node, ast.withitem) and node.optional_vars:
-            yield ast.unparse(node.optional_vars), node.context_expr

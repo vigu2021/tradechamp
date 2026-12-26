@@ -37,8 +37,8 @@ from tests.architecture.rules.database import shared_commits
             "class Reader:\n    def __init__(self, db: AsyncSession):\n        self.db = db\n    async def find(self):\n        await self.db.get(User, 1)",
         ),
         ("app/signals/service.py", "async def find(database_engine):\n    database_engine.connect()"),
-        ("app/signals/crud.py", "async def save(database_session): await database_session.commit()"),
-        ("app/signals/crud.py", "async def save(database_session):\n    async with database_session.begin(): ..."),
+        ("app/signals/crud.py", "async def insert_signal(database_session): await database_session.commit()"),
+        ("app/signals/crud.py", "async def insert_signal(database_session):\n    async with database_session.begin(): ..."),
     ],
 )
 def test_each_rule_catches_a_break(path: str, source: str) -> None:
@@ -50,7 +50,7 @@ def test_each_rule_catches_a_break(path: str, source: str) -> None:
     [
         (
             "app/signals/crud.py",
-            "from sqlalchemy import select\nasync def find(database_session): await database_session.scalar(select(1))",
+            "from sqlalchemy import select\nasync def select_one(database_session): await database_session.scalar(select(1))",
         ),
         ("app/signals/service.py", "async def save(database_session: AsyncSession): await database_session.commit()"),
         ("app/signals/service.py", "async def save(database_session: AsyncSession): await database_session.rollback()"),
@@ -58,7 +58,7 @@ def test_each_rule_catches_a_break(path: str, source: str) -> None:
         ("app/signals/feed.py", "async def read(connection: WebSocket): await connection.receive_text()"),
         ("app/signals/feed.py", "async def read(http_session): await http_session.get('/klines')"),
         ("app/signals/crud.py", "from sqlalchemy import select\nselect(Signal.close)"),
-        ("app/signals/crud.py", "async def read(found_rows): await found_rows.close()"),
+        ("app/signals/crud.py", "async def select_signals(found_rows): await found_rows.close()"),
         ("app/signals/models.py", "from sqlalchemy import BigInteger, func, text"),
         ("app/signals/service.py", "async def save(pipeline): await pipeline.execute()"),
     ],

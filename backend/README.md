@@ -135,6 +135,7 @@ uv run tradechamp export-openapi    # writes openapi.json here; --output PATH wr
 ## Checks
 
 ```bash
+scripts/check.sh           # all four below at once; shows what failed, and exits 1 if anything did
 uv run ruff check          # lint: likely bugs and style issues
 uv run ruff format         # format code (add --check to only verify)
 uv run ty check            # type check
@@ -143,7 +144,7 @@ uv run pytest              # tests, with branch coverage of app/ (fails below 95
 
 `pytest` lists the lines no test runs, and any warning fails its test, so a deprecation shows up when a library is upgraded.
 
-GitHub Actions runs the same checks (format with `--check`) on every push to `master` and on every pull request that changes `backend/` or `compose.yaml`: the `backend` job in `.github/workflows/ci.yml`. It starts Postgres and valkey-test with `docker compose`, the same as local development.
+GitHub Actions runs the same four checks on every push to `master` and on every pull request that changes `backend/` or `compose.yaml`: the `backend` job in `.github/workflows/ci.yml`. It starts Postgres and valkey-test with `docker compose`, the same as local development. The checks are separate steps there, so GitHub shows which one failed; a new one goes there and in `scripts/check.sh`.
 
 The end-to-end tests run this backend too, with their own database (`tradechamp_e2e`) and Valkey database 1 on `valkey-test`; pytest uses `tradechamp_test` and Valkey database 0, so neither wipes the other. `tests/e2e/reset.py` empties theirs before each run. How to run them: `web/README.md`.
 
@@ -161,6 +162,7 @@ backend/
 │   └── users/          # the users table, its queries (crud.py), and creating and finding users
 ├── migrations/         # Alembic: `env.py`, and `versions/` with one file per database change
 ├── openapi.json        # the API's schema, written by `export-openapi`; the web generates its types from it
+├── scripts/            # check.sh: every check in one command
 ├── tests/              # pytest tests, mirroring app/
 │   ├── conftest.py     # fixtures: `client` (async HTTP client), the test database and Valkey
 │   ├── architecture/   # rules about the code itself: imports, database use, times, logins
