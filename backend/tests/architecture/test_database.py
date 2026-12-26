@@ -10,16 +10,16 @@ from tests.architecture.rules.database import shared_commits
 @pytest.mark.parametrize(
     ("path", "source", "expected_problem"),
     [
-        ("app/signals/service.py", "from sqlalchemy.ext.asyncio import AsyncSession as Session", "keeps its name"),
-        ("app/signals/crud.py", "from app.core.db import DatabaseSession as Session", "keeps its name"),
+        ("app/signals/service.py", "from sqlalchemy.ext.asyncio import AsyncSession as Session", "AsyncSession keeps its name"),
+        ("app/signals/crud.py", "from app.core.db import DatabaseSession as Session", "DatabaseSession keeps its name"),
         ("app/signals/models.py", "from sqlalchemy import select", "a model declares its table"),
         ("app/signals/models.py", "import sqlalchemy\nsqlalchemy.select(Signal)", "a model declares its table"),
         ("app/signals/models.py", "async def find(session: AsyncSession): await session.get(Signal, 1)", "only crud.py calls"),
-        ("app/signals/service.py", "query = User.__table__.select()", "only crud.py builds"),
-        ("app/signals/service.py", "from sqlalchemy import select", "only crud.py builds"),
-        ("app/signals/service.py", "from sqlalchemy.ext.asyncio import create_async_engine", "only crud.py builds"),
+        ("app/signals/service.py", "query = User.__table__.select()", "line 1: only crud.py builds queries"),
+        ("app/signals/service.py", "from sqlalchemy import select", "only crud.py builds or runs queries"),
+        ("app/signals/service.py", "from sqlalchemy.ext.asyncio import create_async_engine", "only crud.py builds or runs queries"),
         ("app/signals/service.py", "import sqlalchemy.exc\nsqlalchemy.text('SELECT 1')", "only crud.py uses"),
-        ("app/signals/service.py", "import psycopg", "only crud.py builds"),
+        ("app/signals/service.py", "import psycopg", "only crud.py builds or runs queries"),
         (
             "app/signals/service.py",
             "async def find(database_session: AsyncSession): await database_session.get(User, 1)",

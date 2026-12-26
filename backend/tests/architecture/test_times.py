@@ -33,7 +33,7 @@ from tests.architecture.broken_rules import broken_rules
         ("app/core/clock.py", "from datetime import datetime\ndef now() -> datetime: ...", "the type of a time is UtcDateTime"),
         ("app/signals/service.py", "from app.core.time import UtcDateTime\nclosed_at = UtcDateTime(moment)", "this checks nothing"),
         ("app/signals/service.py", "from app.core import time\nclosed_at = time.UtcDateTime(moment)", "this checks nothing"),
-        ("app/signals/service.py", "from app.core.time import UtcDateTime as Moment", "keeps its name"),
+        ("app/signals/service.py", "from app.core.time import UtcDateTime as Moment", "UtcDateTime keeps its name"),
         ("app/signals/service.py", "closed_at = cast(UtcDateTime, moment)", "this checks nothing"),
         ("app/signals/service.py", "closed_at = typing.cast('UtcDateTime', moment)", "this checks nothing"),
         ("app/signals/service.py", "without_time_zone = closed_at.replace(tzinfo=None)", "only to_utc changes a time zone"),

@@ -24,7 +24,7 @@ Before creating an issue, handing out tasks or making a worktree, read `docs/pla
 - **Stop and ask the owner** only for: something the spec doesn't cover or that goes against it, a database migration the spec doesn't name, a new or changed rule in a `CLAUDE.md` or `CODING_STANDARDS.md`, a change to what an existing test checks, or a choice only they can make. Ask in the task's own session, and carry on with whatever doesn't depend on the answer.
 - Open a pane only when the owner asks.
 - Only one task at a time may add a database migration: if yours turns out to need one the spec doesn't name, stop and ask. If two exist anyway, the one merging second moves its migration onto the new head and is checked by hand; never just regenerate it, which loses hand-written steps.
-- Never resolve a conflict in a generated file or lockfile by hand: fix its source, then regenerate it.
+- Never resolve a conflict in a generated file or lockfile by hand: fix its source, then regenerate it. When two tasks add to a shared list, change dependencies or regenerate files, the one merging second merges `origin/master` and regenerates, even without a conflict.
 - Don't start the next task until the owner says so.
 
 ## Code conventions (backend and web)
