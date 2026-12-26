@@ -6,13 +6,14 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.time import UtcDateTime, to_utc
 from app.market_data.models import Instrument, Market
 from app.market_data.schemas import MINUTE_LENGTH, MinuteCandle, Timeframe, TimeframeCandle
 from app.market_data.service import find_or_create_instrument, read_candles, save_candles
 
 pytestmark = pytest.mark.anyio
 
-MIDNIGHT: Final = datetime(2026, 12, 1, tzinfo=UTC)
+MIDNIGHT: Final = to_utc(datetime(2026, 12, 1, tzinfo=UTC))
 
 
 @pytest.mark.parametrize("market", list(Market))
@@ -186,7 +187,7 @@ async def test_only_minutes_finished_by_then_are_read(database_session: AsyncSes
     ids=["at an edge", "inside a candle"],
 )
 async def test_the_newest_candles_are_read_oldest_first(
-    database_session: AsyncSession, instrument: Instrument, until: datetime, newest_volume: int
+    database_session: AsyncSession, instrument: Instrument, until: UtcDateTime, newest_volume: int
 ) -> None:
     """The oldest one must have all its minutes, wherever `until` falls."""
     await save_candles(database_session, instrument.id, [_minute(MIDNIGHT + n * MINUTE_LENGTH) for n in range(20)])
@@ -227,23 +228,14 @@ async def test_the_smallest_and_largest_count_are_accepted(database_session: Asy
 
 async def test_reading_across_a_clock_change_misses_nothing(database_session: AsyncSession, instrument: Instrument) -> None:
     """New York's clocks jump from 02:00 to 03:00 on this day, so 03:30 there is 07:30 UTC."""
-    first_open_time = datetime(2026, 3, 8, 6, 30, tzinfo=UTC)
+    first_open_time = to_utc(datetime(2026, 3, 8, 6, 30, tzinfo=UTC))
     await save_candles(database_session, instrument.id, [_minute(first_open_time + n * MINUTE_LENGTH) for n in range(60)])
 
-    until = datetime(2026, 3, 8, 3, 30, tzinfo=ZoneInfo("America/New_York"))
+    until = to_utc(datetime(2026, 3, 8, 3, 30, tzinfo=ZoneInfo("America/New_York")))
     candles = await _read(database_session, instrument, until=until, max_count=60)
 
     assert len(candles) == 60
     assert candles[0].open_time == first_open_time
-
-
-async def test_a_time_without_a_time_zone_is_refused(database_session: AsyncSession, instrument: Instrument) -> None:
-    without_time_zone = MIDNIGHT.replace(tzinfo=None)
-
-    with pytest.raises(ValueError, match="time zone"):
-        await _read(database_session, instrument, until=without_time_zone)
-    with pytest.raises(ValueError, match="time zone"):
-        await save_candles(database_session, instrument.id, [_minute(without_time_zone)])
 
 
 async def _read(
@@ -251,13 +243,13 @@ async def _read(
     instrument: Instrument,
     timeframe: Timeframe = Timeframe.ONE_MINUTE,
     *,
-    until: datetime,
+    until: UtcDateTime,
     max_count: int = 10,
 ) -> list[TimeframeCandle]:
     return await read_candles(database_session, instrument.id, timeframe=timeframe, until=until, max_count=max_count)
 
 
-def _minute(open_time: datetime, *, price: int = 100, close: int | None = None, volume: int = 1) -> MinuteCandle:
+def _minute(open_time: UtcDateTime, *, price: int = 100, close: int | None = None, volume: int = 1) -> MinuteCandle:
     """A minute that opens at `price`, moves 1 up and down, and closes at `close`, or where it opened."""
     return MinuteCandle(
         open_time=open_time,

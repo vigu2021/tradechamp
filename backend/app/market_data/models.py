@@ -1,6 +1,5 @@
 """The `instruments` and `candles` tables: what we follow, and its price in every finished minute."""
 
-from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 
@@ -8,6 +7,7 @@ from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Identi
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
+from app.core.time import UtcDateTime
 
 
 class Market(StrEnum):
@@ -28,7 +28,7 @@ class Instrument(Base):
     symbol: Mapped[str] = mapped_column(Text)
     market: Mapped[Market]
     is_active: Mapped[bool] = mapped_column(server_default=true())
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[UtcDateTime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Candle(Base):
@@ -47,7 +47,7 @@ class Candle(Base):
     )
 
     instrument_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("instruments.id"), primary_key=True)
-    open_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    open_time: Mapped[UtcDateTime] = mapped_column(DateTime(timezone=True), primary_key=True)
     open: Mapped[Decimal] = mapped_column(Numeric)
     high: Mapped[Decimal] = mapped_column(Numeric)
     low: Mapped[Decimal] = mapped_column(Numeric)

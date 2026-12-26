@@ -19,6 +19,7 @@ CONNECT_TIMEOUT_SECONDS: Final = 5
 POOL_CHECKOUT_TIMEOUT_SECONDS: Final = 5
 QUERY_TIMEOUTS_MS: Final = {"statement_timeout": 5000, "lock_timeout": 2000, "idle_in_transaction_session_timeout": 10_000}
 QUERY_TIMEOUT_OPTIONS: Final = " ".join(f"-c {setting}={milliseconds}" for setting, milliseconds in QUERY_TIMEOUTS_MS.items())
+UTC_OPTION: Final = "-c timezone=UTC"
 CONSTRAINT_NAMING_CONVENTION: Final = {
     "pk": "%(table_name)s_pkey",
     "uq": "%(table_name)s_%(column_0_N_name)s_key",
@@ -52,12 +53,16 @@ def create_database_engine(database_url: SecretStr, *, with_query_timeouts: bool
     so one stuck request can't hold a pooled connection or a lock for long. Migrations turn them off: rebuilding a
     table can rightly take minutes.
 
+    Postgres returns times in the connection's time zone, so it is always UTC, whatever the server's own setting.
+
     `hide_parameters` keeps SQL values (emails, password hashes) out of error messages and logs.
     `pool_pre_ping` replaces pooled connections that died, for example after a Postgres restart.
     """
+    options = f"{UTC_OPTION} {QUERY_TIMEOUT_OPTIONS}" if with_query_timeouts else UTC_OPTION
+
     return create_async_engine(
         database_url.get_secret_value(),
-        connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS, "options": QUERY_TIMEOUT_OPTIONS if with_query_timeouts else ""},
+        connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS, "options": options},
         pool_timeout=POOL_CHECKOUT_TIMEOUT_SECONDS,
         pool_pre_ping=True,
         hide_parameters=True,
