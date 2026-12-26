@@ -9,7 +9,7 @@ from app.core.errors.codes import AppError
 from app.users.errors import UserError
 from app.users.models import Role
 from app.users.service import create_user, find_user_by_email
-from tests.helpers import FAKE_EMAIL, FAKE_PASSWORD
+from tests.support.helpers import FAKE_EMAIL, FAKE_PASSWORD
 
 pytestmark = pytest.mark.anyio
 

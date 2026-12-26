@@ -24,7 +24,7 @@ from app.cli.main import main
 from app.core.config import LogFormat, Settings
 from app.core.db import create_database_engine
 from app.users.models import Role, User
-from tests.helpers import (
+from tests.support.helpers import (
     FAKE_CRASH_MESSAGE,
     FAKE_EMAIL,
     FAKE_NOT_AN_EMAIL,

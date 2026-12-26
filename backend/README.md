@@ -162,9 +162,11 @@ backend/
 ├── migrations/         # Alembic: `env.py`, and `versions/` with one file per database change
 ├── openapi.json        # the API's schema, written by `export-openapi`; the web generates its types from it
 ├── tests/              # pytest tests, mirroring app/
-│   ├── conftest.py     # fixtures: `client` (async HTTP client), test-only routes
+│   ├── conftest.py     # fixtures: `client` (async HTTP client), the test database and Valkey
+│   ├── architecture/   # rules about the code itself: imports, database use, times, logins
 │   ├── e2e/            # reset.py: empties the browser tests' stores and adds their account
-│   └── helpers.py      # shared test values and assertions
+│   ├── migrations/     # migrations run up and down, and match the models
+│   └── support/        # shared test values and assertions, and routes only the tests have
 ├── pyproject.toml      # dependencies and tool settings
 └── uv.lock             # exact dependency versions (managed by uv, don't edit)
 ```

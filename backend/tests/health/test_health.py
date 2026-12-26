@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from pydantic import SecretStr
 
 from app.health import router as health_router
-from tests.helpers import UNREACHABLE_DATABASE_URL, UNREACHABLE_VALKEY_URL, OpenClient
+from tests.support.helpers import UNREACHABLE_DATABASE_URL, UNREACHABLE_VALKEY_URL, OpenClient
 
 pytestmark = pytest.mark.anyio
 

@@ -16,7 +16,7 @@ from app.auth.schemas import SignupRequest
 from app.auth.service import Browser
 from app.core.config import LogFormat
 from app.core.logging import configure_logging
-from tests.helpers import (
+from tests.support.helpers import (
     FAKE_CRASH_MESSAGE,
     FAKE_EMAIL,
     FAKE_NOT_AN_EMAIL,

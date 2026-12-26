@@ -142,7 +142,9 @@ web/
 │   ├── api/            #   apiFetch, apiSend, serverFetch, their errors, and the generated API types and schemas (generated/)
 │   ├── backend-url.ts  #   reads BACKEND_URL, and stops without it
 │   └── query-client.ts #   the TanStack Query client and its retry rule
-├── tests/              # every test, mirroring the folders above, plus shared helpers
+├── tests/              # every test, mirroring the folders above
+│   ├── architecture/   #   rules about the code itself
+│   └── support/        #   test setup and shared helpers
 ├── next.config.ts      # /api rewrite to BACKEND_URL
 ├── .env.development    # BACKEND_URL for `bun run dev`
 ├── orval.config.ts     # how the API types are generated

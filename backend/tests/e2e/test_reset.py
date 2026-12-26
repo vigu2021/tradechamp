@@ -4,7 +4,7 @@ import pytest
 from redis.asyncio import Redis
 
 from tests.e2e import reset
-from tests.helpers import MAIN_FOLDER_SLOT
+from tests.support.helpers import MAIN_FOLDER_SLOT
 
 E2E_DATABASE_URL: Final = "postgresql+psycopg://tester:tester@127.0.0.1:5432/tradechamp_e2e"
 E2E_VALKEY_URL: Final = "redis://127.0.0.1:6382/1"

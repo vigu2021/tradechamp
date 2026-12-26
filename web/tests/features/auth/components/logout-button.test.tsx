@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { logOut } from "@/features/auth/api";
 import { LogoutButton } from "@/features/auth/components/logout-button";
 import { apiError } from "@/tests/features/auth/api-error";
-import { renderWithQueryClient } from "@/tests/render-with-query-client";
+import { renderWithQueryClient } from "@/tests/support/render-with-query-client";
 
 vi.mock("@/features/auth/api");
 

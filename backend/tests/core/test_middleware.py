@@ -8,7 +8,7 @@ import pytest
 
 from app.core.config import LogFormat
 from app.core.logging import configure_logging
-from tests.helpers import FAKE_EMAIL, FAKE_PASSWORD, ORIGIN_HEADERS, WEB_ORIGIN, assert_error
+from tests.support.helpers import FAKE_EMAIL, FAKE_PASSWORD, ORIGIN_HEADERS, WEB_ORIGIN, assert_error
 
 pytestmark = pytest.mark.anyio
 
