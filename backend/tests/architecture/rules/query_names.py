@@ -41,10 +41,11 @@ def _statement_name_problems(tree: ast.Module, sessions: set[str]) -> Iterator[s
 
 def _rows_name_problems(tree: ast.Module, sessions: set[str]) -> Iterator[str]:
     for variable, value in bindings(tree):
-        # Unpacked values, as in `(user,) = ...`, are no longer the rows, so they have names of their own.
-        if not isinstance(value, ast.Await) or not variable.isidentifier():
+        if not isinstance(value, ast.Await) or not _is_session_call(value.value, sessions, METHODS_THAT_RETURN_ROWS):
             continue
-        if _is_session_call(value.value, sessions, METHODS_THAT_RETURN_ROWS) and variable != "rows":
+        # Unpacked values, as in `(user,) = ...`, are no longer the rows, so they have names of their own.
+        is_unpacked = variable.startswith(("(", "["))
+        if not is_unpacked and variable.split(".")[-1] != "rows":
             yield f"line {value.lineno}: what a query returns is called rows, not {variable}"
 
 

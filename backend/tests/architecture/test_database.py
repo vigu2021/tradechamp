@@ -42,7 +42,7 @@ from tests.architecture.rules.database import shared_commits
         ),
         (
             "app/signals/service.py",
-            "async def find(database_session): await (session := database_session).get(User, 1)\nsession.get(User, 2)",
+            "async def find(database_session):\n    if session := database_session:\n        await session.get(User, 1)",
         ),
         ("app/signals/service.py", "async def find(database_engine):\n    database_engine.connect()"),
         ("app/signals/crud.py", "async def insert_signal(database_session): await database_session.commit()"),

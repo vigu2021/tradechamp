@@ -20,6 +20,7 @@ from tests.architecture.broken_rules import broken_rules
         "async def select_users(database_session, statement): result = await database_session.stream(statement)",
         "async def select_users(database_session, statement): result = await database_session.stream_scalars(statement)",
         "async def select_users(database_session, statement): return (result := await database_session.execute(statement)).all()",
+        "async def select_users(self, database_session, statement): self.result = await database_session.execute(statement)",
         "from app.signals.queries import query\nasync def select_users(database_session): return await database_session.scalars(query)",
     ],
 )
@@ -34,6 +35,7 @@ def test_each_rule_catches_a_break(source: str) -> None:
         ("app/signals/crud.py", "async def select_users(database_session, statement): rows = await database_session.execute(statement)"),
         ("app/signals/crud.py", "async def select_user(database_session, statement): user = await database_session.scalar(statement)"),
         ("app/signals/crud.py", "async def select_user(database_session, statement): (user,) = await database_session.scalars(statement)"),
+        ("app/signals/crud.py", "async def select_user(database_session, statement): [user] = await database_session.scalars(statement)"),
         (
             "app/signals/crud.py",
             "async def select_users(database_session, statement):\n    running_query = database_session.execute(statement)\n    rows = await running_query",
