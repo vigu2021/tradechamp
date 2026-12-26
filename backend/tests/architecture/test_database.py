@@ -8,49 +8,65 @@ from tests.architecture.rules.database import shared_commits
 
 
 @pytest.mark.parametrize(
-    ("path", "source"),
+    ("path", "source", "expected_problem"),
     [
-        ("app/signals/service.py", "from sqlalchemy.ext.asyncio import AsyncSession as Session"),
-        ("app/signals/crud.py", "from app.core.db import DatabaseSession as Session"),
-        ("app/signals/models.py", "from sqlalchemy import select"),
-        ("app/signals/models.py", "import sqlalchemy\nsqlalchemy.select(Signal)"),
-        ("app/signals/models.py", "async def find(session: AsyncSession): await session.get(Signal, 1)"),
-        ("app/signals/service.py", "query = User.__table__.select()"),
-        ("app/signals/service.py", "from sqlalchemy import select"),
-        ("app/signals/service.py", "from sqlalchemy.ext.asyncio import create_async_engine"),
-        ("app/signals/service.py", "import sqlalchemy.exc\nsqlalchemy.text('SELECT 1')"),
-        ("app/signals/service.py", "import psycopg"),
-        ("app/signals/service.py", "async def find(database_session: AsyncSession): await database_session.get(User, 1)"),
-        ("app/signals/service.py", "async def find(db: AsyncSession): await db.scalar(query)"),
-        ("app/signals/router.py", "async def find(db: DatabaseSession): await db.execute(query)"),
+        ("app/signals/service.py", "from sqlalchemy.ext.asyncio import AsyncSession as Session", "keeps its name"),
+        ("app/signals/crud.py", "from app.core.db import DatabaseSession as Session", "keeps its name"),
+        ("app/signals/models.py", "from sqlalchemy import select", "a model declares its table"),
+        ("app/signals/models.py", "import sqlalchemy\nsqlalchemy.select(Signal)", "a model declares its table"),
+        ("app/signals/models.py", "async def find(session: AsyncSession): await session.get(Signal, 1)", "only crud.py calls"),
+        ("app/signals/service.py", "query = User.__table__.select()", "only crud.py builds"),
+        ("app/signals/service.py", "from sqlalchemy import select", "only crud.py builds"),
+        ("app/signals/service.py", "from sqlalchemy.ext.asyncio import create_async_engine", "only crud.py builds"),
+        ("app/signals/service.py", "import sqlalchemy.exc\nsqlalchemy.text('SELECT 1')", "only crud.py uses"),
+        ("app/signals/service.py", "import psycopg", "only crud.py builds"),
+        (
+            "app/signals/service.py",
+            "async def find(database_session: AsyncSession): await database_session.get(User, 1)",
+            "only crud.py calls",
+        ),
+        ("app/signals/service.py", "async def find(db: AsyncSession): await db.scalar(query)", "only crud.py calls"),
+        ("app/signals/router.py", "async def find(db: DatabaseSession): await db.execute(query)", "only crud.py calls"),
         (
             "app/signals/service.py",
             "async def find(factory: DatabaseSessionFactory):\n    async with factory() as db:\n        await db.get(User, 1)",
+            "only crud.py calls",
         ),
         (
             "app/signals/service.py",
             "async def find():\n    async with state.database_session_factory() as db:\n        await db.scalars(query)",
+            "only crud.py calls",
         ),
-        ("app/signals/service.py", "async def find():\n    db: AsyncSession = make()\n    await db.execute(query)"),
+        ("app/signals/service.py", "async def find():\n    db: AsyncSession = make()\n    await db.execute(query)", "only crud.py calls"),
         (
             "app/signals/service.py",
             "class Reader:\n    def __init__(self, db: AsyncSession):\n        self.db = db\n    async def find(self):\n        await self.db.get(User, 1)",
+            "only crud.py calls",
         ),
         (
             "app/signals/service.py",
             "async def find(database_session):\n    session: Any = database_session\n    await session.get(User, 1)",
+            "only crud.py calls",
         ),
         (
             "app/signals/service.py",
             "async def find(database_session):\n    if session := database_session:\n        await session.get(User, 1)",
+            "only crud.py calls",
         ),
-        ("app/signals/service.py", "async def find(database_engine):\n    database_engine.connect()"),
-        ("app/signals/crud.py", "async def insert_signal(database_session): await database_session.commit()"),
-        ("app/signals/crud.py", "async def insert_signal(database_session):\n    async with database_session.begin(): ..."),
+        ("app/signals/service.py", "async def find(database_engine):\n    database_engine.connect()", "only crud.py calls"),
+        ("app/signals/crud.py", "async def insert_signal(database_session): await database_session.commit()", "crud.py never calls"),
+        (
+            "app/signals/crud.py",
+            "async def insert_signal(database_session):\n    async with database_session.begin(): ...",
+            "crud.py never calls",
+        ),
     ],
 )
-def test_each_rule_catches_a_break(path: str, source: str) -> None:
-    assert len(broken_rules(path, source)) >= 1
+def test_each_rule_catches_a_break(path: str, source: str, expected_problem: str) -> None:
+    problems = broken_rules(path, source)
+
+    assert problems != []
+    assert all(expected_problem in problem for problem in problems)
 
 
 @pytest.mark.parametrize(

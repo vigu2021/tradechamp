@@ -4,28 +4,49 @@ from tests.architecture.broken_rules import broken_rules
 
 
 @pytest.mark.parametrize(
-    "source",
+    ("source", "expected_problem"),
     [
-        "async def find_user(database_session): ...",
-        "async def user_by_email(database_session): ...",
-        "def build_query(): ...",
-        "async def select_user(database_session, query): return await database_session.scalar(query)",
-        "async def select_user(db: AsyncSession, query): return await db.scalar(query)",
-        "async def select_users(database_session, query): return await database_session.scalars(query.limit(5))",
-        "async def select_users(database_session, query): return await database_session.execute(statement=query)",
-        "async def insert_users(database_session, query, new_rows): await database_session.execute(query, new_rows)",
-        "async def select_users(database_session, statement): result = await database_session.execute(statement)",
-        "async def select_users(database_session, statement): users = await database_session.scalars(statement)",
-        "async def select_users(database_session, statement): result: Result = await database_session.execute(statement)",
-        "async def select_users(database_session, statement): result = await database_session.stream(statement)",
-        "async def select_users(database_session, statement): result = await database_session.stream_scalars(statement)",
-        "async def select_users(database_session, statement): return (result := await database_session.execute(statement)).all()",
-        "async def select_users(self, database_session, statement): self.result = await database_session.execute(statement)",
-        "from app.signals.queries import query\nasync def select_users(database_session): return await database_session.scalars(query)",
+        ("async def find_user(database_session): ...", "is named after its query"),
+        ("async def user_by_email(database_session): ...", "is named after its query"),
+        ("def build_query(): ...", "is named after its query"),
+        ("async def select_user(database_session, query): return await database_session.scalar(query)", "is called statement"),
+        ("async def select_user(db: AsyncSession, query): return await db.scalar(query)", "is called statement"),
+        ("async def select_users(database_session, query): return await database_session.scalars(query.limit(5))", "is called statement"),
+        ("async def select_users(database_session, query): return await database_session.execute(statement=query)", "is called statement"),
+        (
+            "async def insert_users(database_session, query, new_rows): await database_session.execute(query, new_rows)",
+            "is called statement",
+        ),
+        ("async def select_users(database_session, statement): result = await database_session.execute(statement)", "is called rows"),
+        ("async def select_users(database_session, statement): users = await database_session.scalars(statement)", "is called rows"),
+        (
+            "async def select_users(database_session, statement): result: Result = await database_session.execute(statement)",
+            "is called rows",
+        ),
+        ("async def select_users(database_session, statement): result = await database_session.stream(statement)", "is called rows"),
+        (
+            "async def select_users(database_session, statement): result = await database_session.stream_scalars(statement)",
+            "is called rows",
+        ),
+        (
+            "async def select_users(database_session, statement): return (result := await database_session.execute(statement)).all()",
+            "is called rows",
+        ),
+        (
+            "async def select_users(self, database_session, statement): self.result = await database_session.execute(statement)",
+            "is called rows",
+        ),
+        (
+            "from app.signals.queries import query\nasync def select_users(database_session): return await database_session.scalars(query)",
+            "is called statement",
+        ),
     ],
 )
-def test_each_rule_catches_a_break(source: str) -> None:
-    assert len(broken_rules("app/signals/crud.py", source)) == 1
+def test_each_rule_catches_a_break(source: str, expected_problem: str) -> None:
+    problems = broken_rules("app/signals/crud.py", source)
+
+    assert len(problems) == 1
+    assert expected_problem in problems[0]
 
 
 @pytest.mark.parametrize(
