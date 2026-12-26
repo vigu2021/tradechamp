@@ -2,7 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.config import Settings
-from tests.helpers import FAKE_SHORT_PASSWORD
+from tests.support.helpers import FAKE_SHORT_PASSWORD
 
 
 def test_missing_setting_error_does_not_show_the_other_settings(monkeypatch: pytest.MonkeyPatch) -> None:

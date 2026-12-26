@@ -14,7 +14,7 @@ from app.auth.dependencies import AdminUser, get_current_user
 from app.core.db import DatabaseEngine, DatabaseSession
 from app.core.errors.codes import AppError, CoreError
 from app.core.valkey import ValkeyClient
-from tests.helpers import FAKE_CRASH_MESSAGE
+from tests.support.helpers import FAKE_CRASH_MESSAGE
 
 TEAPOT_STATUS: Final = 418
 POOL_WAIT_SECONDS: Final = 0.05

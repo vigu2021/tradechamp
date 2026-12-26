@@ -10,6 +10,7 @@
     "format": "biome format --write",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
+    "check": "BACKEND_URL=${BACKEND_URL:-http://127.0.0.1:8000} bun run --parallel --no-exit-on-error lint typecheck test",
     "e2e": "playwright test",
     "api:generate": "orval"
   },

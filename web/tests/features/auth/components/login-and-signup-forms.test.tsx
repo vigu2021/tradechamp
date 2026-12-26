@@ -6,7 +6,7 @@ import { LoginForm } from "@/features/auth/components/login-form";
 import { SignupForm } from "@/features/auth/components/signup-form";
 import type { UserResponse } from "@/lib/api/generated";
 import { apiError, BACKEND_MESSAGE } from "@/tests/features/auth/api-error";
-import { renderWithQueryClient } from "@/tests/render-with-query-client";
+import { renderWithQueryClient } from "@/tests/support/render-with-query-client";
 
 vi.mock("@/features/auth/api");
 

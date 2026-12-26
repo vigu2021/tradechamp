@@ -16,7 +16,7 @@ from app.core.valkey import create_valkey_client
 from app.models import Base
 from app.users.models import Role
 from app.users.service import create_user
-from tests.helpers import (
+from tests.support.helpers import (
     MAIN_FOLDER_SLOT,
     REPO_FOLDER,
     alembic_config_for,

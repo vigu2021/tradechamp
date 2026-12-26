@@ -29,8 +29,8 @@ UNREACHABLE_VALKEY_URL: Final = SecretStr(f"redis://{UNREACHABLE_STORE_CREDENTIA
 TEST_DATABASE_ADDRESSES: Final = frozenset({("127.0.0.1", 5432), ("localhost", 5432)})
 TEST_VALKEY_ADDRESSES: Final = frozenset({("redis", "127.0.0.1", 6382), ("redis", "localhost", 6382)})
 
-PYPROJECT_FILE: Final = Path(__file__).parents[1] / "pyproject.toml"
-REPO_FOLDER: Final = Path(__file__).parents[2]
+PYPROJECT_FILE: Final = Path(__file__).parents[2] / "pyproject.toml"
+REPO_FOLDER: Final = Path(__file__).parents[3]
 
 # A builder's worktree is a numbered slot, and its number picks its stores and ports (see `scripts/worktree.sh`).
 # There is no slot 1: that Valkey database belongs to the end-to-end tests.

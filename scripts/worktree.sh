@@ -6,7 +6,7 @@
 #
 # The folder is a numbered slot, and everything else follows from the number: w2 has the databases tradechamp_w2 and
 # tradechamp_w2_test, Valkey database 2, the web app on port 3002 and the API on 8002. The tests check it (WORKTREE_SLOTS
-# in backend/tests/helpers.py), and .claude/launch.json has the ports, so a new slot goes in all three.
+# in backend/tests/support/helpers.py), and .claude/launch.json has the ports, so a new slot goes in all three.
 set -euo pipefail
 
 SLOTS=(2 3 4)

@@ -99,6 +99,7 @@ Commit the result with the change. CI regenerates them and fails if the committe
 ## Checks
 
 ```bash
+bun run check       # the next three at once; exits with an error if any fails (sets BACKEND_URL itself)
 bun run lint        # Biome: lint + format check (bun run format to fix formatting)
 bun run typecheck   # TypeScript 7 (needs BACKEND_URL)
 bun run test        # Vitest
@@ -142,7 +143,9 @@ web/
 │   ├── api/            #   apiFetch, apiSend, serverFetch, their errors, and the generated API types and schemas (generated/)
 │   ├── backend-url.ts  #   reads BACKEND_URL, and stops without it
 │   └── query-client.ts #   the TanStack Query client and its retry rule
-├── tests/              # every test, mirroring the folders above, plus shared helpers
+├── tests/              # every test, mirroring the folders above
+│   ├── architecture/   #   rules about the code itself
+│   └── support/        #   test setup and shared helpers
 ├── next.config.ts      # /api rewrite to BACKEND_URL
 ├── .env.development    # BACKEND_URL for `bun run dev`
 ├── orval.config.ts     # how the API types are generated

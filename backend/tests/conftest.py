@@ -16,8 +16,8 @@ from app.core.db import create_database_engine
 from app.core.logging import configure_logging
 from app.core.valkey import create_valkey_client
 from app.main import build_api, wrap_with_tracing
-from tests.api_test_routes import add_test_routes
-from tests.helpers import OpenClient, alembic_config_for_test_database, make_test_settings, refuse_a_valkey_that_saves_to_disk
+from tests.support.api_test_routes import add_test_routes
+from tests.support.helpers import OpenClient, alembic_config_for_test_database, make_test_settings, refuse_a_valkey_that_saves_to_disk
 
 
 @pytest.fixture

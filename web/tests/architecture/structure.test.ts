@@ -3,8 +3,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { posix } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const WEB_FOLDER = posix.join(import.meta.dirname, "..");
-const THIS_FILE = "tests/architecture.test.ts";
+const WEB_FOLDER = posix.join(import.meta.dirname, "../..");
+const THIS_FILE = "tests/architecture/structure.test.ts";
 const NOT_OUR_CODE =
   /^(?:node_modules|\.next|lib\/api\/generated|playwright-report|test-results|next-env\.d\.ts)(?:\/|$)/;
 const TEST_CODE = /^(?:tests|e2e)\//;

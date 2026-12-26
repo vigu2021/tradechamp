@@ -23,7 +23,7 @@ from app.core.errors.codes import AppError, CoreError
 from app.main import wrap_with_tracing
 from app.users.models import Role, User
 from app.users.service import create_user
-from tests.helpers import (
+from tests.support.helpers import (
     FAKE_EMAIL,
     ORIGIN_HEADERS,
     UNREACHABLE_DATABASE_URL,
