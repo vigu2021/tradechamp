@@ -99,6 +99,7 @@ Commit the result with the change. CI regenerates them and fails if the committe
 ## Checks
 
 ```bash
+bun run check       # the next three at once; exits with an error if any fails (sets BACKEND_URL itself)
 bun run lint        # Biome: lint + format check (bun run format to fix formatting)
 bun run typecheck   # TypeScript 7 (needs BACKEND_URL)
 bun run test        # Vitest

@@ -1,6 +1,6 @@
 # Web conventions
 
-The commands for running and testing are in `README.md`; `typecheck` and `build` need `BACKEND_URL`.
+The commands for running and testing are in `README.md`. `bun run check` runs lint, types and tests; `build`, or `typecheck` on its own, needs `BACKEND_URL`.
 
 `tests/architecture/structure.test.ts` and Biome check the rules a tool can check. If one stops you, change the code, never the check; if the rule itself seems wrong, ask the owner.
 
