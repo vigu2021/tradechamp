@@ -72,6 +72,8 @@ def bindings(tree: ast.Module) -> Iterator[tuple[str, ast.expr]]:
             yield from ((ast.unparse(target), node.value) for target in node.targets)
         if isinstance(node, ast.AnnAssign) and node.value:
             yield ast.unparse(node.target), node.value
+        if isinstance(node, ast.NamedExpr):
+            yield node.target.id, node.value
         if isinstance(node, ast.withitem) and node.optional_vars:
             yield ast.unparse(node.optional_vars), node.context_expr
 

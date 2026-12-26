@@ -13,9 +13,11 @@ def query_name_problems(path: str, tree: ast.Module) -> Iterator[str]:
     if not path.endswith("/crud.py"):
         return
 
+    sessions = database_handles(tree)
+
     yield from _function_name_problems(tree)
-    yield from _statement_name_problems(tree)
-    yield from _rows_name_problems(tree)
+    yield from _statement_name_problems(tree, sessions)
+    yield from _rows_name_problems(tree, sessions)
 
 
 def _function_name_problems(tree: ast.Module) -> Iterator[str]:
@@ -24,8 +26,7 @@ def _function_name_problems(tree: ast.Module) -> Iterator[str]:
             yield f"line {node.lineno}: {node.name} is named after its query: select_, insert_, update_ or delete_"
 
 
-def _statement_name_problems(tree: ast.Module) -> Iterator[str]:
-    sessions = database_handles(tree)
+def _statement_name_problems(tree: ast.Module, sessions: set[str]) -> Iterator[str]:
     imported = _names_made_by_imports(tree)
 
     for node in ast.walk(tree):
@@ -33,16 +34,17 @@ def _statement_name_problems(tree: ast.Module) -> Iterator[str]:
             continue
         for query in _queries_given_to(node):
             variable = _variable_it_starts_from(query)
-            if variable is not None and variable not in {"statement", *imported}:
+            starts_from_an_import = variable in imported and not isinstance(query, ast.Name)
+            if variable not in {None, "statement"} and not starts_from_an_import:
                 yield f"line {node.lineno}: a variable that holds a query is called statement, not {variable}"
 
 
-def _rows_name_problems(tree: ast.Module) -> Iterator[str]:
-    sessions = database_handles(tree)
-
+def _rows_name_problems(tree: ast.Module, sessions: set[str]) -> Iterator[str]:
     for variable, value in bindings(tree):
-        returned_by = value.value if isinstance(value, ast.Await) else value
-        if _is_session_call(returned_by, sessions, METHODS_THAT_RETURN_ROWS) and variable != "rows":
+        # Unpacked values, as in `(user,) = ...`, are no longer the rows, so they have names of their own.
+        if not isinstance(value, ast.Await) or not variable.isidentifier():
+            continue
+        if _is_session_call(value.value, sessions, METHODS_THAT_RETURN_ROWS) and variable != "rows":
             yield f"line {value.lineno}: what a query returns is called rows, not {variable}"
 
 

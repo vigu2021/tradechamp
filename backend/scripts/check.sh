@@ -2,7 +2,7 @@
 # Runs every backend check at the same time: lint, format, types and tests.
 # Shows the whole output of each one that fails, and exits 1 if any did.
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+CDPATH="" cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 CHECKS=("ruff check" "ruff format --check" "ty check" "pytest --quiet")
 OUTPUT_FOLDER="$(mktemp -d)"
@@ -38,7 +38,8 @@ main() {
 
 # Also stops the checks still running after Ctrl+C, so no pytest keeps using the test database.
 clean_up() {
-  jobs -pr | xargs --no-run-if-empty kill
+  # With nothing left to stop, `kill` fails, and the rest must still run.
+  kill $(jobs -pr) 2>/dev/null || true
   wait
   rm -r "$OUTPUT_FOLDER"
 }

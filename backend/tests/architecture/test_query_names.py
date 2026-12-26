@@ -17,7 +17,10 @@ from tests.architecture.broken_rules import broken_rules
         "async def select_users(database_session, statement): result = await database_session.execute(statement)",
         "async def select_users(database_session, statement): users = await database_session.scalars(statement)",
         "async def select_users(database_session, statement): result: Result = await database_session.execute(statement)",
-        "async def select_users(database_session, statement):\n    async with database_session.stream(statement) as result: ...",
+        "async def select_users(database_session, statement): result = await database_session.stream(statement)",
+        "async def select_users(database_session, statement): result = await database_session.stream_scalars(statement)",
+        "async def select_users(database_session, statement): return (result := await database_session.execute(statement)).all()",
+        "from app.signals.queries import query\nasync def select_users(database_session): return await database_session.scalars(query)",
     ],
 )
 def test_each_rule_catches_a_break(source: str) -> None:
@@ -30,6 +33,19 @@ def test_each_rule_catches_a_break(source: str) -> None:
         ("app/signals/crud.py", "async def select_user(database_session, statement): return await database_session.scalar(statement)"),
         ("app/signals/crud.py", "async def select_users(database_session, statement): rows = await database_session.execute(statement)"),
         ("app/signals/crud.py", "async def select_user(database_session, statement): user = await database_session.scalar(statement)"),
+        ("app/signals/crud.py", "async def select_user(database_session, statement): (user,) = await database_session.scalars(statement)"),
+        (
+            "app/signals/crud.py",
+            "async def select_users(database_session, statement):\n    running_query = database_session.execute(statement)\n    rows = await running_query",
+        ),
+        (
+            "app/signals/crud.py",
+            "from app.signals.models import Signal\nasync def select_signals(database_session): return await database_session.scalars(Signal.__table__.select())",
+        ),
+        (
+            "app/signals/crud.py",
+            "def _newest_signal(): ...\nasync def select_signal(database_session): return await database_session.scalar(_newest_signal())",
+        ),
         ("app/signals/crud.py", "async def insert_user_unless_email_taken(database_session): ..."),
         ("app/signals/crud.py", "async def update_user_role(database_session): ..."),
         ("app/signals/crud.py", "async def delete_user(database_session): ..."),
