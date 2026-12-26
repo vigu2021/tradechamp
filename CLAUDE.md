@@ -18,15 +18,14 @@ Before changing anything in `backend/` or `web/`, read that folder's own `CLAUDE
 - Each task gets a GitHub issue and its own branch, `<issue number>-<short-slug>`, cut from an up-to-date `master`. Never commit to `master` directly. To catch up with it, merge `origin/master` into the branch; never rebase, since force pushes are blocked.
 - Every issue has a type (Feature: new behaviour; Bug: something broken; Task: chores, upgrades, docs), area labels (`backend`, `web`, `infra`; `documentation` for doc-only work) and a milestone. Milestones follow the v1 spec's big steps (Foundation, then Signals, Portfolio, Deployment), each created when its work starts. The pull request gets the same labels and milestone.
 - Never weaken or skip a test or check to make it pass (CI refuses skipped tests). List every test you changed, deleted or skipped, for the owner to read in full.
-- **From finished code to a pull request**, in this order:
-  1. Tell the owner it's ready. They read it first and ask for changes. The reviews wait until they say they're done.
-  2. Commit what they approved.
-  3. One Claude reviewer in a fresh session and one Codex review go over the whole branch, at the same time and without seeing each other's findings. Point both to `CODING_STANDARDS.md`.
-  4. Apply the proven findings and show the owner what changed and what you left out. Commit once they approve.
-  5. Code added after a review gets its own review, over just the new commits. Say so if the owner merges before it.
-- Commit only after the owner approves that change.
-- **Where the owner reads changes:** Claude's viewer or their own editor. Open a pane only when they ask. Start each task's session inside its worktree folder, so the app shows that task's files and changes.
-- When the branch is done, push it and open a pull request that says `Closes #<issue>`. The owner merges it on GitHub: agents never merge a pull request or turn on auto-merge.
+- **From the plan to a pull request**, the agent works on its own. The owner's OK on the spec covers the task's commits, pushes to its branch and pull request, so don't ask for each one:
+  1. Build it, run every check, and commit on the task's branch.
+  2. One Claude reviewer in a fresh session and one Codex review go over the whole branch, at the same time and without seeing each other's findings. Point both to `CODING_STANDARDS.md`.
+  3. Apply the proven findings and commit them. Those fixes get one review of their own, over just the new commits. Apply what it proves, then stop reviewing.
+  4. Push and open a pull request that says `Closes #<issue>`. It lists the changed tests, the findings you left out and why, and any commit no one reviewed. Fix CI if it fails.
+  5. The owner reads it on GitHub, and asks for changes or merges. Agents never merge a pull request or turn on auto-merge.
+- **Stop and ask the owner** only for: something the spec doesn't cover or that goes against it, a database migration the spec doesn't name, a new or changed rule in a `CLAUDE.md` or `CODING_STANDARDS.md`, a change to what an existing test checks, or a choice only they can make. Ask in the task's own session, and carry on with whatever doesn't depend on the answer.
+- Start each task's session inside its worktree folder, so the app shows that task's files and changes. Open a pane only when the owner asks.
 - Only one task at a time may add a database migration, counting work in progress as well as open pull requests. The owner decides which one when handing out tasks; if yours turns out to need one, stop and ask. If two exist anyway, the one merging second moves its migration onto the new head and is checked by hand; never just regenerate it, which loses hand-written steps.
 - Never resolve a conflict in a generated file or lockfile by hand: fix its source, then regenerate it.
 - Don't start the next task until the owner says so.
