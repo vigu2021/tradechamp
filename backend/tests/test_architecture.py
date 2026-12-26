@@ -198,6 +198,11 @@ def test_every_way_to_import_another_features_crud_is_caught(source: str) -> Non
         ("app/core/clock.py", "from datetime import datetime\ndef now() -> datetime: ..."),
         ("app/signals/service.py", "from app.core.time import UtcDateTime\nclosed_at = UtcDateTime(moment)"),
         ("app/signals/service.py", "from app.core import time\nclosed_at = time.UtcDateTime(moment)"),
+        ("app/signals/service.py", "from app.core.time import UtcDateTime as Moment"),
+        ("app/signals/service.py", "closed_at = cast(UtcDateTime, moment)"),
+        ("app/signals/service.py", "closed_at = typing.cast('UtcDateTime', moment)"),
+        ("app/signals/service.py", "without_time_zone = closed_at.replace(tzinfo=None)"),
+        ("app/signals/service.py", "local_time = closed_at.astimezone(new_york)"),
         ("app/signals/service.py", "import os  # noqa: F401"),
         ("app/signals/service.py", "import os  # needed later  # noqa: F401"),
         ("app/signals/service.py", "# ruff: disable[F401]\nimport os"),
@@ -237,6 +242,8 @@ def test_each_rule_catches_a_break(path: str, source: str) -> None:
         ("app/signals/errors.py", "class SignalError(ErrorCode): ..."),
         ("app/signals/service.py", "from datetime import UTC, datetime\nclosed_at = to_utc(datetime.now(UTC))"),
         ("app/signals/service.py", "from datetime import timedelta\ndef close(at: UtcDateTime, delay: timedelta): ..."),
+        ("app/signals/service.py", "day_start = closed_at.replace(hour=0, minute=0)\nsymbol = name.replace('-', '')"),
+        ("app/signals/service.py", "price = cast(Decimal, value)"),
         ("app/signals/router.py", "async def read(until: AwareDatetime): await read_candles(until=to_utc(until))"),
         ("app/core/time.py", "from datetime import datetime\ndef to_utc(moment: datetime): return UtcDateTime(moment)"),
         ("app/signals/service.py", "MAX_ROWS: Final[int] = 500"),
@@ -433,8 +440,19 @@ def _time_problems(path: str, tree: ast.Module) -> Iterator[str]:
             yield f"line {annotation.lineno}: the type of a time is UtcDateTime, never datetime"
 
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] == "UtcDateTime":
-            yield f"line {node.lineno}: UtcDateTime(...) checks nothing, use to_utc"
+        if isinstance(node, ast.alias) and node.name == "UtcDateTime" and node.asname:
+            yield f"line {node.lineno}: UtcDateTime keeps its name, so it can be recognised"
+        if isinstance(node, ast.Call):
+            yield from _time_call_problems(node)
+
+
+def _time_call_problems(call: ast.Call) -> Iterator[str]:
+    """ty doesn't notice a changed time zone: to it, the result is still a `UtcDateTime`."""
+    function_name = ast.unparse(call.func).split(".")[-1]
+    if function_name == "UtcDateTime" or (function_name == "cast" and "UtcDateTime" in ast.unparse(call.args[0])):
+        yield f"line {call.lineno}: this checks nothing, use to_utc"
+    if function_name == "astimezone" or (function_name == "replace" and any(field.arg == "tzinfo" for field in call.keywords)):
+        yield f"line {call.lineno}: only to_utc changes a time zone"
 
 
 def _names_of_datetime(tree: ast.Module) -> set[str]:

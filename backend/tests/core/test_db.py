@@ -56,11 +56,12 @@ async def test_migration_connections_have_no_query_timeouts(migrated_test_databa
 
 @pytest.mark.parametrize("with_query_timeouts", [True, False])
 async def test_times_come_back_in_utc(migrated_test_database_url: SecretStr, *, with_query_timeouts: bool) -> None:
-    """The server's own setting is `Etc/UTC`, so `UTC` can only come from the connection."""
+    """The source must be the connection, so this also fails on a server that is set to UTC itself."""
     engine = create_database_engine(migrated_test_database_url, with_query_timeouts=with_query_timeouts)
     try:
         async with engine.connect() as connection:
-            assert (await connection.execute(text("SHOW timezone"))).scalar_one() == "UTC"
+            time_zone = await connection.execute(text("SELECT setting, source FROM pg_settings WHERE name = 'TimeZone'"))
+            assert time_zone.one() == ("UTC", "client")
     finally:
         await engine.dispose()
 
