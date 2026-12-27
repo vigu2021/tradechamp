@@ -11,7 +11,7 @@ import anyio
 import httpx2
 import pytest
 from pydantic import SecretStr
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 
 from app.cli.command import EXIT_BAD_INPUT, EXIT_FAILED, EXIT_INTERRUPTED, EXIT_OK
 from app.cli.main import main
@@ -42,9 +42,9 @@ def fake_binance(monkeypatch: pytest.MonkeyPatch) -> FakeBinance:
 
 @pytest.fixture(autouse=True)
 def no_saved_candles(migrated_test_database_url: SecretStr) -> Iterator[None]:
-    anyio.run(_delete_pepe, migrated_test_database_url)
+    anyio.run(_delete_every_candle, migrated_test_database_url)
     yield
-    anyio.run(_delete_pepe, migrated_test_database_url)
+    anyio.run(_delete_every_candle, migrated_test_database_url)
 
 
 @pytest.mark.usefixtures("cli_settings", "fake_binance")
@@ -119,12 +119,12 @@ def test_backfill_refuses_an_unknown_market() -> None:
     assert exited.value.code == EXIT_BAD_INPUT
 
 
-async def _delete_pepe(database_url: SecretStr) -> None:
-    pepe_ids = select(Instrument.id).where(Instrument.symbol == "PEPEUSDT")
+async def _delete_every_candle(database_url: SecretStr) -> None:
+    """Of every coin, so a symbol that was wrongly accepted doesn't break other tests."""
     database_engine = create_database_engine(database_url)
     try:
         async with database_engine.begin() as connection:
-            await connection.execute(delete(Candle).where(Candle.instrument_id.in_(pepe_ids)))
-            await connection.execute(delete(Instrument).where(Instrument.symbol == "PEPEUSDT"))
+            await connection.execute(delete(Candle))
+            await connection.execute(delete(Instrument))
     finally:
         await database_engine.dispose()

@@ -57,6 +57,7 @@ class FakeBinance:
 
     def _answer_candles(self, request: httpx2.Request) -> httpx2.Response:
         query = request.url.params
+        assert query["interval"] == "1m"
         limit = int(query["limit"])
         start = int(query.get("startTime", 0))
         end = min(int(query.get("endTime", milliseconds(self.now))), milliseconds(self.now))

@@ -7,7 +7,7 @@ from typing import Annotated, Final, NamedTuple
 
 import httpx2
 import structlog
-from anyio import current_time, sleep
+from anyio import Lock, current_time, sleep
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from app.core.errors.codes import AppError
@@ -32,10 +32,10 @@ MAX_SLOW_DOWN_WAIT_SECONDS: Final = 120
 DEFAULT_SLOW_DOWN_WAIT_SECONDS: Final = 60
 
 TRADING_STATUS: Final = "TRADING"
-# Any other type is a dated future, which ends on a fixed day.
-PERPETUAL_CONTRACT_TYPES: Final = frozenset({"PERPETUAL", "TRADIFI_PERPETUAL"})
-# "Invalid symbol", and "illegal characters", as in BTC/USDT.
-UNKNOWN_SYMBOL_CODES: Final = frozenset({-1121, -1100})
+# The others are dated futures, which end on a fixed day.
+PERPETUAL_CONTRACT_TYPES: Final = frozenset({"PERPETUAL", "TRADIFI_PERPETUAL", "PERPETUAL_DELIVERING"})
+# "Invalid symbol", "illegal characters" (as in BTC/USDT) and "empty".
+UNKNOWN_SYMBOL_CODES: Final = frozenset({-1121, -1100, -1105})
 
 log = structlog.get_logger()
 
@@ -53,18 +53,20 @@ class BinanceClient:
     def __init__(self, http_client: httpx2.AsyncClient) -> None:
         self._http_client = http_client
         self._next_request_time = 0.0
+        self._request_lock = Lock()
 
     async def check_symbol_is_trading(self, symbol: str, market: Market) -> None:
         """Raises `AppError(MarketDataError.SYMBOL_NOT_FOUND)` for an unknown symbol or a dated future, and
         `SymbolNotTradingError` for a symbol Binance has stopped or not started yet."""
         # Spot answers for one symbol only. Futures ignores the filter and always sends its whole list.
-        response = await self._get_with_retries(f"{BASE_URLS[market]}/exchangeInfo", {"symbol": symbol})
+        response = await self._get(f"{BASE_URLS[market]}/exchangeInfo", {"symbol": symbol})
         if _refusal_code(response) in UNKNOWN_SYMBOL_CODES:
             raise AppError(MarketDataError.SYMBOL_NOT_FOUND)
 
         symbol_list = _read_answer(response, _symbol_list_format)
         listed_symbol = next((listed for listed in symbol_list.symbols if listed.symbol == symbol), None)
-        if listed_symbol is None or _is_dated_future(listed_symbol):
+        is_dated_future = market is Market.PERP and listed_symbol and listed_symbol.contract_type not in PERPETUAL_CONTRACT_TYPES
+        if listed_symbol is None or is_dated_future:
             raise AppError(MarketDataError.SYMBOL_NOT_FOUND)
 
         if listed_symbol.status != TRADING_STATUS:
@@ -90,17 +92,22 @@ class BinanceClient:
         return [candle for candle in candles if candle.open_time + MINUTE_LENGTH + SETTLING_TIME <= binance_time]
 
     async def _fetch_binance_time(self, market: Market) -> UtcDateTime:
-        response = await self._get_with_retries(f"{BASE_URLS[market]}/time", {})
+        response = await self._get(f"{BASE_URLS[market]}/time", {})
         clock = _read_answer(response, _clock_format)
 
         return _from_milliseconds(clock.server_time_milliseconds)
 
     async def _fetch_candles(self, symbol: str, market: Market, **time_limit: int) -> list[MinuteCandle]:
         query = {"symbol": symbol, "interval": "1m", "limit": MAX_CANDLES_PER_PAGE, **time_limit}
-        response = await self._get_with_retries(f"{BASE_URLS[market]}/klines", query)
+        response = await self._get(f"{BASE_URLS[market]}/klines", query)
         rows = _read_answer(response, _candle_rows_format)
 
         return [_to_minute_candle(row) for row in rows]
+
+    async def _get(self, url: str, query: Mapping[str, str | int]) -> httpx2.Response:
+        # One request and its retries at a time, so nobody asks while another caller was told to slow down.
+        async with self._request_lock:
+            return await self._get_with_retries(url, query)
 
     async def _get_with_retries(self, url: str, query: Mapping[str, str | int]) -> httpx2.Response:
         """Returns the first answer that trying again wouldn't change, which can be a refusal."""
@@ -122,7 +129,7 @@ class BinanceClient:
 
             wait_seconds = usual_wait_seconds if requested_wait_seconds is None else requested_wait_seconds
             log.warning("binance_retry_scheduled", http_status=http_status, wait_seconds=wait_seconds)
-            self._next_request_time = current_time() + wait_seconds
+            self._pause_requests(wait_seconds)
 
     async def _get_unless_connection_fails(self, url: str, query: Mapping[str, str | int]) -> httpx2.Response | None:
         await self._wait_for_turn()
@@ -134,12 +141,15 @@ class BinanceClient:
             return None
 
     async def _wait_for_turn(self) -> None:
-        """Takes the next free moment before waiting for it, so two callers never get the same one."""
-        now = current_time()
-        request_time = max(now, self._next_request_time)
-        self._next_request_time = request_time + SECONDS_BETWEEN_REQUESTS
+        wait_seconds = self._next_request_time - current_time()
+        if wait_seconds > 0:
+            await sleep(wait_seconds)
 
-        await sleep(request_time - now)
+        self._pause_requests(SECONDS_BETWEEN_REQUESTS)
+
+    def _pause_requests(self, wait_seconds: float) -> None:
+        """Never shortens a longer pause, such as when Binance says to wait 0 seconds."""
+        self._next_request_time = max(self._next_request_time, current_time() + wait_seconds)
 
 
 def _is_temporary_failure(response: httpx2.Response) -> bool:
@@ -177,10 +187,6 @@ def _refusal_code(response: httpx2.Response) -> int | None:
         return _Refusal.model_validate_json(response.content).code
     except ValidationError:
         return None
-
-
-def _is_dated_future(listed_symbol: _ListedSymbol) -> bool:
-    return listed_symbol.contract_type is not None and listed_symbol.contract_type not in PERPETUAL_CONTRACT_TYPES
 
 
 def _to_minute_candle(row: _CandleRow) -> MinuteCandle:

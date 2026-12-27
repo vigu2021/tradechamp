@@ -225,6 +225,35 @@ async def test_no_transaction_is_open_during_a_request(
     assert not any(was_open_during_request)
 
 
+async def test_each_instrument_is_loaded_on_its_own(database_session: AsyncSession, fake_binance: FakeBinance, backfill: Backfill) -> None:
+    await backfill.run(market=Market.SPOT)
+
+    await backfill.run(market=Market.PERP)
+
+    candle_counts = await database_session.scalars(select(func.count(Candle.open_time)).group_by(Candle.instrument_id))
+    assert list(candle_counts) == [len(fake_binance.rows)] * 2
+
+
+async def test_the_service_loads_five_years(
+    monkeypatch: pytest.MonkeyPatch,
+    database_session: AsyncSession,
+    database_session_factory: async_sessionmaker[AsyncSession],
+    fake_binance: FakeBinance,
+) -> None:
+    """One candle a page: it goes on at 4.9 years, and stops at the first candle past 5."""
+    monkeypatch.setattr("app.market_data.binance.MAX_CANDLES_PER_PAGE", 1)
+    monkeypatch.setattr("app.market_data.binance.SECONDS_BETWEEN_REQUESTS", 0)
+    newest_row = fake_binance.rows[-1]
+    open_times = [milliseconds(NEWEST_OPEN_TIME - timedelta(days=365 * years)) for years in (5.2, 5.1, 4.9, 0)]
+    fake_binance.rows = [[open_time, *newest_row[1:]] for open_time in open_times]
+
+    async with fake_binance.open_http_client() as http_client:
+        async for _ in backfill_last_five_years(database_session_factory, http_client, symbol="BTCUSDT", market=Market.SPOT):
+            pass
+
+    assert await _saved_open_times(database_session) == open_times[1:]
+
+
 async def test_the_service_takes_a_symbol_as_typed(
     database_session: AsyncSession, database_session_factory: async_sessionmaker[AsyncSession], fake_binance: FakeBinance
 ) -> None:

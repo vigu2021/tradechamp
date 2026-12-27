@@ -2,17 +2,18 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Final
 
+import anyio
 import httpx2
 import pytest
 
 from app.core.errors.codes import AppError
 from app.core.time import UtcDateTime, to_utc
-from app.market_data.binance import RETRY_WAITS_SECONDS, BinanceClient
+from app.market_data.binance import BinanceClient
 from app.market_data.errors import MarketDataError, SymbolNotTradingError
 from app.market_data.models import Market
 from app.market_data.schemas import MinuteCandle
-from tests.market_data.conftest import FakeClock
 from tests.support.fake_binance import FakeBinance, recorded_rows
+from tests.support.fake_clock import FakeClock
 
 pytestmark = pytest.mark.anyio
 
@@ -91,11 +92,14 @@ async def test_an_unknown_symbol_or_a_dated_future_is_not_found(binance_client: 
     assert raised.value.error_code is MarketDataError.SYMBOL_NOT_FOUND
 
 
-async def test_a_symbol_with_illegal_characters_is_not_found(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
-    fake_binance.failures = [httpx2.Response(400, json={"code": -1100, "msg": "Illegal characters found in parameter 'symbol'"})]
+@pytest.mark.parametrize(("symbol", "refusal_code"), [("BTC/USDT", -1100), ("", -1105)], ids=["illegal characters", "empty"])
+async def test_a_symbol_spot_cannot_read_is_not_found(
+    binance_client: BinanceClient, fake_binance: FakeBinance, symbol: str, refusal_code: int
+) -> None:
+    fake_binance.failures = [httpx2.Response(400, json={"code": refusal_code, "msg": "Recorded without its text"})]
 
     with pytest.raises(AppError) as raised:
-        await binance_client.check_symbol_is_trading("BTC/USDT", Market.SPOT)
+        await binance_client.check_symbol_is_trading(symbol, Market.SPOT)
 
     assert raised.value.error_code is MarketDataError.SYMBOL_NOT_FOUND
 
@@ -111,11 +115,50 @@ async def test_a_symbol_that_is_not_trading_is_refused_with_its_status(
     assert (raised.value.symbol, raised.value.status) == (symbol, status)
 
 
+async def test_a_perpetual_being_settled_is_not_trading(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
+    """Binance documents this contract type, but none was live when the answers were recorded."""
+    listed_symbol = {"symbol": "OLDUSDT", "status": "DELIVERING", "contractType": "PERPETUAL_DELIVERING"}
+    fake_binance.failures = [httpx2.Response(200, json={"symbols": [listed_symbol]})]
+
+    with pytest.raises(SymbolNotTradingError):
+        await binance_client.check_symbol_is_trading("OLDUSDT", Market.PERP)
+
+
+@pytest.mark.parametrize(
+    ("market", "address"),
+    [(Market.SPOT, "https://api.binance.com/api/v3/klines"), (Market.PERP, "https://fapi.binance.com/fapi/v1/klines")],
+)
+async def test_candles_are_asked_from_the_right_market_and_symbol(
+    binance_client: BinanceClient, fake_binance: FakeBinance, market: Market, address: str
+) -> None:
+    await binance_client.fetch_candles_before("ETHUSDT", market, NEWEST_OPEN_TIME)
+
+    [request] = fake_binance.requests
+    assert str(request.url).split("?")[0] == address
+    assert request.url.params["symbol"] == "ETHUSDT"
+
+
+async def test_one_callers_slow_down_holds_for_everyone(
+    binance_client: BinanceClient, fake_binance: FakeBinance, fake_clock: FakeClock
+) -> None:
+    request_times: list[float] = []
+    fake_binance.before_answering = lambda _request: request_times.append(fake_clock.now)
+    fake_binance.failures = [httpx2.Response(429, headers={"Retry-After": "7"})]
+
+    async with anyio.create_task_group() as task_group:
+        for _ in range(3):
+            task_group.start_soon(_fetch_before, binance_client)
+
+    first_request_time, *later_request_times = request_times
+    assert len(later_request_times) == 3
+    assert min(later_request_times) >= first_request_time + 7
+
+
 async def test_requests_are_a_quarter_second_apart(binance_client: BinanceClient, fake_clock: FakeClock) -> None:
     for _ in range(3):
         await _fetch_before(binance_client)
 
-    assert fake_clock.sleeps == [0, 0.25, 0.25]
+    assert fake_clock.sleeps == [0.25, 0.25]
 
 
 @pytest.mark.parametrize(
@@ -124,17 +167,18 @@ async def test_requests_are_a_quarter_second_apart(binance_client: BinanceClient
         (httpx2.Response(429, headers={"Retry-After": "120"}), 120),
         (httpx2.Response(418, headers={"Retry-After": "7"}), 7),
         (httpx2.Response(429), 60),
+        (httpx2.Response(429, headers={"Retry-After": "0"}), 0.25),
     ],
-    ids=["429", "418", "not told how long"],
+    ids=["429", "418", "not told how long", "told not to wait"],
 )
 async def test_told_to_slow_down_it_waits_and_asks_again(
-    binance_client: BinanceClient, fake_binance: FakeBinance, fake_clock: FakeClock, answer: httpx2.Response, wait_seconds: int
+    binance_client: BinanceClient, fake_binance: FakeBinance, fake_clock: FakeClock, answer: httpx2.Response, wait_seconds: float
 ) -> None:
     fake_binance.failures = [answer]
 
     assert await _fetch_before(binance_client)
 
-    assert fake_clock.sleeps == [0, wait_seconds]
+    assert fake_clock.sleeps == [wait_seconds]
 
 
 async def test_told_to_wait_too_long_it_stops_and_says_how_long(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
@@ -155,7 +199,7 @@ async def test_told_to_slow_down_again_and_again_it_gives_up(binance_client: Bin
         await _fetch_before(binance_client)
 
     assert raised.value.retry_after_seconds == 7
-    assert len(fake_binance.requests) == 1 + len(RETRY_WAITS_SECONDS)
+    assert len(fake_binance.requests) == 6
 
 
 @pytest.mark.parametrize(
@@ -168,7 +212,7 @@ async def test_a_passing_failure_is_tried_again(
 
     assert await _fetch_before(binance_client)
 
-    assert fake_clock.sleeps == [0, 1, 2]
+    assert fake_clock.sleeps == [1, 2]
 
 
 async def test_a_lasting_failure_is_given_up_after_5_retries(
@@ -180,7 +224,7 @@ async def test_a_lasting_failure_is_given_up_after_5_retries(
         await _fetch_before(binance_client)
 
     assert raised.value.error_code is MarketDataError.EXCHANGE_UNAVAILABLE
-    assert fake_clock.sleeps == [0, 1, 2, 4, 8, 16]
+    assert fake_clock.sleeps == [1, 2, 4, 8, 16]
 
 
 @pytest.mark.parametrize(
@@ -190,8 +234,9 @@ async def test_a_lasting_failure_is_given_up_after_5_retries(
         (httpx2.Response(403, text="<html>Forbidden</html>"), "binance_request_refused"),
         (httpx2.Response(200, text="<html>Maintenance</html>"), "binance_answer_unreadable"),
         (httpx2.Response(200, json=[[1679667540000, 1.5, 1.5, 1.5, 1.5, 1.5, 0, "0", 0, "0", "0", "0"]]), "binance_answer_unreadable"),
+        (httpx2.Response(200, json=[[1679667540000, "1", "NaN", "1", "1", "1", 0, "0", 0, "0", "0", "0"]]), "binance_answer_unreadable"),
     ],
-    ids=["refused request", "refused by a firewall", "not JSON", "prices as numbers"],
+    ids=["refused request", "refused by a firewall", "not JSON", "prices as numbers", "price that is no number"],
 )
 async def test_an_answer_that_makes_no_sense_stops_at_once_and_is_logged(
     binance_client: BinanceClient, fake_binance: FakeBinance, caplog: pytest.LogCaptureFixture, answer: httpx2.Response, event: str
