@@ -15,7 +15,7 @@ from app.core.errors.codes import AppError
 from app.core.logging import configure_logging
 from app.market_data.errors import SymbolNotTradingError
 from app.market_data.models import Market
-from app.market_data.schemas import ImpossibleCandleError, SavedRange
+from app.market_data.schemas import SavedRange
 from app.market_data.service import backfill_last_five_years
 
 # About a month of candles, and a line every 13 seconds.
@@ -44,8 +44,9 @@ class Backfill:
             return fail(f"{not_trading.symbol} isn't trading on Binance (status: {not_trading.status}).", EXIT_FAILED)
         except AppError as app_error:
             return _report_app_error(app_error)
-        except ImpossibleCandleError as impossible_candle:
-            return _report_impossible_candle(impossible_candle)
+        except sqlalchemy.exc.IntegrityError as refused_page:
+            # Postgres's own message names the refused candle and the rule it breaks.
+            return fail(f"Stopped: Postgres refused a page of candles, so none of it was saved.\n{refused_page.orig}", EXIT_FAILED)
         except sqlalchemy.exc.SQLAlchemyError as database_error:
             return _report_database_error(database_error)
 
@@ -88,14 +89,6 @@ def _report_app_error(app_error: AppError) -> int:
         message = f"Binance refuses our requests for now. Try again in {app_error.retry_after_seconds} seconds."
 
     return fail(message, EXIT_FAILED)
-
-
-def _report_impossible_candle(impossible_candle: ImpossibleCandleError) -> int:
-    return fail(
-        f"Stopped: Binance's candle of {impossible_candle.open_time:%Y-%m-%d %H:%M} UTC is impossible, such as a high below its close. "
-        "Its page wasn't saved.",
-        EXIT_FAILED,
-    )
 
 
 def _report_database_error(database_error: sqlalchemy.exc.SQLAlchemyError) -> int:

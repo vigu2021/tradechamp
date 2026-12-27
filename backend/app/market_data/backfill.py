@@ -4,16 +4,11 @@ from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
 
-import sqlalchemy.exc
-import structlog
-
 from app.core.db import DatabaseSessionFactory
 from app.market_data import crud
 from app.market_data.binance import BinanceClient
 from app.market_data.models import Market
-from app.market_data.schemas import MINUTE_LENGTH, ImpossibleCandleError, MinuteCandle, SavedRange
-
-log = structlog.get_logger()
+from app.market_data.schemas import MINUTE_LENGTH, MinuteCandle, SavedRange
 
 
 async def backfill_candles(
@@ -30,7 +25,8 @@ async def backfill_candles(
     The saved candles always stay one unbroken stretch, so this can stop after any page, and the next run continues
     from its two ends. Anything else that saves candles has to keep it unbroken too, or the hole stays hidden.
 
-    Raises `AppError` as `BinanceClient` does, and `ImpossibleCandleError`.
+    Raises `AppError` as `BinanceClient` does, and SQLAlchemy's `IntegrityError` for an impossible candle, such as a
+    high below its close. Postgres's message in it names the candle.
     """
     # Before anything is saved, so a symbol we refuse leaves no instrument behind.
     await binance_client.check_symbol_is_trading(symbol, market)
@@ -101,27 +97,7 @@ class _CandleLoader:
 
 
 async def _save_page(database_session_factory: DatabaseSessionFactory, instrument_id: int, candles: Sequence[MinuteCandle]) -> None:
-    """Commits the page, or saves none of it and raises `ImpossibleCandleError`."""
-    try:
-        async with database_session_factory() as database_session:
-            await crud.insert_candles_unless_they_exist(database_session, instrument_id, candles)
-            await database_session.commit()
-    except sqlalchemy.exc.IntegrityError as error:
-        impossible_candle = await _find_impossible_candle(database_session_factory, instrument_id, candles)
-        if impossible_candle is None:
-            raise
-        log.exception("impossible_candle_refused", instrument_id=instrument_id, open_time=str(impossible_candle.open_time))
-        raise ImpossibleCandleError(impossible_candle.open_time) from error
-
-
-async def _find_impossible_candle(
-    database_session_factory: DatabaseSessionFactory, instrument_id: int, candles: Sequence[MinuteCandle]
-) -> MinuteCandle | None:
-    """Postgres doesn't say which candle of a page it refused, so this tries them one by one. It never commits."""
+    """Commits the whole page, or none of it if Postgres refuses a candle."""
     async with database_session_factory() as database_session:
-        for candle in candles:
-            try:
-                await crud.insert_candles_unless_they_exist(database_session, instrument_id, [candle])
-            except sqlalchemy.exc.IntegrityError:
-                return candle
-    return None
+        await crud.insert_candles_unless_they_exist(database_session, instrument_id, candles)
+        await database_session.commit()

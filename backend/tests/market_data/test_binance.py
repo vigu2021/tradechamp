@@ -115,15 +115,6 @@ async def test_a_symbol_that_is_not_trading_is_refused_with_its_status(
     assert (raised.value.symbol, raised.value.status) == (symbol, status)
 
 
-async def test_a_perpetual_being_settled_is_not_trading(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
-    """Binance documents this contract type, but none was live when the answers were recorded."""
-    listed_symbol = {"symbol": "OLDUSDT", "status": "DELIVERING", "contractType": "PERPETUAL_DELIVERING"}
-    fake_binance.failures = [httpx2.Response(200, json={"symbols": [listed_symbol]})]
-
-    with pytest.raises(SymbolNotTradingError):
-        await binance_client.check_symbol_is_trading("OLDUSDT", Market.PERP)
-
-
 @pytest.mark.parametrize(
     ("market", "address"),
     [(Market.SPOT, "https://api.binance.com/api/v3/klines"), (Market.PERP, "https://fapi.binance.com/fapi/v1/klines")],

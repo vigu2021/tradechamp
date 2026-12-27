@@ -88,7 +88,9 @@ def test_backfill_names_an_impossible_candle(fake_binance: FakeBinance, capsys: 
     fake_binance.rows[2][2] = "0.00000001"
 
     assert main(["backfill", "PEPEUSDT", "spot"]) == EXIT_FAILED
-    assert "candle of 2023-05-05 18:02 UTC is impossible" in capsys.readouterr().err
+    message = capsys.readouterr().err
+    assert "2023-05-05 18:02:00+00" in message
+    assert "candles_price_range_check" in message
 
 
 @pytest.mark.usefixtures("cli_settings")

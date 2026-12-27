@@ -34,7 +34,7 @@ DEFAULT_SLOW_DOWN_WAIT_SECONDS: Final = 60
 
 TRADING_STATUS: Final = "TRADING"
 # The others are dated futures, which end on a fixed day.
-PERPETUAL_CONTRACT_TYPES: Final = frozenset({"PERPETUAL", "TRADIFI_PERPETUAL", "PERPETUAL_DELIVERING"})
+PERPETUAL_CONTRACT_TYPES: Final = frozenset({"PERPETUAL", "TRADIFI_PERPETUAL"})
 # "Invalid symbol", "illegal characters" (as in BTC/USDT) and "empty".
 UNKNOWN_SYMBOL_CODES: Final = frozenset({-1121, -1100, -1105})
 

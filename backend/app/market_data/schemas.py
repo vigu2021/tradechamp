@@ -59,11 +59,3 @@ class SavedRange:
 
     oldest_open_time: UtcDateTime
     newest_open_time: UtcDateTime
-
-
-class ImpossibleCandleError(Exception):
-    """The database refused a candle, such as one with its high below its close."""
-
-    def __init__(self, open_time: UtcDateTime) -> None:
-        self.open_time = open_time
-        super().__init__(f"impossible candle at {open_time}")

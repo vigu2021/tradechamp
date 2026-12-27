@@ -6,6 +6,7 @@ from typing import Final
 import httpx2
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionmaker
 
 from app.core.errors.codes import AppError
@@ -14,7 +15,7 @@ from app.market_data.backfill import backfill_candles
 from app.market_data.binance import BinanceClient
 from app.market_data.errors import MarketDataError
 from app.market_data.models import Candle, Instrument, Market
-from app.market_data.schemas import ImpossibleCandleError, SavedRange
+from app.market_data.schemas import SavedRange
 from app.market_data.service import backfill_last_five_years
 from tests.support.fake_binance import FakeBinance, milliseconds
 
@@ -194,17 +195,15 @@ async def test_a_coin_that_stopped_trading_keeps_its_candles_and_gets_no_new_one
     assert await _saved_open_times(database_session) == saved_before
 
 
-async def test_an_impossible_candle_stops_the_load_and_is_named(
+async def test_an_impossible_candle_stops_the_load_and_none_of_its_page_is_saved(
     database_session: AsyncSession, fake_binance: FakeBinance, backfill: Backfill
 ) -> None:
-    """Its page is not saved, so the hole is at the end, and the next run finds it."""
-    impossible_row = fake_binance.rows[25]
-    impossible_row[2] = "1.00000000"
+    """So the hole is at the end, and the next run finds it."""
+    fake_binance.rows[25][2] = "1.00000000"
 
-    with pytest.raises(ImpossibleCandleError) as raised:
+    with pytest.raises(IntegrityError):
         await backfill.run()
 
-    assert milliseconds(raised.value.open_time) == impossible_row[0]
     assert await _saved_open_times(database_session) == _open_times(fake_binance)[-10:]
 
 
