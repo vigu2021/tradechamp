@@ -15,7 +15,7 @@ from app.core.time import UtcDateTime, to_utc
 from app.market_data.errors import MarketDataError
 from app.market_data.models import Candle, Instrument, Market
 from app.market_data.schemas import MINUTE_LENGTH, MinuteCandle, SavedRange, Timeframe, TimeframeCandle
-from app.market_data.service import backfill_last_five_years, find_or_create_instrument, read_candles, save_candles
+from app.market_data.service import backfill_candles, find_or_create_instrument, read_candles, save_candles
 from tests.support.fake_binance import FakeBinance, milliseconds
 
 pytestmark = pytest.mark.anyio
@@ -457,7 +457,7 @@ async def test_it_loads_five_years_and_returns_what_is_saved(
     fake_binance.rows = [[milliseconds(open_time), *newest_row[1:]] for open_time in open_times]
 
     async with fake_binance.open_http_client() as http_client:
-        saved_range = await backfill_last_five_years(
+        saved_range = await backfill_candles(
             database_session_factory, http_client, symbol="BTCUSDT", market=Market.SPOT, show_progress=lambda _saved_range: None
         )
 
@@ -514,7 +514,7 @@ async def _backfill(
 
     async with fake_binance.open_http_client() as http_client:
         with suppress(LoadStoppedError):
-            everything_saved = await backfill_last_five_years(
+            everything_saved = await backfill_candles(
                 database_session_factory, http_client, symbol=symbol, market=market, show_progress=record_progress
             )
             assert everything_saved == (saved_ranges[-1] if saved_ranges else None)

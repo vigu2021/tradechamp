@@ -1,6 +1,6 @@
 """Load, save and read candles, the one way for every feature.
 
-Every function takes the caller's session and never commits, except `backfill_last_five_years`: a whole job of its own,
+Every function takes the caller's session and never commits, except `backfill_candles`: a whole job of its own,
 which opens a short session for each page.
 """
 
@@ -23,7 +23,7 @@ MAX_CANDLES_PER_READ: Final = 1000
 FIVE_YEARS: Final = timedelta(days=5 * 365)
 
 
-async def backfill_last_five_years(
+async def backfill_candles(
     database_session_factory: DatabaseSessionFactory,
     http_client: httpx2.AsyncClient,
     *,

@@ -17,7 +17,7 @@ from app.core.logging import configure_logging
 from app.market_data.errors import SymbolNotTradingError
 from app.market_data.models import Market
 from app.market_data.schemas import SavedRange
-from app.market_data.service import backfill_last_five_years
+from app.market_data.service import backfill_candles
 
 # About a month of candles, and a line every 13 seconds.
 PAGES_PER_PROGRESS_LINE: Final = 50
@@ -71,9 +71,7 @@ async def _backfill_and_show_progress(settings: Settings, symbol: str, market: M
     try:
         async with httpx2.AsyncClient() as http_client:
             database_session_factory = create_database_session_factory(database_engine)
-            return await backfill_last_five_years(
-                database_session_factory, http_client, symbol=symbol, market=market, show_progress=show_progress
-            )
+            return await backfill_candles(database_session_factory, http_client, symbol=symbol, market=market, show_progress=show_progress)
     finally:
         await database_engine.dispose()
 
