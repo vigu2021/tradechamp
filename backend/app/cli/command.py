@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+from abc import abstractmethod
 from typing import Final, Protocol
 
 EXIT_OK: Final = 0
@@ -11,15 +12,23 @@ EXIT_INTERRUPTED: Final = 130
 
 
 class Command(Protocol):
-    """The shape of one `tradechamp` subcommand. A command is a plain class with these members, not a subclass:
-    ty checks each one against this shape where `main.py` lists it in `COMMANDS`."""
+    """One `tradechamp` subcommand. Each command inherits from this and sets `name` and `help` as plain class values.
 
-    name: str
-    help: str
+    They are abstract properties here because a plain `name: str` could be forgotten without an error."""
 
+    @property
+    @abstractmethod
+    def name(self) -> str: ...
+
+    @property
+    @abstractmethod
+    def help(self) -> str: ...
+
+    @abstractmethod
     def add_arguments(self, parser: argparse.ArgumentParser) -> None:
         """Declare the command's arguments on its subparser."""
 
+    @abstractmethod
     def run(self, command_arguments: argparse.Namespace) -> int:
         """Carry out the command and return its exit code."""
 
