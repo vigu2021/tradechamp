@@ -35,8 +35,13 @@ async def backfill_candles(
     # Before anything is saved, so a symbol we refuse leaves no instrument behind.
     await binance_client.check_symbol_is_trading(symbol, market)
 
-    instrument_id = await _find_or_create_instrument(database_session_factory, symbol, market)
-    saved_range = await _find_saved_range(database_session_factory, instrument_id)
+    async with database_session_factory() as database_session:
+        instrument = await crud.insert_instrument_unless_it_exists(database_session, symbol=symbol, market=market)
+        if instrument is None:
+            instrument = await crud.select_existing_instrument(database_session, symbol=symbol, market=market)
+        instrument_id = instrument.id
+        saved_range = await crud.select_saved_range(database_session, instrument_id)
+        await database_session.commit()
 
     if saved_range is None:
         newest_candles = await binance_client.fetch_newest_finished_candles(symbol, market)
@@ -93,22 +98,6 @@ class _CandleLoader:
             await _save_page(self.database_session_factory, self.instrument_id, candles)
             self.saved_range = replace(self.saved_range, oldest_open_time=candles[0].open_time)
             yield self.saved_range
-
-
-async def _find_or_create_instrument(database_session_factory: DatabaseSessionFactory, symbol: str, market: Market) -> int:
-    """Returns the instrument's ID."""
-    async with database_session_factory() as database_session:
-        instrument = await crud.insert_instrument_unless_it_exists(database_session, symbol=symbol, market=market)
-        if instrument is None:
-            instrument = await crud.select_existing_instrument(database_session, symbol=symbol, market=market)
-        await database_session.commit()
-
-    return instrument.id
-
-
-async def _find_saved_range(database_session_factory: DatabaseSessionFactory, instrument_id: int) -> SavedRange | None:
-    async with database_session_factory() as database_session:
-        return await crud.select_saved_range(database_session, instrument_id)
 
 
 async def _save_page(database_session_factory: DatabaseSessionFactory, instrument_id: int, candles: Sequence[MinuteCandle]) -> None:
