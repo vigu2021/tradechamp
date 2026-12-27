@@ -56,8 +56,8 @@ class BinanceClient:
         self._http_client = http_client
         self._next_request_time = 0.0
         self._request_lock = Lock()
-        # Binance's clock when we last asked, for each market.
-        self._known_times = dict.fromkeys(Market, UNIX_EPOCH)
+        # What time it was at Binance when we last asked. 1970 means we haven't asked yet.
+        self._last_known_times = {Market.SPOT: UNIX_EPOCH, Market.PERP: UNIX_EPOCH}
 
     async def check_symbol_is_trading(self, symbol: str, market: Market) -> None:
         """Raises `AppError(MarketDataError.SYMBOL_NOT_FOUND)` for an unknown symbol or a dated future, and
@@ -82,18 +82,18 @@ class BinanceClient:
     async def fetch_finished_candles_from(self, symbol: str, market: Market, start: UtcDateTime) -> list[MinuteCandle]:
         """The first finished candles that open at `start` or later. Empty if there are none yet."""
         # A candle that was finished by an earlier time still is, so most pages of a long load don't need a new one.
-        finished_candles = await self._fetch_candles_finished_by_known_time(symbol, market, start)
+        finished_candles = await self._fetch_candles_finished_by_last_known_time(symbol, market, start)
         if finished_candles:
             return finished_candles
 
         # Asked before the candles: asked after, a minute could end in between and look finished while half built.
-        self._known_times[market] = await self._fetch_binance_time(market)
-        return await self._fetch_candles_finished_by_known_time(symbol, market, start)
+        self._last_known_times[market] = await self._fetch_binance_time(market)
+        return await self._fetch_candles_finished_by_last_known_time(symbol, market, start)
 
-    async def _fetch_candles_finished_by_known_time(self, symbol: str, market: Market, start: UtcDateTime) -> list[MinuteCandle]:
+    async def _fetch_candles_finished_by_last_known_time(self, symbol: str, market: Market, start: UtcDateTime) -> list[MinuteCandle]:
         candles = await self._fetch_candles(symbol, market, start)
 
-        return [candle for candle in candles if candle.open_time + MINUTE_LENGTH + SETTLING_TIME <= self._known_times[market]]
+        return [candle for candle in candles if candle.open_time + MINUTE_LENGTH + SETTLING_TIME <= self._last_known_times[market]]
 
     async def _fetch_binance_time(self, market: Market) -> UtcDateTime:
         response = await self._get(f"{BASE_URLS[market]}/time", {})
