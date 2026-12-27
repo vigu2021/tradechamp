@@ -11,7 +11,7 @@ Before creating an issue, handing out tasks or making a worktree, read `docs/pla
 - **From the task to an approved spec**, before any code:
   1. Test the facts the design depends on against the real thing: the code, the library, the outside service.
   2. Ask the owner about the decisions that are theirs, one at a time, each with your recommendation. A small task needs only a few.
-  3. Write the spec (`docs/specs/<date>-<task>.md`). Specs and plans stay local: they are gitignored.
+  3. Write the spec (`docs/specs/<date>-<task>.md`). Specs and plans stay local: they are gitignored. The spec shows the shape of the code: each new file with its public functions and types, and a few lines of the main flow. For each big choice, name the simplest version, and why if it isn't the one picked.
   4. One Claude reviewer in a fresh session and one Codex review go over it, at the same time and without seeing each other's findings. Ask for wrong assumptions, cases it misses, and what later tasks need from it.
   5. Apply the proven findings, ask the owner about any new decision they raise, and show the spec with what the reviews changed. Coding starts after the owner's OK.
 - Write a plan (`docs/plans/<date>-<task>.md`) only for big tasks: many files, several sessions, or a tricky order of steps. For small tasks, list the planned commits in chat instead.
@@ -22,7 +22,7 @@ Before creating an issue, handing out tasks or making a worktree, read `docs/pla
 - Never weaken or skip a test or check to make it pass (CI refuses skipped tests). List every test you changed, deleted or skipped, for the owner to read in full.
 - **From the plan to a pull request**, the agent works on its own. The owner's OK on the spec covers the task's commits, pushes to its branch and pull request, so don't ask for each one:
   1. Build it, run every check, and commit on the task's branch.
-  2. One Claude reviewer in a fresh session and one Codex review go over the whole branch, at the same time and without seeing each other's findings. Point both to `CODING_STANDARDS.md`.
+  2. One Claude reviewer in a fresh session and one Codex review go over the whole branch, at the same time and without seeing each other's findings. Point both to `CODING_STANDARDS.md`. Ask both for bugs, and for code to cut: anything unused, built for later, or already done by Python, Postgres or a library we have. A cut has to be tried first, like any finding.
   3. Apply the proven findings and commit them. Those fixes get one review of their own, over just the new commits. Apply what it proves, then stop reviewing.
   4. Push and open a pull request that says `Closes #<issue>`, with the issue's labels and milestone. It lists the changed tests, the findings you left out and why, and any commit no one reviewed. Fix CI if it fails.
   5. The owner reads it on GitHub, and asks for changes or merges. Agents never merge a pull request or turn on auto-merge.
