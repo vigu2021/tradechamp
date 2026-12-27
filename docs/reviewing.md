@@ -1,16 +1,23 @@
 # Reviewing a branch
 
-**Read first:** the spec, `docs/decisions.md`, `CODING_STANDARDS.md`, the root `CLAUDE.md`, and the `CLAUDE.md` of each folder the change touches. The owner's decisions in the spec are settled: challenge one only with a concrete failure.
+**The goal:** after your review, the owner can merge this without a surprise, now or when the next features build on it. Assume the author, the tests and an earlier reviewer all missed something that matters, and go find it. How is up to you.
 
-**Look for:**
+**Read first:** the spec, `docs/decisions.md`, `CODING_STANDARDS.md`, the root `CLAUDE.md`, and the `CLAUDE.md` of each folder the change touches. The owner's decisions in them are settled: challenge one only with a concrete failure.
+
+**Go beyond reading the diff:**
+
+- Use the change the way the next features will, and try to break it: write throwaway code, feed it input nobody planned for, and follow each changed value to every place that uses it.
+- For everything the change promises, in its docs, names and messages, try to make the promise false.
+- Break the code in several ways, and see which breaks no test notices. Backend tests that need Postgres or Valkey refuse to run in a copy: for those, break the code in the worktree, one change at a time, and put it back.
+- Look at what the change should have touched and didn't.
+- Ask whether a much simpler design gives the same result. If so, build enough of it to show it.
+
+**Cover at least these.** They are where to start, not where to stop:
 
 1. **Bugs:** wrong results, edge cases, what happens when something fails, security, slow queries.
 2. **Architecture:** each thing is in the right file, and the change follows the rules in the `CLAUDE.md` files that no test checks, such as "Queries across features" in `backend/CLAUDE.md`.
 3. **Consistency:** compare with older code that does the same kind of job. A new pattern needs a reason.
-4. **Code to cut:** anything unused, built for later, or already done by Python, Postgres or a library we have.
+4. **Code to cut:** anything unused, built for later, or already done by Python, Postgres or a library we have. Try a cut before suggesting it.
 5. **Slop:** anything that breaks `CODING_STANDARDS.md`, and checks for things that can't happen.
-6. **Tests:** each one fails when the behaviour it names breaks. Try it in a copy. Backend tests that need Postgres or Valkey refuse to run in one: for those, break the code in the worktree, one change at a time, and put it back.
 
-**Prove it:** run code to show a bug, and try a cut before suggesting it. For a broken rule, quote the rule. Skip taste that no rule covers.
-
-**Report:** for each finding, the file and line, what goes wrong, the proof and the fix. Say so if there is nothing. Leave the repo as you found it.
+**Report** every real problem, not only the first or the worst. For each: the file and line, what goes wrong, the proof, the fix, and **must fix** or **minor**. Prove it by running something, or by quoting the rule it breaks. If you can't, mark it "not proven" and say what would settle it. Skip taste that no rule covers, and tricks nobody would write by accident. If you find nothing, say what you tried. Leave the repo as you found it.
