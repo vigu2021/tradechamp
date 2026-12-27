@@ -1,6 +1,6 @@
 # Tradechamp
 
-Signal generator + portfolio tracker. Big picture: `docs/specs/2026-12-18-tradechamp-v1.md`.
+Signal generator + portfolio tracker. What is settled, and why: `docs/decisions.md`. Plans for what isn't built yet: `docs/specs/2026-12-18-tradechamp-v1.md` (local only).
 
 Before changing anything in `backend/` or `web/`, read that folder's own `CLAUDE.md` as well.
 Before creating an issue, handing out tasks or making a worktree, read `docs/planning.md`.
@@ -22,7 +22,7 @@ Before creating an issue, handing out tasks or making a worktree, read `docs/pla
 - Each task gets a GitHub issue and its own branch, `<issue number>-<short-slug>`, cut from an up-to-date `master`. Never commit to `master` directly. To catch up with it, merge `origin/master` into the branch; never rebase, since force pushes are blocked.
 - Never weaken or skip a test or check to make it pass (CI refuses skipped tests). List every test you changed, deleted or skipped, for the owner to read in full.
 - **From the plan to a pull request**, the agent works on its own. The owner's OK on the spec covers the task's commits, pushes to its branch and pull request, so don't ask for each one:
-  1. Build it, run every local check (the end-to-end tests run in CI), and commit on the task's branch. Before committing, if the change can be seen in the app, use it in the browser as a user would: start the backend and web app for your folder from `.claude/launch.json` (`backend-w2` and `web-w2` in `w2`). Try the normal path, what can go wrong (no data, slow, an error), and a narrow screen, and check the browser console for errors. For a route without a page, call it. The pull request says what you tried.
+  1. Build it, run every local check (the end-to-end tests run in CI), and commit on the task's branch. Before committing, if the change can be seen in the app, use it in the browser as a user would: start the backend and web app for your folder from `.claude/launch.json` (`backend-w2` and `web-w2` in `w2`). Try the normal path, what can go wrong (no data, slow, an error), and a narrow screen, and check the browser console for errors. For a route without a page, call it. The pull request says what you tried. If the task settled something later tasks rely on, add it to `docs/decisions.md`.
   2. For a small change, one Codex review goes over the whole branch. Otherwise, one Claude reviewer in a fresh session and one Codex review do, at the same time and without seeing each other's findings. Give each `docs/reviewing.md`, which says what to read and what to look for.
   3. Apply the proven findings and commit them. If those fixes change app code or a check (not only tests or docs), Codex reviews just the new commits once. Apply what it proves, then stop reviewing.
   4. Push and open a pull request that says `Closes #<issue>`, with the issue's labels and milestone. It lists the changed tests, the findings you left out and why, and any commit no one reviewed. Fix CI if it fails.
