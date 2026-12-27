@@ -12,6 +12,7 @@ The test for each function: someone new to the codebase can follow it from top t
 - **Same job, same shape:** functions that do the same kind of work look alike. In a `crud.py`: prepare the query, run it, return the result. A simple lookup can return the call directly.
 - **Helpers:** extract one when two places need it, or when the function is too long to follow without it. Otherwise keep the code inline, so it reads top to bottom.
 - **Simplest form that works:** before accepting a clever construct (a query inside a query, an alias for one use), write the plain one, check that it returns the same, and keep it unless it is clearly worse.
+- **Loops:** a loop with a known number of tries is a `for` loop, not `while True`.
 
 ## Names
 
@@ -55,4 +56,22 @@ newest_candle_open_time = _round_down_to_interval(end - MINUTE_LENGTH, timeframe
 oldest_candle_open_time = newest_candle_open_time - (max_count - 1) * timeframe_length
 
 return await crud.select_timeframe_candles(..., start=oldest_candle_open_time, end=end)
+```
+
+A loop that shows how often it runs:
+
+```python
+remaining_waits = iter(RETRY_WAITS_SECONDS)
+while True:
+    ...
+    usual_wait_seconds = next(remaining_waits, None)
+    if usual_wait_seconds is None:
+        raise AppError(...)
+```
+
+```python
+for failed_tries in range(MAX_TRIES):
+    ...
+
+raise AppError(...)
 ```
