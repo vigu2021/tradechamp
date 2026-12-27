@@ -70,7 +70,7 @@ class BinanceClient:
         if found_symbol is None:
             raise AppError(MarketDataError.SYMBOL_NOT_FOUND)
 
-        if market is Market.PERP and found_symbol.contract_type not in PERPETUAL_CONTRACT_TYPES:
+        if (market is Market.PERP) and (found_symbol.contract_type not in PERPETUAL_CONTRACT_TYPES):
             raise AppError(MarketDataError.SYMBOL_NOT_FOUND)
 
         if found_symbol.status != TRADING_STATUS:
