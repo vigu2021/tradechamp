@@ -1,4 +1,3 @@
-import logging
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
@@ -27,12 +26,8 @@ def anyio_backend() -> str:
 
 @pytest.fixture(autouse=True)
 def text_logging() -> None:
-    """Point logging at the current stderr before each test, in the default format.
-
-    The test client's own request lines are silenced: they show the URLs tests send, not server logs.
-    """
+    """Point logging at the current stderr before each test, in the default format."""
     configure_logging(LogFormat.TEXT, "INFO")
-    logging.getLogger("httpx2").setLevel(logging.WARNING)
 
 
 @pytest.fixture
@@ -69,6 +64,12 @@ async def database_session(database_connection: AsyncConnection) -> AsyncIterato
     """A session in the test's transaction. A commit inside the test only releases a savepoint, so it is rolled back too."""
     async with _session_factory_joining(database_connection)() as session:
         yield session
+
+
+@pytest.fixture
+def database_session_factory(database_connection: AsyncConnection) -> async_sessionmaker[AsyncSession]:
+    """For code that opens its own short sessions: they join the test's transaction, like `database_session`."""
+    return _session_factory_joining(database_connection)
 
 
 @pytest.fixture

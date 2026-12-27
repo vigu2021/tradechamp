@@ -9,13 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data import crud
 from app.market_data.models import Instrument, Market
-from app.market_data.schemas import MINUTE_LENGTH, TIMEFRAME_LENGTHS, MinuteCandle, Timeframe, TimeframeCandle
+from app.market_data.types import MINUTE_LENGTH, TIMEFRAME_LENGTHS, MinuteCandle, Timeframe, TimeframeCandle
 
 MAX_CANDLES_PER_READ: Final = 1000
 
 
 async def find_or_create_instrument(database_session: AsyncSession, *, symbol: str, market: Market) -> Instrument:
-    normalized_symbol = symbol.strip().upper()
+    normalized_symbol = normalize_symbol(symbol)
     created_instrument = await crud.insert_instrument_unless_it_exists(database_session, symbol=normalized_symbol, market=market)
     if created_instrument is not None:
         return created_instrument
@@ -62,6 +62,10 @@ async def read_candles(
     return await crud.select_timeframe_candles(
         database_session, instrument_id, timeframe_length=timeframe_length, start=oldest_candle_open_time, end=end
     )
+
+
+def normalize_symbol(symbol: str) -> str:
+    return symbol.strip().upper()
 
 
 def _round_down_to_interval(moment: UtcDateTime, interval: timedelta) -> UtcDateTime:

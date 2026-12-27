@@ -66,7 +66,7 @@ Rules for migrations:
 - **One session per request.** A route takes `DatabaseSession`; its transaction starts at the first query. Anything not committed is rolled back when the request ends.
 - **Only the outermost step of a user action commits** (`sign_up`, `log_in`, `create_admin`: what a route, job or the CLI calls). Building blocks that other services call (`create_user`, `find_user_by_email`) take the caller's session and never commit or close it, so they can be combined: the caller commits once every step has worked.
 - **Short transactions.** Never keep one open across slow work that isn't Postgres (a password check, an HTTP call, a long computation): the service ends it first, as `log_in` does before checking the password. Postgres ends any transaction left idle for 10 s, so a mistake fails loudly instead of starving the connection pool.
-- **Long work runs as a job**, not inside a request: backtests, Binance snapshots, notifications. The request starts it and answers at once; the job opens its own short sessions.
+- **Long work runs as a job**, not inside a request: backtests, Binance snapshots, notifications. The request starts it and answers at once; the job opens its own short sessions. Its code is in the feature's `jobs.py`.
 - **Auth hands routes a value, not a row.** `CurrentUser` is an `AuthenticatedUser`, looked up in its own short session, so the route's session is untouched. Most routes only need `current_user.id`; code that changes the user loads the row through `users/service.py`.
 
 ## Settings
@@ -111,6 +111,25 @@ uv run tradechamp create-admin you@example.com
 - It uses the server's settings and `DATABASE_URL`; run the migrations first. Exit codes: `0` created, `1` email taken or a database problem, `2` bad email or password, `130` Ctrl+C.
 - `uv run tradechamp --help` lists the commands. They live in `app/cli/`, one module per command, listed in `app/cli/main.py`.
 
+## Price history
+
+Candles come from Binance. This loads up to 5 years of 1-minute candles for one symbol on one market (`spot`, or `perp` for perpetual futures):
+
+```bash
+uv run tradechamp backfill BTCUSDT spot
+```
+
+- A full load takes about 11 minutes and 330 MB. A line shows how far it got, about every 13 seconds.
+- Stop it whenever you like (Ctrl+C) and run the same command again: it continues after the newest saved candle. A finished load only catches up.
+- It goes from 5 years ago towards now, so a new coin has no recent candles until its first load is done. It loads up to the last candle that was finished when it started; run it again for the minutes since.
+- Only symbols with the status `TRADING` on Binance load. If one stops trading, its saved candles stay.
+- A candle is saved once it ended 60 seconds ago by Binance's clock, since Binance can still change it just after its end.
+- Told to slow down, or if Binance fails, it waits and retries up to 5 times. If it still stops, run it again later.
+- Run one load at a time per market: two on `perp` use up Binance's whole request limit.
+- Exit codes: `0` nothing left to load, `1` refused by Binance or a database problem, `2` bad arguments, `130` Ctrl+C.
+
+The saved candles of an instrument are always one unbroken stretch, except for minutes Binance itself is missing. The load relies on that: it only looks at the newest one to know what is left. So any other code that saves candles must keep it.
+
 ## The API schema (`openapi.json`)
 
 `backend/openapi.json` is the API's OpenAPI schema, committed so the web can generate its types from it. After changing a route, a request or response model, or an error code, export it again and commit it with the change:
@@ -154,11 +173,11 @@ The end-to-end tests run this backend too, with their own database (`tradechamp_
 backend/
 ├── app/                # application code (installed as the `app` package)
 │   ├── main.py         # `create_app()`: the FastAPI app wrapped in tracing
-│   ├── cli/            # the `tradechamp` command, one module per command: `create-admin`, `export-openapi`
+│   ├── cli/            # the `tradechamp` command, one module per command: `backfill`, `create-admin`, `export-openapi`
 │   ├── core/           # shared plumbing: settings, errors, logging, middleware
 │   ├── auth/           # signup, login, sessions, rate limit; Lua scripts in auth/lua/
 │   ├── health/         # /health: checks Postgres and Valkey
-│   ├── market_data/    # instruments and their candles: saving 1-minute ones, reading them in any timeframe
+│   ├── market_data/    # instruments and their candles: loading 1-minute ones from Binance, reading them in any timeframe
 │   └── users/          # the users table, its queries (crud.py), and creating and finding users
 ├── migrations/         # Alembic: `env.py`, and `versions/` with one file per database change
 ├── openapi.json        # the API's schema, written by `export-openapi`; the web generates its types from it

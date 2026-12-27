@@ -20,6 +20,7 @@
             "enum": [
               "bad_request",
               "email_taken",
+              "exchange_unavailable",
               "forbidden",
               "http_error",
               "internal_error",
@@ -29,6 +30,8 @@
               "not_found",
               "origin_not_allowed",
               "service_unavailable",
+              "symbol_not_found",
+              "symbol_not_trading",
               "too_many_attempts",
               "validation_error"
             ],

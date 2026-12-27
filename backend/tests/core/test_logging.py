@@ -229,6 +229,16 @@ def test_log_level_also_applies_to_uvicorn_loggers(capsys: pytest.CaptureFixture
     assert "shown_error_line" in output
 
 
+async def test_urls_we_request_are_not_logged(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(LogFormat.TEXT, "DEBUG")
+    transport = httpx2.MockTransport(lambda _request: httpx2.Response(200))
+
+    async with httpx2.AsyncClient(transport=transport) as http_client:
+        await http_client.get("https://example.com", params={"signature": FAKE_SESSION_TOKEN})
+
+    assert capsys.readouterr().err == ""
+
+
 def test_an_exception_chain_that_points_back_at_itself_lists_each_cause_once(capsys: pytest.CaptureFixture[str]) -> None:
     configure_logging(LogFormat.JSON, "INFO")
     outer_error = RuntimeError()
