@@ -12,7 +12,7 @@ from pydantic import validate_email
 
 from app.auth.schemas import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from app.auth.service import create_admin
-from app.cli.command import EXIT_BAD_INPUT, EXIT_FAILED, EXIT_OK, fail
+from app.cli.command import EXIT_BAD_INPUT, EXIT_FAILED, EXIT_OK, Command, fail
 from app.core.config import Settings, get_settings
 from app.core.db import create_database_engine, create_database_session_factory, is_postgres_unavailable
 from app.core.errors.codes import AppError
@@ -22,7 +22,7 @@ from app.users.models import User
 log = structlog.get_logger()
 
 
-class CreateAdmin:
+class CreateAdmin(Command):
     name = "create-admin"
     help = "create an admin account (asks for the password)"
 
