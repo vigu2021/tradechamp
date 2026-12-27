@@ -1,0 +1,24 @@
+# Decisions
+
+What later tasks can rely on, and why. How each part works is in the READMEs, `database.md` and the `CLAUDE.md` files; this is the short list of what was chosen. Where an old spec or issue disagrees, this list wins.
+
+Only what is built or in a GitHub issue goes here, because this repo is public. If a decision changes, edit its line: Git keeps the old one.
+
+## The product
+
+- **Tradechamp never places orders.** Users' Binance keys, once we add them, are read-only.
+- **Anyone can sign up, and only as a viewer.** An admin is made by a command on the server, so being one takes shell access there.
+
+## Market data
+
+- **Binance only, called directly** (PR #53): spot and USD-M perpetual futures (`perp`), no dated futures. Its prices arrive as text and stay exact.
+- **A coin's first load goes back 5 years**, or to its first candle if it is newer (#40).
+- **A coin's saved candles have no gaps of our own** (PR #53): loading only goes forwards, from the newest saved candle. Anything that saves candles must keep this, because a minute skipped once is never looked for again. Minutes that Binance itself lacks stay missing.
+- **A candle is saved at least 60 seconds after it ends** (PR #53), by Binance's clock. Binance can still change one just after its end, and a saved candle is never overwritten. #45 may shorten the wait.
+- **Only coins with the status `TRADING` load** (PR #53). Other coins keep the candles they have.
+- **Live candles will run in their own process**, separate from the API (#40; not built yet, planned in #45).
+- **The chart will ask the API for new candles** every few seconds (#40; not built yet, planned in #43).
+
+## Web
+
+- **The browser only talks to the web app,** which passes `/api/...` on to the backend (#28). The login cookie then belongs to one site, and CORS isn't needed.
