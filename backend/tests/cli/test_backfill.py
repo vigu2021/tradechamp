@@ -84,13 +84,20 @@ def test_backfill_says_when_to_try_again(fake_binance: FakeBinance, capsys: pyte
 
 
 @pytest.mark.usefixtures("cli_settings")
-def test_backfill_names_an_impossible_candle(fake_binance: FakeBinance, capsys: pytest.CaptureFixture[str]) -> None:
-    fake_binance.rows[2][2] = "0.00000001"
+@pytest.mark.parametrize(
+    ("column", "impossible_value", "constraint_name"),
+    [(2, "0.00000001", "candles_price_range_check"), (5, "-1.00", "candles_volume_range_check")],
+    ids=["high below its close", "negative volume"],
+)
+def test_backfill_names_an_impossible_candle(
+    fake_binance: FakeBinance, capsys: pytest.CaptureFixture[str], column: int, impossible_value: str, constraint_name: str
+) -> None:
+    fake_binance.rows[2][column] = impossible_value
 
     assert main(["backfill", "PEPEUSDT", "spot"]) == EXIT_FAILED
     message = capsys.readouterr().err
     assert "2023-05-05 18:02:00+00" in message
-    assert "candles_price_range_check" in message
+    assert constraint_name in message
 
 
 @pytest.mark.usefixtures("cli_settings")

@@ -28,7 +28,7 @@ class FakeBinance:
     now: UtcDateTime
     requests: list[httpx2.Request] = field(default_factory=list)
     # Given instead of the normal answers, in order, until none is left.
-    failures: list[httpx2.Response | httpx2.TransportError] = field(default_factory=list)
+    failures: list[httpx2.Response | httpx2.RequestError] = field(default_factory=list)
     before_answering: Callable[[httpx2.Request], None] | None = None
 
     def open_http_client(self) -> httpx2.AsyncClient:
@@ -47,7 +47,7 @@ class FakeBinance:
 
         if self.failures:
             failure = self.failures.pop(0)
-            if isinstance(failure, httpx2.TransportError):
+            if isinstance(failure, httpx2.RequestError):
                 raise failure
             return failure
 

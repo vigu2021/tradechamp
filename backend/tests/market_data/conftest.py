@@ -8,8 +8,8 @@ from app.core.time import to_utc
 from app.market_data.binance import BinanceClient
 from app.market_data.models import Instrument, Market
 from app.market_data.service import find_or_create_instrument
+from tests.market_data.fake_clock import FakeClock
 from tests.support.fake_binance import FakeBinance, recorded_rows
-from tests.support.fake_clock import FakeClock
 
 
 @pytest.fixture

@@ -12,8 +12,8 @@ from app.market_data.binance import BinanceClient
 from app.market_data.errors import MarketDataError, SymbolNotTradingError
 from app.market_data.models import Market
 from app.market_data.schemas import MinuteCandle
+from tests.market_data.fake_clock import FakeClock
 from tests.support.fake_binance import FakeBinance, recorded_rows
-from tests.support.fake_clock import FakeClock
 
 pytestmark = pytest.mark.anyio
 
@@ -23,7 +23,8 @@ NEWEST_END: Final = to_utc(datetime(2023, 3, 24, 14, 20, tzinfo=UTC))
 
 async def test_a_candle_keeps_every_decimal(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
     fake_binance.rows = recorded_rows("pepeusdt_spot_first_minutes.json")
-
+    # Too long for a float, which the recorded values are not.
+    fake_binance.rows[0][5] = "123456789012.12345678"
     fake_binance.now = to_utc(datetime(2023, 5, 5, 19, tzinfo=UTC))
 
     candles = await binance_client.fetch_newest_finished_candles("PEPEUSDT", Market.SPOT)
@@ -34,7 +35,7 @@ async def test_a_candle_keeps_every_decimal(binance_client: BinanceClient, fake_
         high=Decimal("0.00000439"),
         low=Decimal("0.00000197"),
         close=Decimal("0.00000328"),
-        volume=Decimal("2528071947060.00"),
+        volume=Decimal("123456789012.12345678"),
     )
 
 
@@ -224,10 +225,18 @@ async def test_after_giving_up_later_callers_still_wait_out_the_pause(
 
 
 @pytest.mark.parametrize(
-    "failure", [httpx2.Response(503), httpx2.Response(408), httpx2.ReadTimeout("slow"), httpx2.ConnectError("refused")], ids=repr
+    "failure",
+    [
+        httpx2.Response(503),
+        httpx2.Response(408),
+        httpx2.ReadTimeout("slow"),
+        httpx2.ConnectError("refused"),
+        httpx2.DecodingError("broken gzip"),
+    ],
+    ids=repr,
 )
 async def test_a_passing_failure_is_tried_again(
-    binance_client: BinanceClient, fake_binance: FakeBinance, fake_clock: FakeClock, failure: httpx2.Response | httpx2.TransportError
+    binance_client: BinanceClient, fake_binance: FakeBinance, fake_clock: FakeClock, failure: httpx2.Response | httpx2.RequestError
 ) -> None:
     fake_binance.failures = [failure, failure]
 

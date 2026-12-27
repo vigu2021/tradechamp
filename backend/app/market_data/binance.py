@@ -41,7 +41,8 @@ UNKNOWN_SYMBOL_CODES: Final = frozenset({-1121, -1100, -1105})
 log = structlog.get_logger()
 
 # Binance sends prices as text. A number would already have lost decimals, so it is refused.
-type DecimalText = Annotated[str, Field(pattern=r"^\d+(\.\d+)?$")]
+# A negative one passes, so that Postgres refuses it and names the candle.
+type DecimalText = Annotated[str, Field(pattern=r"^-?\d+(\.\d+)?$")]
 
 
 class BinanceClient:
@@ -133,7 +134,7 @@ class BinanceClient:
 
         try:
             response = await self._http_client.get(url, params=query, timeout=REQUEST_TIMEOUT_SECONDS)
-        except httpx2.TransportError as error:
+        except (httpx2.TransportError, httpx2.DecodingError) as error:
             log.warning("binance_connection_failed", exception_type=type(error).__name__)
             return None
 
