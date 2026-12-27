@@ -10,7 +10,7 @@ import httpx2
 import sqlalchemy.exc
 import structlog
 
-from app.cli.command import EXIT_FAILED, EXIT_OK, fail
+from app.cli.command import EXIT_FAILED, EXIT_OK, Command, fail
 from app.core.config import Settings, get_settings
 from app.core.db import create_database_engine, create_database_session_factory, is_postgres_unavailable
 from app.core.errors.codes import AppError
@@ -27,7 +27,7 @@ PAGES_PER_PROGRESS_LINE: Final = 50
 log = structlog.get_logger()
 
 
-class Backfill:
+class Backfill(Command):
     name = "backfill"
     help = "load up to 5 years of a coin's 1-minute candles from Binance; run it again to continue or catch up"
 

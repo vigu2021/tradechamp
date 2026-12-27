@@ -7,7 +7,7 @@ from typing import Final
 
 from pydantic import SecretStr
 
-from app.cli.command import EXIT_FAILED, EXIT_OK, fail
+from app.cli.command import EXIT_FAILED, EXIT_OK, Command, fail
 from app.core.config import Settings
 from app.main import build_api
 
@@ -15,7 +15,7 @@ SCHEMA_ONLY_WEB_ORIGIN: Final = "http://localhost"
 SCHEMA_ONLY_STORE_URL: Final = SecretStr("unused://schema-only")
 
 
-class ExportOpenapi:
+class ExportOpenapi(Command):
     name = "export-openapi"
     help = "write the API's OpenAPI schema, which the web generates its types from"
 
