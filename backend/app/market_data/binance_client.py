@@ -17,7 +17,7 @@ from pydantic import BaseModel, ValidationError
 from app.core.errors.codes import AppError
 from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data.binance_schemas import CandlePage, CandleRow, Clock, Refusal, SymbolList
-from app.market_data.errors import MarketDataError, SymbolNotTradingError
+from app.market_data.errors import MarketDataError
 from app.market_data.models import Market
 from app.market_data.schemas import MINUTE_LENGTH, MinuteCandle
 
@@ -59,7 +59,7 @@ class BinanceClient:
 
     async def check_symbol_is_trading(self, symbol: str, market: Market) -> None:
         """Raises `AppError(MarketDataError.SYMBOL_NOT_FOUND)` for an unknown symbol or a dated future, and
-        `SymbolNotTradingError` for a symbol Binance has stopped or not started yet."""
+        `AppError(MarketDataError.SYMBOL_NOT_TRADING)` for a symbol Binance has stopped or not started yet."""
         # Spot answers for one symbol only. Futures ignores the filter and always sends its whole list.
         response = await self._get(f"{BASE_URLS[market]}/exchangeInfo", {"symbol": symbol})
         if _refusal_code(response) in UNKNOWN_SYMBOL_CODES:
@@ -75,7 +75,8 @@ class BinanceClient:
             raise AppError(MarketDataError.SYMBOL_NOT_FOUND)
 
         if found_symbol.status != TRADING_STATUS:
-            raise SymbolNotTradingError(symbol, found_symbol.status)
+            log.warning("symbol_not_trading", symbol=symbol, status=found_symbol.status)
+            raise AppError(MarketDataError.SYMBOL_NOT_TRADING)
 
     async def fetch_newest_finished_candles(self, symbol: str, market: Market) -> list[MinuteCandle]:
         return await self._fetch_finished_candles(symbol, market)

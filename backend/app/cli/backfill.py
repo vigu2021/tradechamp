@@ -15,7 +15,6 @@ from app.core.config import Settings, get_settings
 from app.core.db import create_database_engine, create_database_session_factory, is_postgres_unavailable
 from app.core.errors.codes import AppError
 from app.core.logging import configure_logging
-from app.market_data.errors import SymbolNotTradingError
 from app.market_data.models import Market
 from app.market_data.schemas import BackfillRequest, SavedRange
 from app.market_data.service import backfill_candles
@@ -43,8 +42,6 @@ class Backfill:
 
         try:
             saved_range = anyio.run(_backfill_and_show_progress, settings, command_arguments.symbol, command_arguments.market)
-        except SymbolNotTradingError as not_trading:
-            return fail(f"{not_trading.symbol} isn't trading on Binance (status: {not_trading.status}).", EXIT_FAILED)
         except AppError as app_error:
             return _report_app_error(app_error)
         except sqlalchemy.exc.IntegrityError as refused_page:

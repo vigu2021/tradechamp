@@ -81,12 +81,12 @@ def test_backfill_says_when_there_is_nothing_to_save_yet(fake_binance: FakeBinan
 @pytest.mark.usefixtures("cli_settings", "fake_binance", "no_saved_candles")
 @pytest.mark.parametrize(
     ("symbol", "message"),
-    [("NOPEUSDT", "Binance has no such symbol on this market."), ("bttusdt", "BTTUSDT isn't trading on Binance (status: BREAK).")],
+    [("NOPEUSDT", "Binance has no such symbol on this market."), ("bttusdt", "This symbol isn't trading on Binance right now.")],
     ids=["unknown", "not trading"],
 )
 def test_backfill_refuses_a_symbol(capsys: pytest.CaptureFixture[str], symbol: str, message: str) -> None:
     assert main(["backfill", symbol, "spot"]) == EXIT_FAILED
-    assert capsys.readouterr().err.strip() == message
+    assert capsys.readouterr().err.rstrip().endswith(message)
 
 
 @pytest.mark.usefixtures("cli_settings")

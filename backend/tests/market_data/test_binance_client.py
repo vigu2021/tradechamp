@@ -9,7 +9,7 @@ import pytest
 from app.core.errors.codes import AppError
 from app.core.time import to_utc
 from app.market_data.binance_client import BinanceClient
-from app.market_data.errors import MarketDataError, SymbolNotTradingError
+from app.market_data.errors import MarketDataError
 from app.market_data.models import Market
 from app.market_data.schemas import MinuteCandle
 from tests.market_data.fake_clock import FakeClock
@@ -106,14 +106,15 @@ async def test_a_symbol_spot_cannot_read_is_not_found(
 
 
 @pytest.mark.parametrize(("symbol", "market", "status"), [("BTTUSDT", Market.SPOT, "BREAK"), ("FTTUSDT", Market.PERP, "SETTLING")])
-async def test_a_symbol_that_is_not_trading_is_refused_with_its_status(
-    binance_client: BinanceClient, symbol: str, market: Market, status: str
+async def test_a_symbol_that_is_not_trading_is_refused_and_its_status_logged(
+    binance_client: BinanceClient, caplog: pytest.LogCaptureFixture, symbol: str, market: Market, status: str
 ) -> None:
-    with pytest.raises(SymbolNotTradingError) as raised:
+    with pytest.raises(AppError) as raised:
         await binance_client.check_symbol_is_trading(symbol, market)
 
     assert raised.value.error_code is MarketDataError.SYMBOL_NOT_TRADING
-    assert (raised.value.symbol, raised.value.status) == (symbol, status)
+    assert symbol in caplog.text
+    assert status in caplog.text
 
 
 @pytest.mark.parametrize(
