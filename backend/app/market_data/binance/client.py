@@ -100,8 +100,14 @@ class BinanceClient:
         }
         response = await self._get(f"{BASE_URLS[market]}/klines", query)
         candle_page = _read_answer(response, CandlePage)
+        candles = [_to_minute_candle(row) for row in candle_page.root]
 
-        return [_to_minute_candle(row) for row in candle_page.root]
+        # One saved with a later time would hide every minute before it from the next load.
+        if any(not start <= candle.open_time <= end for candle in candles):
+            log.error("binance_candles_out_of_range", symbol=symbol, start=start.isoformat(), end=end.isoformat())
+            raise AppError(MarketDataError.EXCHANGE_UNAVAILABLE)
+
+        return candles
 
     async def _get(self, url: str, query: Mapping[str, str | int]) -> httpx2.Response:
         """Returns the first answer that trying again wouldn't change, which can be a refusal."""

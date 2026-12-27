@@ -94,4 +94,4 @@ def _report_database_error(database_error: sqlalchemy.exc.SQLAlchemyError) -> in
         return fail("Couldn't reach Postgres: check DATABASE_URL and that it's running, then run this again.", EXIT_FAILED)
 
     log.error("backfill_failed", exc_info=database_error)
-    return fail("Stopped because of a database error (logged above). Run this again to continue after the last saved page.", EXIT_FAILED)
+    return fail("Stopped because of a database error (logged above). Once it is fixed, run this again to continue.", EXIT_FAILED)

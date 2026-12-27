@@ -30,7 +30,7 @@ async def backfill_candles(
     *,
     show_progress: Callable[[SavedRange], None],
 ) -> SavedRange | None:
-    """Load candles from Binance, oldest first, up to the moment it was called. Returns everything saved, or None if
+    """Load candles from Binance, oldest first, up to the last one finished by now. Returns everything saved, or None if
     there is nothing to save yet. Calls `show_progress` after every page.
 
     The saved candles always stay one unbroken stretch, so this can stop after any page, and the next run continues

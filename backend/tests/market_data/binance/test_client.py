@@ -13,7 +13,7 @@ from app.market_data.errors import MarketDataError
 from app.market_data.models import Market
 from app.market_data.types import MinuteCandle
 from tests.market_data.fake_clock import FakeClock
-from tests.support.fake_binance import FakeBinance, recorded_rows
+from tests.support.fake_binance import FakeBinance, milliseconds, recorded_rows
 
 pytestmark = pytest.mark.anyio
 
@@ -66,6 +66,22 @@ async def test_a_page_holds_the_candles_from_its_start_to_its_end(binance_client
     candles = await binance_client.fetch_candles("BTCUSDT", Market.SPOT, start=start, end=NEWEST_OPEN_TIME - timedelta(minutes=1))
 
     assert [candle.open_time for candle in candles] == [start, NEWEST_OPEN_TIME - timedelta(minutes=1)]
+
+
+@pytest.mark.parametrize("minutes_off", [-1, 2], ids=["before the start", "after the end"])
+async def test_a_page_with_a_candle_outside_its_range_is_refused(
+    binance_client: BinanceClient, fake_binance: FakeBinance, caplog: pytest.LogCaptureFixture, minutes_off: int
+) -> None:
+    start = NEWEST_OPEN_TIME - timedelta(minutes=1)
+    [good_row, wrong_row] = fake_binance.rows[-2:]
+    wrong_open_time = milliseconds(start + timedelta(minutes=minutes_off))
+    fake_binance.failures = [httpx2.Response(200, json=[good_row, [wrong_open_time, *wrong_row[1:]]])]
+
+    with pytest.raises(AppError) as raised:
+        await binance_client.fetch_candles("BTCUSDT", Market.SPOT, start=start, end=NEWEST_OPEN_TIME)
+
+    assert raised.value.error_code is MarketDataError.EXCHANGE_UNAVAILABLE
+    assert "binance_candles_out_of_range" in caplog.text
 
 
 @pytest.mark.parametrize(("symbol", "market"), [("BTCUSDT", Market.SPOT), ("BTCUSDT", Market.PERP), ("TSLAUSDT", Market.PERP)])
