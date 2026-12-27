@@ -36,7 +36,7 @@ def fake_binance(monkeypatch: pytest.MonkeyPatch) -> FakeBinance:
     binance = FakeBinance(rows=recorded_rows("pepeusdt_spot_first_minutes.json"), now=to_utc(datetime(2023, 5, 5, 18, 6, tzinfo=UTC)))
     http_client = binance.open_http_client()
     monkeypatch.setattr("app.cli.backfill.httpx2.AsyncClient", lambda: http_client)
-    monkeypatch.setattr("app.market_data.binance.SECONDS_BETWEEN_REQUESTS", 0)
+    monkeypatch.setattr("app.market_data.binance_client.SECONDS_BETWEEN_REQUESTS", 0)
     return binance
 
 

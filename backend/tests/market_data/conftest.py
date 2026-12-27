@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import to_utc
-from app.market_data.binance import BinanceClient
+from app.market_data.binance_client import BinanceClient
 from app.market_data.models import Instrument, Market
 from app.market_data.service import find_or_create_instrument
 from tests.market_data.fake_clock import FakeClock
@@ -21,8 +21,8 @@ async def instrument(database_session: AsyncSession) -> Instrument:
 def fake_clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
     """So no test really waits between requests."""
     clock = FakeClock()
-    monkeypatch.setattr("app.market_data.binance.current_time", clock.current_time)
-    monkeypatch.setattr("app.market_data.binance.sleep", clock.sleep)
+    monkeypatch.setattr("app.market_data.binance_client.current_time", clock.current_time)
+    monkeypatch.setattr("app.market_data.binance_client.sleep", clock.sleep)
     return clock
 
 

@@ -32,7 +32,7 @@ class LoadStoppedError(Exception):
 
 @pytest.fixture(autouse=True)
 def small_pages(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("app.market_data.binance.MAX_CANDLES_PER_PAGE", 10)
+    monkeypatch.setattr("app.market_data.binance_client.MAX_CANDLES_PER_PAGE", 10)
 
 
 @pytest.mark.parametrize("market", list(Market))
@@ -451,7 +451,7 @@ async def test_it_loads_five_years_and_returns_what_is_saved(
     database_session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """One candle a page: it goes on at 4.9 years, and stops at the first candle past 5."""
-    monkeypatch.setattr("app.market_data.binance.MAX_CANDLES_PER_PAGE", 1)
+    monkeypatch.setattr("app.market_data.binance_client.MAX_CANDLES_PER_PAGE", 1)
     newest_row = fake_binance.rows[-1]
     open_times = [NEWEST_OPEN_TIME - timedelta(days=365 * years) for years in (5.2, 5.1, 4.9, 0)]
     fake_binance.rows = [[milliseconds(open_time), *newest_row[1:]] for open_time in open_times]

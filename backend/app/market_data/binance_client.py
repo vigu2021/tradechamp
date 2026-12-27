@@ -1,18 +1,22 @@
-"""Ask Binance for its symbols, its time and 1-minute candles. The only file that knows Binance's addresses, format and limits."""
+"""Ask Binance for its symbols, its time and 1-minute candles, within its limits.
+
+Its answers are described in `binance_schemas.py`. No other file knows how Binance works.
+"""
 
 import math
 from collections.abc import Mapping
 from datetime import timedelta
 from decimal import Decimal
-from typing import Annotated, Final, NamedTuple
+from typing import Final
 
 import httpx2
 import structlog
 from anyio import Lock, current_time, sleep
-from pydantic import BaseModel, Field, RootModel, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from app.core.errors.codes import AppError
 from app.core.time import UNIX_EPOCH, UtcDateTime
+from app.market_data.binance_schemas import CandlePage, CandleRow, Clock, Refusal, SymbolList
 from app.market_data.errors import MarketDataError, SymbolNotTradingError
 from app.market_data.models import Market
 from app.market_data.schemas import MINUTE_LENGTH, MinuteCandle
@@ -40,10 +44,6 @@ UNKNOWN_SYMBOL_CODES: Final = frozenset({-1121, -1100, -1105})
 
 log = structlog.get_logger()
 
-# Binance sends prices as text. A number would already have lost decimals, so it is refused.
-# A negative one passes, so that Postgres refuses it and names the candle.
-type DecimalText = Annotated[str, Field(pattern=r"^-?\d+(\.\d+)?$")]
-
 
 class BinanceClient:
     """Spaces out its requests, so everything in a process that calls Binance should share one.
@@ -65,7 +65,7 @@ class BinanceClient:
         if _refusal_code(response) in UNKNOWN_SYMBOL_CODES:
             raise AppError(MarketDataError.SYMBOL_NOT_FOUND)
 
-        symbol_list = _read_answer(response, _SymbolList)
+        symbol_list = _read_answer(response, SymbolList)
         listed_symbol = next((listed for listed in symbol_list.symbols if listed.symbol == symbol), None)
         is_dated_future = market is Market.PERP and listed_symbol and listed_symbol.contract_type not in PERPETUAL_CONTRACT_TYPES
         if listed_symbol is None or is_dated_future:
@@ -95,14 +95,14 @@ class BinanceClient:
 
     async def _fetch_binance_time(self, market: Market) -> UtcDateTime:
         response = await self._get(f"{BASE_URLS[market]}/time", {})
-        clock = _read_answer(response, _Clock)
+        clock = _read_answer(response, Clock)
 
         return _from_milliseconds(clock.server_time_milliseconds)
 
     async def _fetch_candles(self, symbol: str, market: Market, **time_limit: int) -> list[MinuteCandle]:
         query = {"symbol": symbol, "interval": "1m", "limit": MAX_CANDLES_PER_PAGE, **time_limit}
         response = await self._get(f"{BASE_URLS[market]}/klines", query)
-        candle_page = _read_answer(response, _CandlePage)
+        candle_page = _read_answer(response, CandlePage)
 
         return [_to_minute_candle(row) for row in candle_page.root]
 
@@ -190,12 +190,12 @@ def _refusal_code(response: httpx2.Response) -> int | None:
         return None
 
     try:
-        return _Refusal.model_validate_json(response.content).code
+        return Refusal.model_validate_json(response.content).code
     except ValidationError:
         return None
 
 
-def _to_minute_candle(row: _CandleRow) -> MinuteCandle:
+def _to_minute_candle(row: CandleRow) -> MinuteCandle:
     return MinuteCandle(
         open_time=_from_milliseconds(row.open_time_milliseconds),
         open=Decimal(row.open),
@@ -212,43 +212,3 @@ def _to_milliseconds(moment: UtcDateTime) -> int:
 
 def _from_milliseconds(milliseconds: int) -> UtcDateTime:
     return UNIX_EPOCH + timedelta(milliseconds=milliseconds)
-
-
-class _Refusal(BaseModel):
-    code: int
-
-
-class _Clock(BaseModel):
-    server_time_milliseconds: int = Field(alias="serverTime")
-
-
-class _ListedSymbol(BaseModel):
-    symbol: str
-    status: str
-    # Only futures have one.
-    contract_type: str | None = Field(alias="contractType", default=None)
-
-
-class _SymbolList(BaseModel):
-    symbols: list[_ListedSymbol]
-
-
-class _CandleRow(NamedTuple):
-    """Binance sends each candle as a list, so the order of these fields matters."""
-
-    open_time_milliseconds: int
-    open: DecimalText
-    high: DecimalText
-    low: DecimalText
-    close: DecimalText
-    volume: DecimalText
-    close_time_milliseconds: int
-    volume_in_usdt: str
-    trade_count: int
-    taker_buy_volume: str
-    taker_buy_volume_in_usdt: str
-    unused: str
-
-
-class _CandlePage(RootModel[list[_CandleRow]]):
-    pass
