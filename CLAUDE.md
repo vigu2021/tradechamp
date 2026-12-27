@@ -8,11 +8,12 @@ Before creating an issue, handing out tasks or making a worktree, read `docs/pla
 ## Working rules
 
 - Stay in your task's files. If something another running task uses has to change (an existing route, model, error code or shared code), stop and ask the owner. Additions your own task needs, with their regenerated files, are fine.
+- **A small change** touches no app code (only docs, tests or settings), or at most three app files. It is never small if it touches login or permissions, money, a migration, deleting data, or a rule in `CLAUDE.md`. If unsure, it isn't small.
 - **From the task to an approved spec**, before any code:
   1. Test the facts the design depends on against the real thing: the code, the library, the outside service.
   2. Ask the owner about the decisions that are theirs, one at a time, each with your recommendation. A small task needs only a few.
   3. Write the spec (`docs/specs/<date>-<task>.md`). Specs and plans stay local: they are gitignored. The spec shows the shape of the code: each new file with its public functions and types, and a few lines of the main flow. For each big choice, name the simplest version, and why if it isn't the one picked.
-  4. One Claude reviewer in a fresh session and one Codex review go over it, at the same time and without seeing each other's findings. Ask for wrong assumptions, cases it misses, and what later tasks need from it.
+  4. Skip this step for a small change. Otherwise, one Claude reviewer in a fresh session and one Codex review go over it, at the same time and without seeing each other's findings. Ask for wrong assumptions, cases it misses, and what later tasks need from it.
   5. Apply the proven findings, ask the owner about any new decision they raise, and show the spec with what the reviews changed. Coding starts after the owner's OK.
 - Write a plan (`docs/plans/<date>-<task>.md`) only for big tasks: many files, several sessions, or a tricky order of steps. For small tasks, list the planned commits in chat instead.
 - The owner is learning the codebase: explain what each task builds and why, in plain words.
@@ -21,13 +22,13 @@ Before creating an issue, handing out tasks or making a worktree, read `docs/pla
 - Each task gets a GitHub issue and its own branch, `<issue number>-<short-slug>`, cut from an up-to-date `master`. Never commit to `master` directly. To catch up with it, merge `origin/master` into the branch; never rebase, since force pushes are blocked.
 - Never weaken or skip a test or check to make it pass (CI refuses skipped tests). List every test you changed, deleted or skipped, for the owner to read in full.
 - **From the plan to a pull request**, the agent works on its own. The owner's OK on the spec covers the task's commits, pushes to its branch and pull request, so don't ask for each one:
-  1. Build it, run every check, and commit on the task's branch.
-  2. One Claude reviewer in a fresh session and one Codex review go over the whole branch, at the same time and without seeing each other's findings. Give both `docs/reviewing.md`, which says what to read and what to look for.
-  3. Apply the proven findings and commit them. Those fixes get one review of their own, over just the new commits. Apply what it proves, then stop reviewing.
+  1. Build it, run every check, and commit on the task's branch. If the change can be seen in the app, use it in the browser first, as a user would: start the backend and web app for your folder from `.claude/launch.json` (`backend-w2` and `web-w2` in `w2`). Try the normal path, what can go wrong (no data, slow, an error), and a narrow screen, and check the browser console for errors. For a route without a page, call it. The pull request says what you tried.
+  2. For a small change, one Codex review goes over the whole branch. Otherwise, one Claude reviewer in a fresh session and one Codex review do, at the same time and without seeing each other's findings. Give each `docs/reviewing.md`, which says what to read and what to look for.
+  3. Apply the proven findings and commit them. If those fixes change app code or a check, Codex reviews just the new commits once. Apply what it proves, then stop reviewing.
   4. Push and open a pull request that says `Closes #<issue>`, with the issue's labels and milestone. It lists the changed tests, the findings you left out and why, and any commit no one reviewed. Fix CI if it fails.
   5. The owner reads it on GitHub, and asks for changes or merges. Agents never merge a pull request or turn on auto-merge.
 - **Stop and ask the owner** only for: something the spec doesn't cover or that goes against it, a database migration the spec doesn't name, a new or changed rule in a `CLAUDE.md` or `CODING_STANDARDS.md`, a change to what an existing test checks, tests broken by a change that keeps the behaviour the same, or a choice only they can make. Ask in the task's own session, and carry on with whatever doesn't depend on the answer.
-- Open a pane only when the owner asks.
+- Open a pane only when the owner asks, or to try the app yourself.
 - Only one task at a time may add a database migration: if yours turns out to need one the spec doesn't name, stop and ask. If two exist anyway, the one merging second moves its migration onto the new head and is checked by hand; never just regenerate it, which loses hand-written steps.
 - Never resolve a conflict in a generated file or lockfile by hand: fix its source, then regenerate it. When two tasks add to a shared list, change dependencies or regenerate files, the one merging second merges `origin/master` and regenerates, even without a conflict.
 - Don't start the next task until the owner says so.
