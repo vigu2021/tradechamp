@@ -37,8 +37,9 @@ MAX_SLOW_DOWN_WAIT_SECONDS: Final = 120
 DEFAULT_SLOW_DOWN_WAIT_SECONDS: Final = 60
 
 TRADING_STATUS: Final = "TRADING"
-# Any other type is refused as unknown: dated futures, which end on a fixed day, and a perpetual being delisted.
-PERPETUAL_CONTRACT_TYPES: Final = frozenset({"PERPETUAL", "TRADIFI_PERPETUAL"})
+# Any other type is refused as unknown: dated futures, which end on a fixed day, perpetuals of shares and other
+# non-crypto (`TRADIFI_PERPETUAL`), and a perpetual being delisted.
+CRYPTO_PERPETUAL_CONTRACT_TYPE: Final = "PERPETUAL"
 # "Invalid symbol", "illegal characters" (as in BTC/USDT) and "empty".
 UNKNOWN_SYMBOL_CODES: Final = frozenset({-1121, -1100, -1105})
 
@@ -58,8 +59,8 @@ class BinanceClient:
         self._request_lock = Lock()
 
     async def check_symbol_is_trading(self, symbol: str, market: Market) -> None:
-        """Raises `AppError(MarketDataError.SYMBOL_NOT_FOUND)` for an unknown symbol or a dated future, and
-        `AppError(MarketDataError.SYMBOL_NOT_TRADING)` for a symbol Binance has stopped or not started yet."""
+        """Raises `AppError(MarketDataError.SYMBOL_NOT_FOUND)` for an unknown symbol or a future that isn't a
+        crypto perpetual, and `AppError(MarketDataError.SYMBOL_NOT_TRADING)` for one Binance has stopped or not started yet."""
         # Spot answers for one symbol only. Futures ignores the filter and always sends its whole list.
         response = await self._get(f"{BASE_URLS[market]}/exchangeInfo", {"symbol": symbol})
         if _refusal_code(response) in UNKNOWN_SYMBOL_CODES:
@@ -70,7 +71,7 @@ class BinanceClient:
         if found_symbol is None:
             raise AppError(MarketDataError.SYMBOL_NOT_FOUND)
 
-        if (market is Market.PERP) and (found_symbol.contract_type not in PERPETUAL_CONTRACT_TYPES):
+        if (market is Market.PERP) and (found_symbol.contract_type != CRYPTO_PERPETUAL_CONTRACT_TYPE):
             raise AppError(MarketDataError.SYMBOL_NOT_FOUND)
 
         if found_symbol.status != TRADING_STATUS:
