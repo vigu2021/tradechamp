@@ -16,7 +16,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.core.errors.codes import AppError
 from app.core.time import UNIX_EPOCH, UtcDateTime
-from app.market_data.binance.schemas import CandlePage, CandleRow, Clock, Refusal, SymbolList
+from app.market_data.binance.answers import CandlePage, CandleRow, Clock, Refusal, SymbolList
 from app.market_data.errors import MarketDataError
 from app.market_data.models import Market
 from app.market_data.types import MINUTE_LENGTH, MinuteCandle

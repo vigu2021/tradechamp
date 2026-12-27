@@ -40,7 +40,7 @@ IMPORTS_OF_ANOTHER_FEATURES_CRUD: Final = [
         ("app/signals/service.py", "from app.main import build_api", "may import"),
         ("app/signals/router.py", "from app.signals import crud", "let the feature's service.py run the query"),
         ("app/signals/router.py", "from app.signals.service import crud", "let the feature's service.py run the query"),
-        ("app/signals/router.py", "import app.signals.service\napp.signals.crud.select_signals", "reaches a crud.py"),
+        ("app/signals/router.py", "from app.signals import service\nservice.crud.select_signals", "reaches a crud.py"),
         ("app/signals/router.py", "from app.signals.jobs import scan_market", "let the CLI or a worker run the job"),
         ("app/signals/router.py", "from app.signals.indicators import moving_average", "may import"),
         ("app/signals/service.py", "from app.signals.dependencies import OwnedSignal", "let the route pass the value"),
@@ -70,6 +70,14 @@ IMPORTS_OF_ANOTHER_FEATURES_CRUD: Final = [
         ("app/cli/backfill.py", "from app.market_data import crud", "may import"),
         ("app/models.py", "from app.users.service import find_user_by_id", "may import"),
         ("app/worker.py", "from app.market_data.types import MinuteCandle", "may import"),
+        ("app/signals/service.py", "from app.signals.engine.jobs import scan_market", "let the CLI or a worker run the job"),
+        ("app/signals/crud.py", "from app.signals.engine.router import router", "only main.py imports a router"),
+        ("app/signals/crud.py", "from app.signals.engine.schemas import SignalResponse", "use the feature's types.py or models.py"),
+        ("app/signals/service.py", "from app.signals.jobs import crud", "let the CLI or a worker run the job"),
+        ("app/signals/engine/crud.py", "from app.signals.errors import SignalError", "may import"),
+        ("app/signals/service.py", "import app.auth.service", "write `from app.auth import service`"),
+        ("app/signals/service.py", "import app.signals.crud", "write `from app.signals import crud`"),
+        ("app/signals/service.py", "import app.core.db", "write `from app.core import db`"),
     ],
 )
 def test_each_rule_catches_a_break(path: str, source: str, expected_problem: str) -> None:
@@ -85,7 +93,7 @@ def test_each_rule_catches_a_break(path: str, source: str, expected_problem: str
         ("app/signals/service.py", "from app.signals import crud\ncrud.select_signals"),
         ("app/signals/service.py", "from app.users.service import find_user_by_id"),
         ("app/signals/router.py", "from app.auth.dependencies import CurrentUser"),
-        ("app/signals/service.py", "import app.signals.crud\napp.signals.crud.select_signals"),
+        ("app/signals/service.py", "import app.signals.crud as signals_crud\nsignals_crud.select_signals"),
         ("app/signals/service.py", "from importlib.resources import files"),
         ("app/cli/export.py", "from app.main import build_api"),
         ("app/cli/backfill.py", "from app.market_data.jobs import backfill_candles"),
@@ -140,6 +148,15 @@ def test_a_circle_is_reported_in_import_order(imports: dict[str, str], circle: s
     features = feature_circle(sources)
 
     assert {f"{importer} -> {imported}" for importer, imported in pairwise(features)} == circle
+
+
+def test_a_circle_is_found_when_a_feature_imports_several() -> None:
+    sources = {
+        "app/signals/service.py": "from app.users.types import Row\nfrom app.portfolio.types import Row",
+        "app/users/service.py": "from app.signals.types import Row",
+    }
+
+    assert set(feature_circle(sources)) == {"signals", "users"}
 
 
 @pytest.mark.parametrize(
