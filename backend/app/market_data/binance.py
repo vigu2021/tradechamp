@@ -1,15 +1,15 @@
 """Ask Binance for its symbols, its time and 1-minute candles. The only file that knows Binance's addresses, format and limits."""
 
+import math
 from collections.abc import Mapping
 from datetime import timedelta
 from decimal import Decimal
-from math import ceil
 from typing import Annotated, Final, NamedTuple
 
 import httpx2
 import structlog
 from anyio import Lock, current_time, sleep
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, RootModel, ValidationError
 
 from app.core.errors.codes import AppError
 from app.core.time import UNIX_EPOCH, UtcDateTime
@@ -65,7 +65,7 @@ class BinanceClient:
         if _refusal_code(response) in UNKNOWN_SYMBOL_CODES:
             raise AppError(MarketDataError.SYMBOL_NOT_FOUND)
 
-        symbol_list = _read_answer(response, _symbol_list_format)
+        symbol_list = _read_answer(response, _SymbolList)
         listed_symbol = next((listed for listed in symbol_list.symbols if listed.symbol == symbol), None)
         is_dated_future = market is Market.PERP and listed_symbol and listed_symbol.contract_type not in PERPETUAL_CONTRACT_TYPES
         if listed_symbol is None or is_dated_future:
@@ -95,16 +95,16 @@ class BinanceClient:
 
     async def _fetch_binance_time(self, market: Market) -> UtcDateTime:
         response = await self._get(f"{BASE_URLS[market]}/time", {})
-        clock = _read_answer(response, _clock_format)
+        clock = _read_answer(response, _Clock)
 
         return _from_milliseconds(clock.server_time_milliseconds)
 
     async def _fetch_candles(self, symbol: str, market: Market, **time_limit: int) -> list[MinuteCandle]:
         query = {"symbol": symbol, "interval": "1m", "limit": MAX_CANDLES_PER_PAGE, **time_limit}
         response = await self._get(f"{BASE_URLS[market]}/klines", query)
-        rows = _read_answer(response, _candle_rows_format)
+        candle_page = _read_answer(response, _CandlePage)
 
-        return [_to_minute_candle(row) for row in rows]
+        return [_to_minute_candle(row) for row in candle_page.root]
 
     async def _get(self, url: str, query: Mapping[str, str | int]) -> httpx2.Response:
         """Returns the first answer that trying again wouldn't change, which can be a refusal."""
@@ -146,8 +146,8 @@ class BinanceClient:
         """Raises `AppError(MarketDataError.EXCHANGE_UNAVAILABLE)`, with the time left, if Binance's pause is too long to wait."""
         wait_seconds = self._next_request_time - current_time()
         if wait_seconds > MAX_SLOW_DOWN_WAIT_SECONDS:
-            log.error("binance_pause_too_long", wait_seconds=ceil(wait_seconds))
-            raise AppError(MarketDataError.EXCHANGE_UNAVAILABLE, retry_after_seconds=ceil(wait_seconds))
+            log.error("binance_pause_too_long", wait_seconds=math.ceil(wait_seconds))
+            raise AppError(MarketDataError.EXCHANGE_UNAVAILABLE, retry_after_seconds=math.ceil(wait_seconds))
 
         if wait_seconds > 0:
             await sleep(wait_seconds)
@@ -171,14 +171,14 @@ def _requested_wait_seconds(response: httpx2.Response) -> int | None:
     return int(retry_after) if retry_after.isdecimal() else DEFAULT_SLOW_DOWN_WAIT_SECONDS
 
 
-def _read_answer[Answer](response: httpx2.Response, answer_format: TypeAdapter[Answer]) -> Answer:
+def _read_answer[Answer: BaseModel](response: httpx2.Response, answer_model: type[Answer]) -> Answer:
     """Raises `AppError(MarketDataError.EXCHANGE_UNAVAILABLE)` for a refusal, or an answer in another format."""
     if not response.is_success:
         log.error("binance_request_refused", http_status=response.status_code, binance_code=_refusal_code(response))
         raise AppError(MarketDataError.EXCHANGE_UNAVAILABLE)
 
     try:
-        return answer_format.validate_json(response.content)
+        return answer_model.model_validate_json(response.content)
     except ValidationError as error:
         log.exception("binance_answer_unreadable")
         raise AppError(MarketDataError.EXCHANGE_UNAVAILABLE) from error
@@ -250,6 +250,5 @@ class _CandleRow(NamedTuple):
     unused: str
 
 
-_clock_format = TypeAdapter(_Clock)
-_symbol_list_format = TypeAdapter(_SymbolList)
-_candle_rows_format = TypeAdapter(list[_CandleRow])
+class _CandlePage(RootModel[list[_CandleRow]]):
+    pass

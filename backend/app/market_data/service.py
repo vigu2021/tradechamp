@@ -1,9 +1,11 @@
 """Load, save and read candles, the one way for every feature.
 
-Every function takes the caller's session and never commits, except `backfill_last_five_years`, a whole job of its own.
+Every function takes the caller's session and never commits, except `backfill_last_five_years`: a whole job of its own,
+which opens a short session for each page.
 """
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import timedelta
 from typing import Final
 
@@ -13,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import DatabaseSessionFactory
 from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data import crud
-from app.market_data.backfill import backfill_candles
 from app.market_data.binance import BinanceClient
 from app.market_data.models import Instrument, Market
 from app.market_data.schemas import MINUTE_LENGTH, TIMEFRAME_LENGTHS, MinuteCandle, SavedRange, Timeframe, TimeframeCandle
@@ -22,13 +23,47 @@ MAX_CANDLES_PER_READ: Final = 1000
 FIVE_YEARS: Final = timedelta(days=5 * 365)
 
 
-def backfill_last_five_years(
-    database_session_factory: DatabaseSessionFactory, http_client: httpx2.AsyncClient, *, symbol: str, market: Market
-) -> AsyncIterator[SavedRange]:
-    """Load what is missing of the last 5 years: see `backfill_candles` for what it gives and raises."""
-    return backfill_candles(
-        database_session_factory, BinanceClient(http_client), symbol=_normalize_symbol(symbol), market=market, history_length=FIVE_YEARS
-    )
+async def backfill_last_five_years(
+    database_session_factory: DatabaseSessionFactory,
+    http_client: httpx2.AsyncClient,
+    *,
+    symbol: str,
+    market: Market,
+    show_progress: Callable[[SavedRange], None],
+) -> SavedRange | None:
+    """Load candles from Binance up to now and 5 years back, or to the coin's first one. Returns everything saved, or
+    None if there is nothing to save yet. Calls `show_progress` before it goes on from what is saved, and after every page.
+
+    The saved candles always stay one unbroken stretch, so this can stop after any page, and the next run continues
+    from its two ends. Anything else that saves candles has to keep it unbroken too, or the hole stays hidden.
+
+    Raises `AppError` as `BinanceClient` does, and SQLAlchemy's `IntegrityError` for an impossible candle: see
+    `save_candles`. Postgres's message in it names the candle.
+    """
+    binance_client = BinanceClient(http_client)
+
+    # Before anything is saved, so a symbol we refuse leaves no instrument behind.
+    normalized_symbol = _normalize_symbol(symbol)
+    await binance_client.check_symbol_is_trading(normalized_symbol, market)
+
+    async with database_session_factory() as database_session:
+        instrument = await find_or_create_instrument(database_session, symbol=normalized_symbol, market=market)
+        saved_range = await crud.select_saved_range(database_session, instrument.id)
+        await database_session.commit()
+
+    if saved_range is None:
+        newest_candles = await binance_client.fetch_newest_finished_candles(instrument.symbol, instrument.market)
+        if not newest_candles:
+            return None
+        await _save_page(database_session_factory, instrument, newest_candles)
+        saved_range = SavedRange(oldest_open_time=newest_candles[0].open_time, newest_open_time=newest_candles[-1].open_time)
+    show_progress(saved_range)
+
+    saved_range = await _load_newer_candles(database_session_factory, binance_client, instrument, saved_range, show_progress)
+    saved_range = await _load_older_candles(database_session_factory, binance_client, instrument, saved_range, show_progress)
+
+    # A full load takes minutes, which are missing by now.
+    return await _load_newer_candles(database_session_factory, binance_client, instrument, saved_range, show_progress)
 
 
 async def find_or_create_instrument(database_session: AsyncSession, *, symbol: str, market: Market) -> Instrument:
@@ -79,6 +114,53 @@ async def read_candles(
     return await crud.select_timeframe_candles(
         database_session, instrument_id, timeframe_length=timeframe_length, start=oldest_candle_open_time, end=end
     )
+
+
+async def _load_newer_candles(
+    database_session_factory: DatabaseSessionFactory,
+    binance_client: BinanceClient,
+    instrument: Instrument,
+    saved_range: SavedRange,
+    show_progress: Callable[[SavedRange], None],
+) -> SavedRange:
+    """Oldest first: stopping halfway then leaves the missing minutes at the end, never a hole in the middle."""
+    while True:
+        next_open_time = saved_range.newest_open_time + MINUTE_LENGTH
+        candles = await binance_client.fetch_finished_candles_from(instrument.symbol, instrument.market, next_open_time)
+        if not candles:
+            return saved_range
+
+        await _save_page(database_session_factory, instrument, candles)
+        saved_range = replace(saved_range, newest_open_time=candles[-1].open_time)
+        show_progress(saved_range)
+
+
+async def _load_older_candles(
+    database_session_factory: DatabaseSessionFactory,
+    binance_client: BinanceClient,
+    instrument: Instrument,
+    saved_range: SavedRange,
+    show_progress: Callable[[SavedRange], None],
+) -> SavedRange:
+    history_start = saved_range.newest_open_time - FIVE_YEARS
+
+    while saved_range.oldest_open_time > history_start:
+        candles = await binance_client.fetch_candles_before(instrument.symbol, instrument.market, saved_range.oldest_open_time)
+        if not candles:
+            return saved_range
+
+        await _save_page(database_session_factory, instrument, candles)
+        saved_range = replace(saved_range, oldest_open_time=candles[0].open_time)
+        show_progress(saved_range)
+
+    return saved_range
+
+
+async def _save_page(database_session_factory: DatabaseSessionFactory, instrument: Instrument, candles: Sequence[MinuteCandle]) -> None:
+    """In a session of its own, so no transaction is open while the next page is on its way."""
+    async with database_session_factory() as database_session:
+        await save_candles(database_session, instrument.id, candles)
+        await database_session.commit()
 
 
 def _normalize_symbol(symbol: str) -> str:

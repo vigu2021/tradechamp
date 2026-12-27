@@ -1,6 +1,7 @@
 """`tradechamp backfill <symbol> <spot|perp>`: load a coin's price history from Binance."""
 
 import argparse
+from itertools import count
 from typing import Final
 
 import anyio
@@ -60,23 +61,21 @@ class Backfill:
 
 async def _backfill_and_show_progress(settings: Settings, symbol: str, market: Market) -> SavedRange | None:
     """Returns everything saved, or None if there is nothing to save yet."""
-    saved_range = None
-    page_count = 0
+    progress_numbers = count()
+
+    def show_progress(saved_range: SavedRange) -> None:
+        if next(progress_numbers) % PAGES_PER_PROGRESS_LINE == 0:
+            print(_describe(saved_range), flush=True)
 
     database_engine = create_database_engine(settings.database_url)
     try:
         async with httpx2.AsyncClient() as http_client:
             database_session_factory = create_database_session_factory(database_engine)
-            saved_ranges = backfill_last_five_years(database_session_factory, http_client, symbol=symbol, market=market)
-
-            async for saved_range in saved_ranges:
-                if page_count % PAGES_PER_PROGRESS_LINE == 0:
-                    print(_describe(saved_range), flush=True)
-                page_count += 1
+            return await backfill_last_five_years(
+                database_session_factory, http_client, symbol=symbol, market=market, show_progress=show_progress
+            )
     finally:
         await database_engine.dispose()
-
-    return saved_range
 
 
 def _describe(saved_range: SavedRange) -> str:
