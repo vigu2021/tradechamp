@@ -79,11 +79,12 @@ class BinanceClient:
             raise AppError(MarketDataError.SYMBOL_NOT_TRADING)
 
     async def fetch_last_finished_open_time(self, market: Market) -> UtcDateTime:
-        """A candle that opened at this time or earlier is finished, by Binance's clock, and won't change any more."""
+        """When the newest candle opened that is finished, by Binance's clock, and won't change any more."""
         response = await self._get(f"{BASE_URLS[market]}/time", {})
         clock = _read_answer(response, Clock)
 
-        return _from_milliseconds(clock.server_time_milliseconds) - SETTLING_TIME - MINUTE_LENGTH
+        newest_possible_open_time = _from_milliseconds(clock.server_time_milliseconds) - SETTLING_TIME - MINUTE_LENGTH
+        return newest_possible_open_time.replace(second=0, microsecond=0)
 
     async def fetch_candles(self, symbol: str, market: Market, *, start: UtcDateTime, end: UtcDateTime) -> list[MinuteCandle]:
         """The first candles that open from `start` up to and including `end`, which can't be before `start`."""

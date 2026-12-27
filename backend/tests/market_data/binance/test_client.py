@@ -54,6 +54,12 @@ async def test_a_candle_counts_as_finished_60_seconds_after_its_end(
     assert (last_finished_open_time >= NEWEST_OPEN_TIME) is is_finished
 
 
+async def test_the_last_finished_candle_opened_at_a_whole_minute(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
+    fake_binance.now = NEWEST_END + timedelta(seconds=95, milliseconds=500)
+
+    assert await binance_client.fetch_last_finished_open_time(Market.SPOT) == NEWEST_OPEN_TIME
+
+
 async def test_a_page_holds_the_candles_from_its_start_to_its_end(binance_client: BinanceClient) -> None:
     start = NEWEST_OPEN_TIME - timedelta(minutes=2)
 
