@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from datetime import timedelta
 from decimal import Decimal
+from math import ceil
 from typing import Annotated, Final, NamedTuple
 
 import httpx2
@@ -118,33 +119,40 @@ class BinanceClient:
             if response is not None and not _is_temporary_failure(response):
                 return response
 
-            http_status = None if response is None else response.status_code
             requested_wait_seconds = None if response is None else _requested_wait_seconds(response)
-            usual_wait_seconds = next(remaining_waits, None)
-            is_wait_too_long = requested_wait_seconds is not None and requested_wait_seconds > MAX_SLOW_DOWN_WAIT_SECONDS
+            if requested_wait_seconds is not None:
+                self._pause_requests(requested_wait_seconds)
 
-            if usual_wait_seconds is None or is_wait_too_long:
-                log.error("binance_unavailable", http_status=http_status, requested_wait_seconds=requested_wait_seconds)
+            usual_wait_seconds = next(remaining_waits, None)
+            if usual_wait_seconds is None:
+                log.error("binance_unavailable", requested_wait_seconds=requested_wait_seconds)
                 raise AppError(MarketDataError.EXCHANGE_UNAVAILABLE, retry_after_seconds=requested_wait_seconds)
 
-            wait_seconds = usual_wait_seconds if requested_wait_seconds is None else requested_wait_seconds
-            log.warning("binance_retry_scheduled", http_status=http_status, wait_seconds=wait_seconds)
-            self._pause_requests(wait_seconds)
+            if requested_wait_seconds is None:
+                self._pause_requests(usual_wait_seconds)
 
     async def _get_unless_connection_fails(self, url: str, query: Mapping[str, str | int]) -> httpx2.Response | None:
         await self._wait_for_turn()
 
         try:
-            return await self._http_client.get(url, params=query, timeout=REQUEST_TIMEOUT_SECONDS)
+            response = await self._http_client.get(url, params=query, timeout=REQUEST_TIMEOUT_SECONDS)
         except httpx2.TransportError as error:
             log.warning("binance_connection_failed", exception_type=type(error).__name__)
             return None
 
+        if _is_temporary_failure(response):
+            log.warning("binance_request_failed", http_status=response.status_code, retry_after=response.headers.get("Retry-After"))
+        return response
+
     async def _wait_for_turn(self) -> None:
+        """Raises `AppError(MarketDataError.EXCHANGE_UNAVAILABLE)`, with the time left, if Binance's pause is too long to wait."""
         wait_seconds = self._next_request_time - current_time()
+        if wait_seconds > MAX_SLOW_DOWN_WAIT_SECONDS:
+            log.error("binance_pause_too_long", wait_seconds=ceil(wait_seconds))
+            raise AppError(MarketDataError.EXCHANGE_UNAVAILABLE, retry_after_seconds=ceil(wait_seconds))
+
         if wait_seconds > 0:
             await sleep(wait_seconds)
-
         self._pause_requests(SECONDS_BETWEEN_REQUESTS)
 
     def _pause_requests(self, wait_seconds: float) -> None:

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Final
 
 import httpx2
+from anyio.lowlevel import checkpoint
 
 from app.core.time import UNIX_EPOCH, UtcDateTime
 
@@ -36,11 +37,13 @@ class FakeBinance:
     def candle_requests(self) -> list[httpx2.Request]:
         return [request for request in self.requests if request.url.path.endswith("/klines")]
 
-    def _answer(self, request: httpx2.Request) -> httpx2.Response:
+    async def _answer(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         assert len(self.requests) < MAX_REQUESTS_IN_A_TEST, "the load never ends"
         if self.before_answering is not None:
             self.before_answering(request)
+        # Lets other callers go on while this one waits for its answer, as a real request does.
+        await checkpoint()
 
         if self.failures:
             failure = self.failures.pop(0)
