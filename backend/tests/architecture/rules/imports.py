@@ -1,5 +1,4 @@
 import ast
-from collections import defaultdict
 from collections.abc import Iterator
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
@@ -61,18 +60,18 @@ def import_problems(path: str, tree: ast.Module) -> Iterator[str]:
 
 def feature_circle(sources: dict[str, str]) -> list[str]:
     """Features that import each other in a circle, such as `["auth", "users", "auth"]`, or an empty list."""
-    imported_folders: defaultdict[str, set[str]] = defaultdict(set)
+    folder_graph = TopologicalSorter[str]()
     for path, source in sources.items():
         for name in imported_names(ast.parse(source)):
             module, *inner_names = name.split(".")
             if module == "app" and inner_names and inner_names[0] != _folder_of(path):
-                imported_folders[_folder_of(path)].add(inner_names[0])
+                # The importer goes last, so graphlib reports a circle in the order of the imports.
+                folder_graph.add(inner_names[0], _folder_of(path))
 
     try:
-        TopologicalSorter(imported_folders).prepare()
+        folder_graph.prepare()
     except CycleError as circle:
-        # graphlib lists an imported folder before the one that imports it.
-        return circle.args[1][::-1]
+        return circle.args[1]
     return []
 
 
@@ -82,33 +81,46 @@ def _may_import(path: str, inner_names: list[str]) -> bool:
 
     if imported == "core" or (importer == "cli" and imported in {"cli", "main"}):
         return True
-    return bool(file_and_names) and _imported_kind(file_and_names) in _importable_kinds(path, imported)
+    if imported in OUTSIDE_FEATURES_IMPORTS or not file_and_names:
+        return False
+    return _imported_kind(file_and_names) in _importable_kinds(path, imported)
 
 
 def _advice(path: str, inner_names: list[str]) -> str:
-    is_between_feature_files = _folder_of(path) not in OUTSIDE_FEATURES_IMPORTS and inner_names[1:]
-    advice = WHAT_TO_DO_INSTEAD.get(_imported_kind(inner_names[1:])) if is_between_feature_files else None
+    file_and_names = inner_names[1:]
+    if not _is_feature_file(path) or not file_and_names:
+        return ""
+
+    advice = WHAT_TO_DO_INSTEAD.get(_imported_kind(file_and_names))
     return "" if advice is None else f": {advice}"
 
 
 def _importable_kinds(path: str, imported_feature: str) -> set[str]:
     importer = _folder_of(path)
-    if importer in OUTSIDE_FEATURES_IMPORTS:
-        return OUTSIDE_FEATURES_IMPORTS[importer]
+    if not _is_feature_file(path):
+        return OUTSIDE_FEATURES_IMPORTS.get(importer, set())
 
     kinds = FEATURE_FILE_IMPORTS[_file_kind(Path(path).stem)]
     return kinds if imported_feature == importer else kinds - ONLY_FROM_THE_SAME_FEATURE
 
 
 def _imported_kind(file_and_names: list[str]) -> str:
-    # `from app.users.service import crud` and `import *` let a crud.py in through another file. No table has a "*".
-    if file_and_names[-1] in {"crud", "*"}:
-        return file_and_names[-1]
+    # Also catches `from app.users.service import crud`, and a crud.py in a subfolder.
+    if "crud" in file_and_names:
+        return "crud"
+    # `import *` could let anything in, so no table has it.
+    if file_and_names[-1] == "*":
+        return "*"
     return _file_kind(file_and_names[0])
 
 
 def _file_kind(file_name: str) -> str:
     return file_name if file_name in FEATURE_FILE_IMPORTS else "helper"
+
+
+def _is_feature_file(path: str) -> bool:
+    is_directly_in_app = path.count("/") == 1
+    return not is_directly_in_app and _folder_of(path) not in OUTSIDE_FEATURES_IMPORTS
 
 
 def _folder_of(path: str) -> str:

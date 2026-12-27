@@ -22,7 +22,7 @@ Before creating an issue, handing out tasks or making a worktree, read `docs/pla
 - Never weaken or skip a test or check to make it pass (CI refuses skipped tests). List every test you changed, deleted or skipped, for the owner to read in full.
 - **From the plan to a pull request**, the agent works on its own. The owner's OK on the spec covers the task's commits, pushes to its branch and pull request, so don't ask for each one:
   1. Build it, run every check, and commit on the task's branch.
-  2. One Claude reviewer in a fresh session and one Codex review go over the whole branch, at the same time and without seeing each other's findings. Point both to `CODING_STANDARDS.md`. Ask both for bugs, and for code to cut: anything unused, built for later, or already done by Python, Postgres or a library we have. A cut has to be tried first, like any finding.
+  2. One Claude reviewer in a fresh session and one Codex review go over the whole branch, at the same time and without seeing each other's findings. Give both `docs/reviewing.md`, which says what to read and what to look for.
   3. Apply the proven findings and commit them. Those fixes get one review of their own, over just the new commits. Apply what it proves, then stop reviewing.
   4. Push and open a pull request that says `Closes #<issue>`, with the issue's labels and milestone. It lists the changed tests, the findings you left out and why, and any commit no one reviewed. Fix CI if it fails.
   5. The owner reads it on GitHub, and asks for changes or merges. Agents never merge a pull request or turn on auto-merge.

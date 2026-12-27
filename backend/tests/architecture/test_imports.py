@@ -57,7 +57,18 @@ IMPORTS_OF_ANOTHER_FEATURES_CRUD: Final = [
         ("app/signals/service.py", "from app.auth.passwords import hash_password", "may import"),
         ("app/signals/service.py", "from app.models import User", "may import"),
         ("app/main.py", "from app.users.service import find_user_by_id", "may import"),
-        ("app/worker.py", "from app.market_data.jobs import backfill_candles", "may import"),
+        ("app/signals/dependencies.py", "from app.signals import crud", "may import"),
+        ("app/signals/jobs.py", "from app.signals.dependencies import OwnedSignal", "may import"),
+        ("app/signals/indicators.py", "from app.signals import crud", "may import"),
+        ("app/signals/indicators.py", "from app.signals.engine.crud import select_signals", "may import"),
+        ("app/signals/crud.py", "from app.signals.errors import SignalError", "may import"),
+        ("app/signals/schemas.py", "from app.signals.service import find_signal", "may import"),
+        ("app/signals/types.py", "from app.signals.service import find_signal", "may import"),
+        ("app/signals/errors.py", "from app.signals.types import SignalKind", "may import"),
+        ("app/signals/service.py", "from app.cli.types import ExitCode", "may import"),
+        ("app/cli/backfill.py", "from app.market_data import crud", "may import"),
+        ("app/models.py", "from app.users.service import find_user_by_id", "may import"),
+        ("app/worker.py", "from app.market_data.types import MinuteCandle", "may import"),
     ],
 )
 def test_each_rule_catches_a_break(path: str, source: str, expected_problem: str) -> None:
@@ -97,8 +108,16 @@ def test_every_way_to_import_another_features_crud_is_caught(source: str, expect
     assert expected_problem in problems[0]
 
 
+def test_advice_is_only_for_files_of_a_feature() -> None:
+    problems = broken_rules("app/cli/create_admin.py", "from app.auth.dependencies import CurrentUser")
+
+    assert problems == ["app.auth.dependencies.CurrentUser: not something app/cli/create_admin.py may import"]
+
+
 def test_no_features_import_each_other_in_a_circle() -> None:
-    assert feature_circle({path: (BACKEND_FOLDER / path).read_text() for path in APP_FILES}) == []
+    circle = feature_circle({path: (BACKEND_FOLDER / path).read_text() for path in APP_FILES})
+
+    assert circle == [], "Move what they share into the feature that both may use, or into app/core/ if it has no business rules"
 
 
 @pytest.mark.parametrize(
@@ -109,8 +128,6 @@ def test_no_features_import_each_other_in_a_circle() -> None:
             {"signals": "portfolio", "portfolio": "users", "users": "signals"},
             {"signals -> portfolio", "portfolio -> users", "users -> signals"},
         ),
-        ({"signals": "users", "portfolio": "users"}, set()),
-        ({"signals": "signals"}, set()),
     ],
 )
 def test_a_circle_is_reported_in_import_order(imports: dict[str, str], circle: set[str]) -> None:
@@ -121,5 +138,13 @@ def test_a_circle_is_reported_in_import_order(imports: dict[str, str], circle: s
     assert {f"{importer} -> {imported}" for importer, imported in pairwise(features)} == circle
 
 
-def test_a_bare_import_of_app_is_not_a_circle() -> None:
-    assert feature_circle({"app/signals/service.py": "import app"}) == []
+@pytest.mark.parametrize(
+    "sources",
+    [
+        {"app/signals/service.py": "from app.users.types import Row", "app/portfolio/service.py": "from app.users.types import Row"},
+        {"app/signals/service.py": "from app.signals.types import Row"},
+        {"app/signals/service.py": "import app"},
+    ],
+)
+def test_imports_without_a_circle_pass(sources: dict[str, str]) -> None:
+    assert feature_circle(sources) == []
