@@ -12,9 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionm
 from app.core.errors.codes import AppError
 from app.core.time import UtcDateTime, to_utc
 from app.market_data.errors import MarketDataError
-from app.market_data.jobs import backfill_candles
+from app.market_data.jobs import BackfillRequest, backfill_candles
 from app.market_data.models import Candle, Instrument, Market
-from app.market_data.schemas import BackfillRequest, SavedRange
+from app.market_data.types import SavedRange
 from tests.support.fake_binance import FakeBinance, milliseconds
 
 pytestmark = pytest.mark.anyio

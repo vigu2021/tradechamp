@@ -16,9 +16,9 @@ from app.core.db import create_database_engine, create_database_session_factory,
 from app.core.errors.codes import AppError
 from app.core.logging import configure_logging
 from app.core.time import to_utc
-from app.market_data.jobs import backfill_candles
+from app.market_data.jobs import BackfillRequest, backfill_candles
 from app.market_data.models import Market
-from app.market_data.schemas import BackfillRequest, SavedRange
+from app.market_data.types import SavedRange
 
 FIVE_YEARS: Final = timedelta(days=5 * 365)
 # About a month of candles, and a line every 13 seconds.

@@ -19,7 +19,7 @@ from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data.binance.schemas import CandlePage, CandleRow, Clock, Refusal, SymbolList
 from app.market_data.errors import MarketDataError
 from app.market_data.models import Market
-from app.market_data.schemas import MINUTE_LENGTH, MinuteCandle
+from app.market_data.types import MINUTE_LENGTH, MinuteCandle
 
 BASE_URLS: Final[dict[Market, str]] = {Market.SPOT: "https://api.binance.com/api/v3", Market.PERP: "https://fapi.binance.com/fapi/v1"}
 MAX_CANDLES_PER_PAGE: Final = 1000

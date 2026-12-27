@@ -8,8 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import UtcDateTime, to_utc
 from app.market_data.models import Instrument, Market
-from app.market_data.schemas import MINUTE_LENGTH, MinuteCandle, Timeframe, TimeframeCandle
 from app.market_data.service import find_or_create_instrument, read_candles, save_candles
+from app.market_data.types import MINUTE_LENGTH, MinuteCandle, Timeframe, TimeframeCandle
 
 pytestmark = pytest.mark.anyio
 

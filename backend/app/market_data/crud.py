@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data.models import Candle, Instrument, Market
-from app.market_data.schemas import MINUTE_LENGTH, MinuteCandle, SavedRange, TimeframeCandle
+from app.market_data.types import MINUTE_LENGTH, MinuteCandle, SavedRange, TimeframeCandle
 
 
 async def insert_instrument_unless_it_exists(database_session: AsyncSession, *, symbol: str, market: Market) -> Instrument | None:

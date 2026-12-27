@@ -11,7 +11,7 @@ from app.core.time import UNIX_EPOCH, to_utc
 from app.market_data.binance.client import BinanceClient
 from app.market_data.errors import MarketDataError
 from app.market_data.models import Market
-from app.market_data.schemas import MinuteCandle
+from app.market_data.types import MinuteCandle
 from tests.market_data.fake_clock import FakeClock
 from tests.support.fake_binance import FakeBinance, recorded_rows
 

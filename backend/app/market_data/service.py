@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data import crud
 from app.market_data.models import Instrument, Market
-from app.market_data.schemas import MINUTE_LENGTH, TIMEFRAME_LENGTHS, MinuteCandle, Timeframe, TimeframeCandle
+from app.market_data.types import MINUTE_LENGTH, TIMEFRAME_LENGTHS, MinuteCandle, Timeframe, TimeframeCandle
 
 MAX_CANDLES_PER_READ: Final = 1000
 

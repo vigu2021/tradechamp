@@ -55,6 +55,7 @@ def test_each_rule_catches_a_break(path: str, source: str, expected_problem: str
         ("app/signals/service.py", "from importlib.resources import files"),
         ("app/cli/export.py", "from app.main import build_api"),
         ("app/cli/backfill.py", "from app.market_data.jobs import backfill_candles"),
+        ("app/signals/service.py", "from app.market_data.types import MinuteCandle"),
     ],
 )
 def test_allowed_code_passes(path: str, source: str) -> None:

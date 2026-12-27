@@ -1,14 +1,26 @@
 """Long work on candles that runs on its own, not inside a request. A job opens and commits its own short sessions."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import httpx2
 
 from app.core.db import DatabaseSessionFactory
+from app.core.time import UtcDateTime
 from app.market_data import crud
 from app.market_data.binance.client import BinanceClient
-from app.market_data.schemas import MINUTE_LENGTH, BackfillRequest, SavedRange
+from app.market_data.models import Market
 from app.market_data.service import find_or_create_instrument, normalize_symbol, save_candles
+from app.market_data.types import MINUTE_LENGTH, SavedRange
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class BackfillRequest:
+    """Load a coin's candles from `start` on. If some are already saved, the load continues after those instead."""
+
+    symbol: str
+    market: Market
+    start: UtcDateTime
 
 
 async def backfill_candles(

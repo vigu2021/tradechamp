@@ -5,7 +5,6 @@ from enum import StrEnum
 from typing import Final
 
 from app.core.time import UtcDateTime
-from app.market_data.models import Market
 
 MINUTE_LENGTH: Final = timedelta(minutes=1)
 
@@ -52,15 +51,6 @@ class TimeframeCandle:
     close: Decimal
     volume: Decimal
     is_complete: bool
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class BackfillRequest:
-    """Load a coin's candles from `start` on. If some are already saved, the load continues after those instead."""
-
-    symbol: str
-    market: Market
-    start: UtcDateTime
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
