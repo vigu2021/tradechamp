@@ -76,19 +76,17 @@ async def test_the_candles_before_a_minute_leave_that_minute_out(binance_client:
     assert candles[-1].open_time == NEWEST_OPEN_TIME - timedelta(minutes=1)
 
 
-@pytest.mark.parametrize(("symbol", "market"), [("BTCUSDT", Market.SPOT), ("BTCUSDT", Market.PERP)])
+@pytest.mark.parametrize(("symbol", "market"), [("BTCUSDT", Market.SPOT), ("BTCUSDT", Market.PERP), ("TSLAUSDT", Market.PERP)])
 async def test_a_trading_symbol_is_accepted(binance_client: BinanceClient, symbol: str, market: Market) -> None:
     await binance_client.check_symbol_is_trading(symbol, market)
 
 
 @pytest.mark.parametrize(
     ("symbol", "market"),
-    [("NOPEUSDT", Market.SPOT), ("NOPEUSDT", Market.PERP), ("BTCUSDT_270326", Market.PERP), ("TSLAUSDT", Market.PERP)],
-    ids=["unknown on spot", "unknown on futures", "dated future", "perpetual of a share"],
+    [("NOPEUSDT", Market.SPOT), ("NOPEUSDT", Market.PERP), ("BTCUSDT_270326", Market.PERP)],
+    ids=["unknown on spot", "unknown on futures", "dated future"],
 )
-async def test_a_symbol_that_is_unknown_or_no_crypto_perpetual_is_not_found(
-    binance_client: BinanceClient, symbol: str, market: Market
-) -> None:
+async def test_an_unknown_symbol_or_a_dated_future_is_not_found(binance_client: BinanceClient, symbol: str, market: Market) -> None:
     with pytest.raises(AppError) as raised:
         await binance_client.check_symbol_is_trading(symbol, market)
 
