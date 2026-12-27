@@ -16,7 +16,6 @@ from app.market_data.errors import MarketDataError
 from app.market_data.models import Candle, Instrument, Market
 from app.market_data.schemas import MINUTE_LENGTH, MinuteCandle, SavedRange, Timeframe, TimeframeCandle
 from app.market_data.service import backfill_last_five_years, find_or_create_instrument, read_candles, save_candles
-from tests.market_data.fake_clock import FakeClock
 from tests.support.fake_binance import FakeBinance, milliseconds
 
 pytestmark = pytest.mark.anyio
@@ -31,12 +30,9 @@ class LoadStoppedError(Exception):
     """Raised by a test's `show_progress`, to stop a load halfway."""
 
 
-@pytest.fixture
-def fake_binance(fake_binance: FakeBinance, fake_clock: FakeClock, monkeypatch: pytest.MonkeyPatch) -> FakeBinance:
-    """10 candles a page, without really waiting between requests."""
-    assert fake_clock.sleeps == []
+@pytest.fixture(autouse=True)
+def small_pages(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.market_data.binance.MAX_CANDLES_PER_PAGE", 10)
-    return fake_binance
 
 
 @pytest.mark.parametrize("market", list(Market))
@@ -472,7 +468,7 @@ async def test_it_loads_five_years_and_returns_what_is_saved(
 async def test_a_load_takes_a_symbol_as_typed(
     database_session: AsyncSession, fake_binance: FakeBinance, database_session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    await _backfill(database_session_factory, fake_binance, symbol=" btcusdt ")
+    assert await _backfill(database_session_factory, fake_binance, symbol=" btcusdt ")
 
     assert (await database_session.scalars(select(Instrument.symbol))).all() == ["BTCUSDT"]
 
@@ -518,9 +514,10 @@ async def _backfill(
 
     async with fake_binance.open_http_client() as http_client:
         with suppress(LoadStoppedError):
-            await backfill_last_five_years(
+            everything_saved = await backfill_last_five_years(
                 database_session_factory, http_client, symbol=symbol, market=market, show_progress=record_progress
             )
+            assert everything_saved == (saved_ranges[-1] if saved_ranges else None)
     return saved_ranges
 
 

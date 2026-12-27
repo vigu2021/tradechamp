@@ -17,8 +17,9 @@ async def instrument(database_session: AsyncSession) -> Instrument:
     return await find_or_create_instrument(database_session, symbol="BTCUSDT", market=Market.SPOT)
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def fake_clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
+    """So no test really waits between requests."""
     clock = FakeClock()
     monkeypatch.setattr("app.market_data.binance.current_time", clock.current_time)
     monkeypatch.setattr("app.market_data.binance.sleep", clock.sleep)
@@ -35,8 +36,6 @@ def fake_binance() -> FakeBinance:
 
 
 @pytest.fixture
-async def binance_client(fake_binance: FakeBinance, fake_clock: FakeClock) -> AsyncIterator[BinanceClient]:
-    """Asks `fake_binance`, and waits on `fake_clock`."""
-    assert fake_clock.sleeps == []
+async def binance_client(fake_binance: FakeBinance) -> AsyncIterator[BinanceClient]:
     async with fake_binance.open_http_client() as http_client:
         yield BinanceClient(http_client)

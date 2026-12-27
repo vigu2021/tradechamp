@@ -1,7 +1,7 @@
 """`tradechamp backfill`, run through `main` against a stand-in for Binance.
 
-These tests are not async: `main` starts its own event loop. They commit for real, so what they save is deleted before
-and after.
+These tests are not async: `main` starts its own event loop. They commit for real, so those that save something delete it
+before and after.
 """
 
 from collections.abc import Iterator
@@ -40,14 +40,14 @@ def fake_binance(monkeypatch: pytest.MonkeyPatch) -> FakeBinance:
     return binance
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def no_saved_candles(migrated_test_database_url: SecretStr) -> Iterator[None]:
     anyio.run(_delete_every_candle, migrated_test_database_url)
     yield
     anyio.run(_delete_every_candle, migrated_test_database_url)
 
 
-@pytest.mark.usefixtures("cli_settings", "fake_binance")
+@pytest.mark.usefixtures("cli_settings", "fake_binance", "no_saved_candles")
 def test_backfill_loads_a_coin_and_shows_how_far_it_got(capsys: pytest.CaptureFixture[str]) -> None:
     exit_code = main(["backfill", "pepeusdt", "spot"])
 
@@ -56,7 +56,7 @@ def test_backfill_loads_a_coin_and_shows_how_far_it_got(capsys: pytest.CaptureFi
     assert capsys.readouterr().out == f"{saved}\nDone. {saved}\n"
 
 
-@pytest.mark.usefixtures("cli_settings")
+@pytest.mark.usefixtures("cli_settings", "no_saved_candles")
 def test_backfill_says_when_there_is_nothing_to_save_yet(fake_binance: FakeBinance, capsys: pytest.CaptureFixture[str]) -> None:
     fake_binance.now = to_utc(datetime(2023, 5, 5, 18, 0, tzinfo=UTC))
 
@@ -64,7 +64,7 @@ def test_backfill_says_when_there_is_nothing_to_save_yet(fake_binance: FakeBinan
     assert capsys.readouterr().out == "Binance has no finished candles for it yet.\n"
 
 
-@pytest.mark.usefixtures("cli_settings", "fake_binance")
+@pytest.mark.usefixtures("cli_settings", "fake_binance", "no_saved_candles")
 @pytest.mark.parametrize(
     ("symbol", "message"),
     [("NOPEUSDT", "Binance has no such symbol on this market."), ("bttusdt", "BTTUSDT isn't trading on Binance (status: BREAK).")],
@@ -83,7 +83,7 @@ def test_backfill_says_when_to_try_again(fake_binance: FakeBinance, capsys: pyte
     assert capsys.readouterr().err.rstrip().endswith("Binance refuses our requests for now. Try again in 300 seconds.")
 
 
-@pytest.mark.usefixtures("cli_settings")
+@pytest.mark.usefixtures("cli_settings", "no_saved_candles")
 @pytest.mark.parametrize(
     ("column", "impossible_value", "constraint_name"),
     [(2, "0.00000001", "candles_price_range_check"), (5, "-1.00", "candles_volume_range_check")],
