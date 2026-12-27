@@ -1,0 +1,41 @@
+{
+  "timezone": "UTC",
+  "serverTime": 1798269321977,
+  "futuresType": "U_MARGINED",
+  "rateLimits": [],
+  "exchangeFilters": [],
+  "symbols": [
+    {
+      "symbol": "BTCUSDT",
+      "pair": "BTCUSDT",
+      "contractType": "PERPETUAL",
+      "status": "TRADING",
+      "baseAsset": "BTC",
+      "quoteAsset": "USDT"
+    },
+    {
+      "symbol": "FTTUSDT",
+      "pair": "FTTUSDT",
+      "contractType": "PERPETUAL",
+      "status": "SETTLING",
+      "baseAsset": "FTT",
+      "quoteAsset": "USDT"
+    },
+    {
+      "symbol": "TSLAUSDT",
+      "pair": "TSLAUSDT",
+      "contractType": "TRADIFI_PERPETUAL",
+      "status": "TRADING",
+      "baseAsset": "TSLA",
+      "quoteAsset": "USDT"
+    },
+    {
+      "symbol": "BTCUSDT_270326",
+      "pair": "BTCUSDT",
+      "contractType": "CURRENT_QUARTER",
+      "status": "TRADING",
+      "baseAsset": "BTC",
+      "quoteAsset": "USDT"
+    }
+  ]
+}

@@ -31,6 +31,7 @@ IMPORTS_OF_ANOTHER_FEATURES_CRUD: Final = [
     [
         ("app/signals/service.py", "from app.users.router import router", "may import"),
         ("app/signals/service.py", "from app.cli.command import fail", "may import"),
+        ("app/cli/backfill.py", "from app.market_data.binance.client import BinanceClient", "may import"),
         ("app/core/db.py", "from app.users.models import User", "may import"),
         ("app/main.py", "from app.users import crud", "may import"),
         ("app/signals/service.py", "from app.main import build_api", "may import"),
@@ -53,6 +54,8 @@ def test_each_rule_catches_a_break(path: str, source: str, expected_problem: str
         ("app/signals/service.py", "import app.signals.crud\napp.signals.crud.select_signals"),
         ("app/signals/service.py", "from importlib.resources import files"),
         ("app/cli/export.py", "from app.main import build_api"),
+        ("app/cli/backfill.py", "from app.market_data.jobs import backfill_candles"),
+        ("app/signals/service.py", "from app.market_data.types import MinuteCandle"),
     ],
 )
 def test_allowed_code_passes(path: str, source: str) -> None:

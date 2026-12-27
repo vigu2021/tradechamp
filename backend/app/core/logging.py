@@ -28,6 +28,8 @@ MAX_NESTING_IN_A_LOG_FIELD: Final = 5
 WORD_START_IN_CAMEL_CASE: Final = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 
 UVICORN_LOGGERS: Final = ("uvicorn", "uvicorn.error", "uvicorn.access")
+# They log full URLs, which can hold private data.
+HTTP_CLIENT_LOGGERS: Final = ("httpx2", "httpcore2")
 
 RENDERERS: Final[dict[LogFormat, Callable[[], Processor]]] = {
     LogFormat.TEXT: structlog.dev.ConsoleRenderer,
@@ -77,6 +79,8 @@ def configure_logging(log_format: LogFormat, log_level: LogLevel) -> None:
         uvicorn_logger.propagate = True
         uvicorn_logger.setLevel(logging.NOTSET)
     logging.getLogger("uvicorn.access").disabled = True
+    for http_client_logger_name in HTTP_CLIENT_LOGGERS:
+        logging.getLogger(http_client_logger_name).setLevel(logging.WARNING)
 
 
 def _keep_only_exception_type_and_frames(_logger: WrappedLogger, _method_name: str, event_dict: EventDict) -> EventDict:
