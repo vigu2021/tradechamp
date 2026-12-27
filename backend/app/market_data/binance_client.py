@@ -66,13 +66,16 @@ class BinanceClient:
             raise AppError(MarketDataError.SYMBOL_NOT_FOUND)
 
         symbol_list = _read_answer(response, SymbolList)
-        listed_symbol = next((listed for listed in symbol_list.symbols if listed.symbol == symbol), None)
-        is_dated_future = market is Market.PERP and listed_symbol and listed_symbol.contract_type not in PERPETUAL_CONTRACT_TYPES
-        if listed_symbol is None or is_dated_future:
+        matching_symbols = (listed_symbol for listed_symbol in symbol_list.symbols if listed_symbol.symbol == symbol)
+        found_symbol = next(matching_symbols, None)
+        if found_symbol is None:
             raise AppError(MarketDataError.SYMBOL_NOT_FOUND)
 
-        if listed_symbol.status != TRADING_STATUS:
-            raise SymbolNotTradingError(symbol, listed_symbol.status)
+        if market is Market.PERP and found_symbol.contract_type not in PERPETUAL_CONTRACT_TYPES:
+            raise AppError(MarketDataError.SYMBOL_NOT_FOUND)
+
+        if found_symbol.status != TRADING_STATUS:
+            raise SymbolNotTradingError(symbol, found_symbol.status)
 
     async def fetch_newest_finished_candles(self, symbol: str, market: Market) -> list[MinuteCandle]:
         return await self._fetch_finished_candles(symbol, market)
