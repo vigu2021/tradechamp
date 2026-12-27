@@ -56,8 +56,6 @@ class BinanceClient:
         self._http_client = http_client
         self._next_request_time = 0.0
         self._request_lock = Lock()
-        # What time it was at Binance when we last asked. 1970 means we haven't asked yet.
-        self._last_known_times = {Market.SPOT: UNIX_EPOCH, Market.PERP: UNIX_EPOCH}
 
     async def check_symbol_is_trading(self, symbol: str, market: Market) -> None:
         """Raises `AppError(MarketDataError.SYMBOL_NOT_FOUND)` for an unknown symbol or a dated future, and
@@ -79,30 +77,22 @@ class BinanceClient:
             log.warning("symbol_not_trading", symbol=symbol, status=found_symbol.status)
             raise AppError(MarketDataError.SYMBOL_NOT_TRADING)
 
-    async def fetch_finished_candles_from(self, symbol: str, market: Market, start: UtcDateTime) -> list[MinuteCandle]:
-        """The first finished candles that open at `start` or later. Empty if there are none yet."""
-        # A candle that was finished by an earlier time still is, so most pages of a long load don't need a new one.
-        finished_candles = await self._fetch_candles_finished_by_last_known_time(symbol, market, start)
-        if finished_candles:
-            return finished_candles
-
-        # Asked before the candles: asked after, a minute could end in between and look finished while half built.
-        self._last_known_times[market] = await self._fetch_binance_time(market)
-        return await self._fetch_candles_finished_by_last_known_time(symbol, market, start)
-
-    async def _fetch_candles_finished_by_last_known_time(self, symbol: str, market: Market, start: UtcDateTime) -> list[MinuteCandle]:
-        candles = await self._fetch_candles(symbol, market, start)
-
-        return [candle for candle in candles if candle.open_time + MINUTE_LENGTH + SETTLING_TIME <= self._last_known_times[market]]
-
-    async def _fetch_binance_time(self, market: Market) -> UtcDateTime:
+    async def fetch_last_finished_open_time(self, market: Market) -> UtcDateTime:
+        """A candle that opened at this time or earlier is finished, by Binance's clock, and won't change any more."""
         response = await self._get(f"{BASE_URLS[market]}/time", {})
         clock = _read_answer(response, Clock)
 
-        return _from_milliseconds(clock.server_time_milliseconds)
+        return _from_milliseconds(clock.server_time_milliseconds) - SETTLING_TIME - MINUTE_LENGTH
 
-    async def _fetch_candles(self, symbol: str, market: Market, start: UtcDateTime) -> list[MinuteCandle]:
-        query = {"symbol": symbol, "interval": "1m", "limit": MAX_CANDLES_PER_PAGE, "startTime": _to_milliseconds(start)}
+    async def fetch_candles(self, symbol: str, market: Market, *, start: UtcDateTime, end: UtcDateTime) -> list[MinuteCandle]:
+        """The first candles that open from `start` up to and including `end`, which can't be before `start`."""
+        query = {
+            "symbol": symbol,
+            "interval": "1m",
+            "limit": MAX_CANDLES_PER_PAGE,
+            "startTime": _to_milliseconds(start),
+            "endTime": _to_milliseconds(end),
+        }
         response = await self._get(f"{BASE_URLS[market]}/klines", query)
         candle_page = _read_answer(response, CandlePage)
 

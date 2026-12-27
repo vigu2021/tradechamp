@@ -319,21 +319,36 @@ async def test_a_later_start_leaves_no_hole_after_the_saved_candles(
     assert await _saved_open_times(database_session) == _open_times(fake_binance)
 
 
-async def test_minutes_that_passed_during_a_long_load_are_saved_too(
+async def test_a_minute_that_ends_during_the_load_waits_for_the_next_one(
     database_session: AsyncSession, fake_binance: FakeBinance, database_session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
+    """Or it could be saved half built."""
     fake_binance.now = to_utc(datetime(2023, 3, 24, 14, 16, tzinfo=UTC))
-    after_the_gap = milliseconds(to_utc(datetime(2023, 3, 24, 14, 0, tzinfo=UTC)))
 
-    def let_time_pass_halfway(request: httpx2.Request) -> None:
-        if int(request.url.params.get("startTime", 0)) > after_the_gap:
+    def let_time_pass_during_the_load(request: httpx2.Request) -> None:
+        if request.url.path.endswith("/klines"):
             fake_binance.now = to_utc(datetime(2023, 3, 24, 14, 21, tzinfo=UTC))
 
-    fake_binance.before_answering = let_time_pass_halfway
+    fake_binance.before_answering = let_time_pass_during_the_load
 
     await _backfill(database_session_factory, fake_binance)
+    assert await _saved_open_times(database_session) == _open_times(fake_binance)[:-5]
 
+    await _backfill(database_session_factory, fake_binance)
     assert await _saved_open_times(database_session) == _open_times(fake_binance)
+
+
+@pytest.mark.parametrize("market", list(Market))
+async def test_a_load_that_is_up_to_date_asks_for_no_candles(
+    fake_binance: FakeBinance, database_session_factory: async_sessionmaker[AsyncSession], market: Market
+) -> None:
+    """Futures would refuse a start after the end."""
+    request = replace(BTCUSDT_SPOT, market=market)
+    await _backfill(database_session_factory, fake_binance, request)
+    fake_binance.requests.clear()
+
+    assert await _backfill(database_session_factory, fake_binance, request) == []
+    assert fake_binance.candle_requests() == []
 
 
 async def test_a_coin_without_a_finished_candle_saves_none(

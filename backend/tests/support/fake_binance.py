@@ -15,6 +15,7 @@ from app.core.time import UNIX_EPOCH, UtcDateTime
 RECORDED_ANSWERS: Final = Path(__file__).parent / "recorded_binance_answers"
 SYMBOL_LIST_FILES: Final = {"api.binance.com": "spot_symbols.json", "fapi.binance.com": "futures_symbols.json"}
 UNKNOWN_SYMBOL_REFUSAL: Final = {"code": -1121, "msg": "Invalid symbol."}
+START_AFTER_END_REFUSAL: Final = {"code": -1023, "msg": "Start time is greater than end time."}
 MAX_REQUESTS_IN_A_TEST: Final = 200
 
 type CandleRow = list[int | str]
@@ -62,12 +63,13 @@ class FakeBinance:
         query = request.url.params
         assert query["interval"] == "1m"
         limit = int(query["limit"])
-        start = int(query.get("startTime", 0))
-        end = min(int(query.get("endTime", milliseconds(self.now))), milliseconds(self.now))
+        start, end = int(query["startTime"]), int(query["endTime"])
+        # Spot sends an empty page instead.
+        if start > end and request.url.host == "fapi.binance.com":
+            return httpx2.Response(400, json=START_AFTER_END_REFUSAL)
 
-        matching_rows = [row for row in self.rows if start <= int(row[0]) <= end]
-        page = matching_rows[:limit] if "startTime" in query else matching_rows[-limit:]
-        return httpx2.Response(200, json=page)
+        matching_rows = [row for row in self.rows if start <= int(row[0]) <= min(end, milliseconds(self.now))]
+        return httpx2.Response(200, json=matching_rows[:limit])
 
 
 def recorded_rows(file_name: str) -> list[CandleRow]:

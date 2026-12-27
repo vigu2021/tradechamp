@@ -56,7 +56,7 @@ class TimeframeCandle:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class BackfillRequest:
-    """Load a coin's candles from `start` up to now. If some are already saved, the load continues after those instead."""
+    """Load a coin's candles from `start` on. If some are already saved, the load continues after those instead."""
 
     symbol: str
     market: Market

@@ -28,8 +28,8 @@ async def backfill_candles(
     *,
     show_progress: Callable[[SavedRange], None],
 ) -> SavedRange | None:
-    """Load candles from Binance, oldest first, up to now. Returns everything saved, or None if there is nothing to
-    save yet. Calls `show_progress` after every page.
+    """Load candles from Binance, oldest first, up to the moment it was called. Returns everything saved, or None if
+    there is nothing to save yet. Calls `show_progress` after every page.
 
     The saved candles always stay one unbroken stretch, so this can stop after any page, and the next run continues
     from the newest one. Anything else that saves candles has to keep it unbroken too, or the hole stays hidden.
@@ -48,11 +48,16 @@ async def backfill_candles(
         saved_range = await crud.select_saved_range(database_session, instrument.id)
         await database_session.commit()
 
-    while True:
-        next_open_time = request.start if saved_range is None else saved_range.newest_open_time + MINUTE_LENGTH
-        candles = await binance_client.fetch_finished_candles_from(instrument.symbol, instrument.market, next_open_time)
+    # Asked once, before the first page, so no page can hold a candle that is still being built.
+    last_finished_open_time = await binance_client.fetch_last_finished_open_time(instrument.market)
+    next_open_time = request.start if saved_range is None else saved_range.newest_open_time + MINUTE_LENGTH
+
+    while next_open_time <= last_finished_open_time:
+        candles = await binance_client.fetch_candles(
+            instrument.symbol, instrument.market, start=next_open_time, end=last_finished_open_time
+        )
         if not candles:
-            return saved_range
+            break
 
         # In a session of its own, so no transaction is open while the next page is on its way.
         async with database_session_factory() as database_session:
@@ -61,7 +66,10 @@ async def backfill_candles(
 
         oldest_open_time = candles[0].open_time if saved_range is None else saved_range.oldest_open_time
         saved_range = SavedRange(oldest_open_time=oldest_open_time, newest_open_time=candles[-1].open_time)
+        next_open_time = saved_range.newest_open_time + MINUTE_LENGTH
         show_progress(saved_range)
+
+    return saved_range
 
 
 async def find_or_create_instrument(database_session: AsyncSession, *, symbol: str, market: Market) -> Instrument:
