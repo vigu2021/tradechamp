@@ -35,7 +35,7 @@ The browser calls `/api/...` on this app, and `next.config.ts` forwards it to th
 
 Because the browser only ever talks to one address, there is no CORS setup and cookies work.
 
-- `bun run dev` reads `BACKEND_URL` from `.env.development` (committed: it holds no secrets). It's `127.0.0.1`, not `localhost`, because Uvicorn listens on IPv4 only.
+- `bun run dev` reads `BACKEND_URL` from `.env.development` (committed: it holds no secrets). It's `127.0.0.1`, not `localhost`, because Uvicorn listens on IPv4 only. In a worktree, `.env.development.local` replaces it, and the web app has its own address: see "Working on several branches at once" in `../README.md`.
 - Every other Next.js command (`build`, `start`, and `typecheck`, which runs `next typegen`) needs `BACKEND_URL` set, and stops with "BACKEND_URL is required" without it. The rewrite is fixed when the app is built, so a build must never fall back to a local address by accident. Locally: `BACKEND_URL=http://127.0.0.1:8000 bun run typecheck`.
 
 Which function to call depends on where the code runs:
@@ -48,7 +48,7 @@ Which function to call depends on where the code runs:
 
 `serverFetch` doesn't send the visitor's IP, so login and signup, which are limited by IP, are only ever called from the browser. Importing `server-fetch.ts` into browser code fails the build.
 
-All three share `lib/api/request.ts`: a correlation ID, a 10 s timeout, and every failure becomes one of two errors from `lib/api/errors.ts`:
+All three share `lib/api/request.ts`: a correlation ID, a 10 s timeout, and every failure, except a call the page cancelled itself, becomes one of two errors from `lib/api/errors.ts`:
 
 - `ApiError`: the backend answered with its error schema. It holds the `code`, the tracing IDs, the names of the refused `fields`, and `retryAfterSeconds` when the backend says how long to wait. A real answer, such as `email_taken`. The page shows its own text for each `code`: the backend's texts are left out.
 - `ApiUnavailableError`: no usable answer. A network error, a timeout, or a body without the error shape, such as the rewrite's plain-text 500 when the backend is down.
@@ -106,7 +106,7 @@ bun run test        # Vitest
 bun run build       # production build (needs BACKEND_URL)
 ```
 
-GitHub Actions runs the same checks, plus "are the generated API types current?" and "does a build without `BACKEND_URL` fail?", on every push to `master` and on every pull request that changes `web/` or `backend/openapi.json`: the `web` job in `.github/workflows/ci.yml`, with Node from `.nvmrc` and Bun from `packageManager`.
+GitHub Actions runs the same checks, plus "are the generated API types current?" and "does a build without `BACKEND_URL` fail?", on every push to `master` and on every pull request that changes `web/`, `backend/openapi.json` or the workflow itself: the `web` job in `.github/workflows/ci.yml`, with Node from `.nvmrc` and Bun from `packageManager`.
 
 ## End-to-end tests
 
@@ -118,6 +118,7 @@ bunx playwright install --only-shell chromium         # once, and after upgradin
 bun run e2e                                           # add --headed to watch (needs the full browser: leave out --only-shell above)
 ```
 
+- Run them in the main folder: they refuse to run in a worktree. CI runs them too.
 - It builds the app and starts its own web server (port 3100) and backend (port 8100), so your dev servers can keep running. The addresses are in `playwright.config.ts`.
 - It has its own stores, emptied before each run, so your data is never touched. A Postgres volume from before `tradechamp_e2e` was added to `compose.yaml` needs it created once: `docker compose exec postgres createdb --username tradechamp tradechamp_e2e`.
 - It leaves `.next` holding a build that calls port 8100: run `bun run build` again before `bun run start`.
@@ -142,8 +143,9 @@ web/
 ├── lib/                # plumbing with no business rules, like the backend's app/core/
 │   ├── api/            #   apiFetch, apiSend, serverFetch, their errors, and the generated API types and schemas (generated/)
 │   ├── backend-url.ts  #   reads BACKEND_URL, and stops without it
-│   └── query-client.ts #   the TanStack Query client and its retry rule
-├── tests/              # every test, mirroring the folders above
+│   ├── query-client.ts #   the TanStack Query client and its retry rule
+│   └── session-cookie.ts # whether a visitor has a session cookie
+├── tests/              # every Vitest test, mirroring the folders above
 │   ├── architecture/   #   rules about the code itself
 │   └── support/        #   test setup and shared helpers
 ├── next.config.ts      # /api rewrite to BACKEND_URL
@@ -151,15 +153,15 @@ web/
 ├── orval.config.ts     # how the API types are generated
 ├── biome.json          # lint + format rules
 ├── vitest.config.mts   # test setup (jsdom)
+├── playwright.config.ts # end-to-end test setup: ports, stores and servers
 ├── package.json        # dependencies and scripts
 └── bun.lock            # exact dependency versions (managed by Bun, don't edit)
 ```
 
 Where things go:
 
-- **Pages only compose.** A page renders feature components; the calls, keys, hooks and components live in the feature.
-- **Shared only when shared.** A component, hook or helper starts inside its feature, and moves to the root `components/` or `hooks/` once a second feature needs it. One that has nothing to do with its feature, like a form field, goes there from the start. In `components/` it sits in a folder named after its purpose, never loose; add a folder when its first component arrives.
-- **Imports go one way.** `app/` imports `features/`; features import `lib/`, `components/` and `hooks/`. Features never import each other.
+- **What goes in which folder**, and when code becomes shared: "By feature" in `CLAUDE.md`.
+- **Imports go one way.** `app/` may import everything; features import `lib/`, `components/` and `hooks/`, which never import `features/` or `app/`.
 - **Server data goes through TanStack Query.** A feature's hook calls its `api.ts` with the query's `signal`, so leaving a page cancels the call. Failed queries retry only when the failure may be temporary: no answer, a 500 or above without the error schema, or `service_unavailable`.
 - **Files:** kebab-case names, tests in `tests/` at the same path as the code (`tests/features/auth/components/logout-button.test.tsx`), newspaper order inside each file.
 

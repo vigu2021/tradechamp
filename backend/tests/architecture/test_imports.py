@@ -54,6 +54,7 @@ IMPORTS_OF_ANOTHER_FEATURES_CRUD: Final = [
         ("app/signals/service.py", "from app.market_data.jobs import backfill_candles", "let the CLI or a worker run the job"),
         ("app/signals/router.py", "from app.auth.schemas import UserResponse", "use the feature's types.py or models.py"),
         ("app/signals/service.py", "from app.users.service import *", "may import"),
+        ("app/signals/service.py", "from app.signals.crud import *", "may import"),
         ("app/signals/service.py", "from app.auth.passwords import hash_password", "may import"),
         ("app/signals/service.py", "from app.models import User", "may import"),
         ("app/main.py", "from app.users.service import find_user_by_id", "may import"),
@@ -108,10 +109,13 @@ def test_every_way_to_import_another_features_crud_is_caught(source: str, expect
     assert expected_problem in problems[0]
 
 
-def test_advice_is_only_for_files_of_a_feature() -> None:
-    problems = broken_rules("app/cli/create_admin.py", "from app.auth.dependencies import CurrentUser")
+@pytest.mark.parametrize(
+    ("path", "imported_module"), [("app/cli/create_admin.py", "app.auth.dependencies"), ("app/signals/service.py", "app.cli.jobs")]
+)
+def test_advice_is_only_for_imports_between_feature_files(path: str, imported_module: str) -> None:
+    problems = broken_rules(path, f"from {imported_module} import run")
 
-    assert problems == ["app.auth.dependencies.CurrentUser: not something app/cli/create_admin.py may import"]
+    assert problems == [f"{imported_module}.run: not something {path} may import"]
 
 
 def test_no_features_import_each_other_in_a_circle() -> None:

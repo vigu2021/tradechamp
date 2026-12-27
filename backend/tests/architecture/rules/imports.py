@@ -87,8 +87,8 @@ def _may_import(path: str, inner_names: list[str]) -> bool:
 
 
 def _advice(path: str, inner_names: list[str]) -> str:
-    file_and_names = inner_names[1:]
-    if not _is_feature_file(path) or not file_and_names:
+    imported, *file_and_names = inner_names or [""]
+    if not _is_feature_file(path) or imported in OUTSIDE_FEATURES_IMPORTS or not file_and_names:
         return ""
 
     advice = WHAT_TO_DO_INSTEAD.get(_imported_kind(file_and_names))
@@ -105,12 +105,12 @@ def _importable_kinds(path: str, imported_feature: str) -> set[str]:
 
 
 def _imported_kind(file_and_names: list[str]) -> str:
-    # Also catches `from app.users.service import crud`, and a crud.py in a subfolder.
-    if "crud" in file_and_names:
-        return "crud"
     # `import *` could let anything in, so no table has it.
     if file_and_names[-1] == "*":
         return "*"
+    # Also catches `from app.users.service import crud`, and a crud.py in a subfolder.
+    if "crud" in file_and_names:
+        return "crud"
     return _file_kind(file_and_names[0])
 
 

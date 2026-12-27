@@ -2,7 +2,7 @@
 
 A signal generator and portfolio tracker for crypto trading on Binance, for a small group of users. Strategies watch the market and post signals (entry, stop, target); each signal is scored as it plays out, and users see their own portfolios through read-only API keys. **Tradechamp never places orders.**
 
-Status: early. The foundation and accounts (signup, login, sessions, an admin command) are built; signals, backtests and portfolios come next.
+Status: early. The foundation, accounts (signup, login, sessions, an admin command) and loading price history from Binance are built. A chart page and live candles come next, then signals, backtests and portfolios.
 
 ## Layout
 
@@ -10,7 +10,7 @@ Status: early. The foundation and accounts (signup, login, sessions, an admin co
 tradechamp/
 ├── backend/       # FastAPI API: Python 3.14, Postgres, Valkey (see backend/README.md)
 ├── web/           # Next.js web app: Bun, TypeScript (see web/README.md)
-├── docs/          # database.md: tables, Valkey keys and data rules
+├── docs/          # database.md: tables, Valkey keys and data rules; planning.md: handing out tasks; reviewing.md: reviewing a branch
 ├── scripts/       # worktree.sh: extra working folders, each with its own databases and ports
 ├── compose.yaml   # local Postgres, Valkey and valkey-test (used by CI too)
 └── .github/       # the CI workflow
@@ -18,7 +18,7 @@ tradechamp/
 
 ## Quick start
 
-You need [Docker](https://docs.docker.com/get-started/get-docker/) with Compose, [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Bun](https://bun.sh).
+You need [Docker](https://docs.docker.com/get-started/get-docker/) with Compose, [uv](https://docs.astral.sh/uv/getting-started/installation/), [Bun](https://bun.sh) and Node.js (the version in `web/.nvmrc`).
 
 ```bash
 docker compose up -d --wait    # Postgres, Valkey and valkey-test, ready to use
@@ -45,7 +45,7 @@ scripts/worktree.sh remove w2                                  # after its pull 
 - The backend tests refuse any store that isn't their own folder's, so test runs in different folders can't touch each other's data.
 - End-to-end tests run in the main folder and in CI, not in a worktree.
 - To start the app by hand in `w2`, add the port: `--port 8002` for Uvicorn, `bun run dev --port 3002` for the web app.
-- `remove` deletes the folder, its databases and its Valkey data, and keeps the branch. It refuses while the app runs, or if there is uncommitted work or a spec the main folder doesn't have.
+- `remove` deletes the folder, its databases and its Valkey data, and keeps the branch. It refuses while the app runs, or if there is uncommitted work or a spec or plan that the main folder doesn't have or that differs from its copy.
 
 ## Checks and CI
 

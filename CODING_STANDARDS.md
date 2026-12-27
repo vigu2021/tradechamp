@@ -1,6 +1,6 @@
 # Coding standards
 
-How code here should read. Reviewers hold every change to it; authors read it before calling code finished. It holds only what needs judgement: Ruff, Biome, the type checkers and the architecture tests check the rest.
+How code here should read. Reviewers hold every change to it; authors read it before calling code finished. It holds mostly what needs judgement: Ruff, Biome, the type checkers and the architecture tests check the rest.
 
 The test for each function: someone new to the codebase can follow it from top to bottom, once, without working anything out in their head.
 
