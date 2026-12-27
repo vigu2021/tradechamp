@@ -66,7 +66,7 @@ Rules for migrations:
 - **One session per request.** A route takes `DatabaseSession`; its transaction starts at the first query. Anything not committed is rolled back when the request ends.
 - **Only the outermost step of a user action commits** (`sign_up`, `log_in`, `create_admin`: what a route, job or the CLI calls). Building blocks that other services call (`create_user`, `find_user_by_email`) take the caller's session and never commit or close it, so they can be combined: the caller commits once every step has worked.
 - **Short transactions.** Never keep one open across slow work that isn't Postgres (a password check, an HTTP call, a long computation): the service ends it first, as `log_in` does before checking the password. Postgres ends any transaction left idle for 10 s, so a mistake fails loudly instead of starving the connection pool.
-- **Long work runs as a job**, not inside a request: backtests, Binance snapshots, notifications. The request starts it and answers at once; the job opens its own short sessions.
+- **Long work runs as a job**, not inside a request: backtests, Binance snapshots, notifications. The request starts it and answers at once; the job opens its own short sessions. Its code is in the feature's `jobs.py`.
 - **Auth hands routes a value, not a row.** `CurrentUser` is an `AuthenticatedUser`, looked up in its own short session, so the route's session is untouched. Most routes only need `current_user.id`; code that changes the user loads the row through `users/service.py`.
 
 ## Settings

@@ -6,7 +6,7 @@ from typing import Final
 from tests.architecture.code_files import imported_names
 from tests.architecture.rules.error_codes import ERROR_DISCOVERY_FILE
 
-FILES_OTHER_FEATURES_MAY_IMPORT: Final = {"service", "dependencies", "errors", "schemas", "models"}
+FILES_OTHER_FEATURES_MAY_IMPORT: Final = {"service", "jobs", "dependencies", "errors", "schemas", "models"}
 IMPORTLIB_MODULES_THAT_ONLY_READ: Final = ("importlib.resources", "importlib.metadata")
 
 

@@ -1,79 +1,21 @@
-"""Load, save and read candles, the one way for every feature.
+"""Save and read candles, the one way for every feature. Every function takes the caller's session and never commits."""
 
-Every function takes the caller's session and never commits, except `backfill_candles`: a whole job of its own,
-which opens a short session for each page.
-"""
-
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import Final
 
-import httpx2
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import DatabaseSessionFactory
 from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data import crud
-from app.market_data.binance.client import BinanceClient
 from app.market_data.models import Instrument, Market
-from app.market_data.schemas import MINUTE_LENGTH, TIMEFRAME_LENGTHS, BackfillRequest, MinuteCandle, SavedRange, Timeframe, TimeframeCandle
+from app.market_data.schemas import MINUTE_LENGTH, TIMEFRAME_LENGTHS, MinuteCandle, Timeframe, TimeframeCandle
 
 MAX_CANDLES_PER_READ: Final = 1000
 
 
-async def backfill_candles(
-    database_session_factory: DatabaseSessionFactory,
-    http_client: httpx2.AsyncClient,
-    request: BackfillRequest,
-    *,
-    show_progress: Callable[[SavedRange], None],
-) -> SavedRange | None:
-    """Load candles from Binance, oldest first, up to the moment it was called. Returns everything saved, or None if
-    there is nothing to save yet. Calls `show_progress` after every page.
-
-    The saved candles always stay one unbroken stretch, so this can stop after any page, and the next run continues
-    from the newest one. Anything else that saves candles has to keep it unbroken too, or the hole stays hidden.
-
-    Raises `AppError` as `BinanceClient` does, and SQLAlchemy's `IntegrityError` for an impossible candle: see
-    `save_candles`. Postgres's message in it names the candle.
-    """
-    binance_client = BinanceClient(http_client)
-
-    # Before anything is saved, so a symbol we refuse leaves no instrument behind.
-    normalized_symbol = _normalize_symbol(request.symbol)
-    await binance_client.check_symbol_is_trading(normalized_symbol, request.market)
-
-    async with database_session_factory() as database_session:
-        instrument = await find_or_create_instrument(database_session, symbol=normalized_symbol, market=request.market)
-        saved_range = await crud.select_saved_range(database_session, instrument.id)
-        await database_session.commit()
-
-    # Asked once, before the first page, so no page can hold a candle that is still being built.
-    last_finished_open_time = await binance_client.fetch_last_finished_open_time(instrument.market)
-    next_open_time = request.start if saved_range is None else saved_range.newest_open_time + MINUTE_LENGTH
-
-    while next_open_time <= last_finished_open_time:
-        candles = await binance_client.fetch_candles(
-            instrument.symbol, instrument.market, start=next_open_time, end=last_finished_open_time
-        )
-        if not candles:
-            break
-
-        # In a session of its own, so no transaction is open while the next page is on its way.
-        async with database_session_factory() as database_session:
-            await save_candles(database_session, instrument.id, candles)
-            await database_session.commit()
-
-        oldest_open_time = candles[0].open_time if saved_range is None else saved_range.oldest_open_time
-        saved_range = SavedRange(oldest_open_time=oldest_open_time, newest_open_time=candles[-1].open_time)
-        next_open_time = saved_range.newest_open_time + MINUTE_LENGTH
-        show_progress(saved_range)
-
-    return saved_range
-
-
 async def find_or_create_instrument(database_session: AsyncSession, *, symbol: str, market: Market) -> Instrument:
-    normalized_symbol = _normalize_symbol(symbol)
+    normalized_symbol = normalize_symbol(symbol)
     created_instrument = await crud.insert_instrument_unless_it_exists(database_session, symbol=normalized_symbol, market=market)
     if created_instrument is not None:
         return created_instrument
@@ -122,7 +64,7 @@ async def read_candles(
     )
 
 
-def _normalize_symbol(symbol: str) -> str:
+def normalize_symbol(symbol: str) -> str:
     return symbol.strip().upper()
 
 
