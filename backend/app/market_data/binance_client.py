@@ -29,7 +29,8 @@ SETTLING_TIME: Final = timedelta(seconds=60)
 # 4 requests a second use half of the futures limit, which leaves room for the live worker.
 SECONDS_BETWEEN_REQUESTS: Final = 0.25
 REQUEST_TIMEOUT_SECONDS: Final = 10
-RETRY_WAITS_SECONDS: Final = (1, 2, 4, 8, 16)
+# One number for each try: how long to wait if it fails. After the last one we give up, so there is no wait.
+WAIT_SECONDS_AFTER_EACH_TRY: Final = (1, 2, 4, 8, 16, 0)
 
 SLOW_DOWN_STATUSES: Final = frozenset({429, 418})
 MAX_SLOW_DOWN_WAIT_SECONDS: Final = 120
@@ -102,8 +103,7 @@ class BinanceClient:
         """Returns the first answer that trying again wouldn't change, which can be a refusal."""
         # One request and its retries at a time, so nobody asks while another caller was told to slow down.
         async with self._request_lock:
-            # One try more than there are waits: nothing is left to wait for after the last one.
-            for usual_wait_seconds in (*RETRY_WAITS_SECONDS, 0):
+            for usual_wait_seconds in WAIT_SECONDS_AFTER_EACH_TRY:
                 response = await self._get_unless_connection_fails(url, query)
                 if response is not None and not _is_temporary_failure(response):
                     return response
