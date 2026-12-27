@@ -8,7 +8,12 @@ Before creating an issue, handing out tasks or making a worktree, read `docs/pla
 ## Working rules
 
 - Stay in your task's files. If something another running task uses has to change (an existing route, model, error code or shared code), stop and ask the owner. Additions your own task needs, with their regenerated files, are fine.
-- For each task, write a spec (`docs/specs/<date>-<task>.md`) and get the owner's OK before coding. Specs and plans stay local: they are gitignored.
+- **From the task to an approved spec**, before any code:
+  1. Test the facts the design depends on against the real thing: the code, the library, the outside service.
+  2. Ask the owner about the decisions that are theirs, one at a time, each with your recommendation. A small task needs only a few.
+  3. Write the spec (`docs/specs/<date>-<task>.md`). Specs and plans stay local: they are gitignored.
+  4. One Claude reviewer in a fresh session and one Codex review go over it, at the same time and without seeing each other's findings. Ask for wrong assumptions, cases it misses, and what later tasks need from it.
+  5. Apply the proven findings, ask the owner about any new decision they raise, and show the spec with what the reviews changed. Coding starts after the owner's OK.
 - Write a plan (`docs/plans/<date>-<task>.md`) only for big tasks: many files, several sessions, or a tricky order of steps. For small tasks, list the planned commits in chat instead.
 - The owner is learning the codebase: explain what each task builds and why, in plain words.
 - Use the established pattern for the job, not a shortcut that only works for today (for example, skip CI jobs per folder with a changes job, rather than running everything or filtering whole workflows). If a proper version is worth deferring, say so in one line and let the owner decide.
