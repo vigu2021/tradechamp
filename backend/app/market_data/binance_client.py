@@ -32,6 +32,7 @@ REQUEST_TIMEOUT_SECONDS: Final = 10
 MAX_TRIES: Final = 6
 
 SLOW_DOWN_STATUSES: Final = frozenset({429, 418})
+RETRYABLE_STATUSES: Final = SLOW_DOWN_STATUSES | {httpx2.codes.REQUEST_TIMEOUT}
 MAX_SLOW_DOWN_WAIT_SECONDS: Final = 120
 # For an answer that doesn't say how long. Binance counts requests per minute.
 DEFAULT_SLOW_DOWN_WAIT_SECONDS: Final = 60
@@ -144,7 +145,7 @@ class BinanceClient:
 
 
 def _is_temporary_failure(response: httpx2.Response) -> bool:
-    return response.is_server_error or response.status_code in {*SLOW_DOWN_STATUSES, httpx2.codes.REQUEST_TIMEOUT}
+    return response.is_server_error or response.status_code in RETRYABLE_STATUSES
 
 
 def _requested_wait_seconds(response: httpx2.Response | None) -> int | None:
