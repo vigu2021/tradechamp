@@ -56,11 +56,11 @@ class TimeframeCandle:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class BackfillRequest:
-    """Which coin's history to load, and how far back."""
+    """Load a coin's candles from `start` up to now. If some are already saved, the load continues after those instead."""
 
     symbol: str
     market: Market
-    history_length: timedelta
+    start: UtcDateTime
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

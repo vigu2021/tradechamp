@@ -25,8 +25,7 @@ MIDNIGHT: Final = to_utc(datetime(2026, 12, 1, tzinfo=UTC))
 # The recorded candles that `fake_binance` serves.
 FIRST_OPEN_TIME: Final = to_utc(datetime(2023, 3, 24, 12, 20, tzinfo=UTC))
 NEWEST_OPEN_TIME: Final = to_utc(datetime(2023, 3, 24, 14, 19, tzinfo=UTC))
-# A day is longer than all of them.
-BTCUSDT_SPOT: Final = BackfillRequest(symbol="BTCUSDT", market=Market.SPOT, history_length=timedelta(days=1))
+BTCUSDT_SPOT: Final = BackfillRequest(symbol="BTCUSDT", market=Market.SPOT, start=FIRST_OPEN_TIME - timedelta(days=1))
 
 
 class LoadStoppedError(Exception):
@@ -260,46 +259,27 @@ async def test_reading_across_a_clock_change_misses_nothing(database_session: As
     assert candles[0].open_time == first_open_time
 
 
-async def test_a_first_load_saves_everything_newest_page_first(
+async def test_a_first_load_saves_everything_oldest_page_first(
     database_session: AsyncSession, fake_binance: FakeBinance, database_session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    """Also crosses Binance's own gap, which must not look like the end of the history."""
+    """Also crosses Binance's own gap, which must not look like the end."""
     saved_ranges = await _backfill(database_session_factory, fake_binance)
 
-    assert [saved_range.newest_open_time for saved_range in saved_ranges] == [NEWEST_OPEN_TIME] * 4
-    assert [f"{saved_range.oldest_open_time:%H:%M}" for saved_range in saved_ranges] == ["14:10", "14:00", "12:30", "12:20"]
+    assert [saved_range.oldest_open_time for saved_range in saved_ranges] == [FIRST_OPEN_TIME] * 4
+    assert [f"{saved_range.newest_open_time:%H:%M}" for saved_range in saved_ranges] == ["12:29", "12:39", "14:09", "14:19"]
     assert await _saved_open_times(database_session) == _open_times(fake_binance)
 
 
-async def test_a_stopped_load_catches_up_and_then_continues(
+async def test_a_stopped_load_continues_where_it_stopped(
     database_session: AsyncSession, fake_binance: FakeBinance, database_session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    fake_binance.now = to_utc(datetime(2023, 3, 24, 14, 6, tzinfo=UTC))
     await _backfill(database_session_factory, fake_binance, stop_after_pages=1)
-    assert await _saved_open_times(database_session) == _open_times(fake_binance)[17:25]
+    assert await _saved_open_times(database_session) == _open_times(fake_binance)[:10]
 
-    fake_binance.now = to_utc(datetime(2023, 3, 24, 14, 21, tzinfo=UTC))
     saved_ranges = await _backfill(database_session_factory, fake_binance)
 
-    assert [f"{saved_range.newest_open_time:%H:%M}" for saved_range in saved_ranges[:3]] == ["14:04", "14:14", "14:19"]
-    assert [f"{saved_range.oldest_open_time:%H:%M}" for saved_range in saved_ranges[3:]] == ["12:27", "12:20"]
-    assert await _saved_open_times(database_session) == _open_times(fake_binance)
-
-
-async def test_stopping_halfway_through_catching_up_leaves_no_hole(
-    database_session: AsyncSession, fake_binance: FakeBinance, database_session_factory: async_sessionmaker[AsyncSession]
-) -> None:
-    fake_binance.now = to_utc(datetime(2023, 3, 24, 12, 33, tzinfo=UTC))
-    await _backfill(database_session_factory, fake_binance)
-
-    fake_binance.now = to_utc(datetime(2023, 3, 24, 14, 21, tzinfo=UTC))
-    await _backfill(database_session_factory, fake_binance, stop_after_pages=2)
-    saved_open_times = await _saved_open_times(database_session)
-    assert len(saved_open_times) < len(fake_binance.rows)
-    assert saved_open_times == _open_times(fake_binance)[: len(saved_open_times)]
-
-    await _backfill(database_session_factory, fake_binance)
-
+    assert [saved_range.oldest_open_time for saved_range in saved_ranges] == [FIRST_OPEN_TIME] * 3
+    assert [f"{saved_range.newest_open_time:%H:%M}" for saved_range in saved_ranges] == ["12:39", "14:09", "14:19"]
     assert await _saved_open_times(database_session) == _open_times(fake_binance)
 
 
@@ -307,35 +287,35 @@ async def test_a_finished_load_only_catches_up(
     database_session: AsyncSession, fake_binance: FakeBinance, database_session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     fake_binance.now = to_utc(datetime(2023, 3, 24, 14, 16, tzinfo=UTC))
-    await _backfill(database_session_factory, fake_binance, replace(BTCUSDT_SPOT, history_length=timedelta(hours=1)))
-    saved_before = await _saved_open_times(database_session)
+    await _backfill(database_session_factory, fake_binance)
     fake_binance.requests.clear()
 
     fake_binance.now = to_utc(datetime(2023, 3, 24, 14, 21, tzinfo=UTC))
-    await _backfill(database_session_factory, fake_binance, replace(BTCUSDT_SPOT, history_length=timedelta(hours=1)))
+    saved_ranges = await _backfill(database_session_factory, fake_binance)
 
-    assert await _saved_open_times(database_session) == [*saved_before, *_open_times(fake_binance)[-5:]]
-    assert all("startTime" in request.url.params for request in fake_binance.candle_requests())
+    assert saved_ranges == [SavedRange(oldest_open_time=FIRST_OPEN_TIME, newest_open_time=NEWEST_OPEN_TIME)]
+    first_missing_minute = str(milliseconds(to_utc(datetime(2023, 3, 24, 14, 15, tzinfo=UTC))))
+    assert fake_binance.candle_requests()[0].url.params["startTime"] == first_missing_minute
+    assert await _saved_open_times(database_session) == _open_times(fake_binance)
 
 
-async def test_the_load_ends_once_the_history_is_long_enough(
+async def test_candles_before_the_start_are_left_out(
     database_session: AsyncSession, fake_binance: FakeBinance, database_session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    await _backfill(database_session_factory, fake_binance, replace(BTCUSDT_SPOT, history_length=timedelta(minutes=15)))
+    start = to_utc(datetime(2023, 3, 24, 14, 0, tzinfo=UTC))
+
+    await _backfill(database_session_factory, fake_binance, replace(BTCUSDT_SPOT, start=start))
 
     assert await _saved_open_times(database_session) == _open_times(fake_binance)[-20:]
 
 
-async def test_the_load_ends_when_the_coins_first_candle_is_already_saved(
+async def test_a_later_start_leaves_no_hole_after_the_saved_candles(
     database_session: AsyncSession, fake_binance: FakeBinance, database_session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    await _backfill(database_session_factory, fake_binance)
-    fake_binance.requests.clear()
+    await _backfill(database_session_factory, fake_binance, stop_after_pages=1)
 
-    await _backfill(database_session_factory, fake_binance)
+    await _backfill(database_session_factory, fake_binance, replace(BTCUSDT_SPOT, start=NEWEST_OPEN_TIME))
 
-    requests_going_back = [request for request in fake_binance.candle_requests() if "endTime" in request.url.params]
-    assert len(requests_going_back) == 1
     assert await _saved_open_times(database_session) == _open_times(fake_binance)
 
 
@@ -343,12 +323,13 @@ async def test_minutes_that_passed_during_a_long_load_are_saved_too(
     database_session: AsyncSession, fake_binance: FakeBinance, database_session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     fake_binance.now = to_utc(datetime(2023, 3, 24, 14, 16, tzinfo=UTC))
+    after_the_gap = milliseconds(to_utc(datetime(2023, 3, 24, 14, 0, tzinfo=UTC)))
 
-    def let_time_pass_while_going_back(request: httpx2.Request) -> None:
-        if "endTime" in request.url.params:
+    def let_time_pass_halfway(request: httpx2.Request) -> None:
+        if int(request.url.params.get("startTime", 0)) > after_the_gap:
             fake_binance.now = to_utc(datetime(2023, 3, 24, 14, 21, tzinfo=UTC))
 
-    fake_binance.before_answering = let_time_pass_while_going_back
+    fake_binance.before_answering = let_time_pass_halfway
 
     await _backfill(database_session_factory, fake_binance)
 
@@ -408,7 +389,7 @@ async def test_an_impossible_candle_stops_the_load_and_none_of_its_page_is_saved
     with pytest.raises(IntegrityError):
         await _backfill(database_session_factory, fake_binance)
 
-    assert await _saved_open_times(database_session) == _open_times(fake_binance)[-10:]
+    assert await _saved_open_times(database_session) == _open_times(fake_binance)[:20]
 
 
 async def test_no_transaction_is_open_during_a_request(
@@ -488,7 +469,8 @@ async def _backfill(
     async with fake_binance.open_http_client() as http_client:
         with suppress(LoadStoppedError):
             everything_saved = await backfill_candles(database_session_factory, http_client, request, show_progress=record_progress)
-            assert everything_saved == (saved_ranges[-1] if saved_ranges else None)
+            if saved_ranges:
+                assert everything_saved == saved_ranges[-1]
     return saved_ranges
 
 

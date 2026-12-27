@@ -7,7 +7,7 @@ import httpx2
 import pytest
 
 from app.core.errors.codes import AppError
-from app.core.time import to_utc
+from app.core.time import UNIX_EPOCH, to_utc
 from app.market_data.binance_client import BinanceClient
 from app.market_data.errors import MarketDataError
 from app.market_data.models import Market
@@ -27,7 +27,7 @@ async def test_a_candle_keeps_every_decimal(binance_client: BinanceClient, fake_
     fake_binance.rows[0][5] = "123456789012.12345678"
     fake_binance.now = to_utc(datetime(2023, 5, 5, 19, tzinfo=UTC))
 
-    candles = await binance_client.fetch_newest_finished_candles("PEPEUSDT", Market.SPOT)
+    candles = await binance_client.fetch_finished_candles_from("PEPEUSDT", Market.SPOT, UNIX_EPOCH)
 
     assert candles[0] == MinuteCandle(
         open_time=to_utc(datetime(2023, 5, 5, 18, 0, tzinfo=UTC)),
@@ -49,31 +49,47 @@ async def test_a_candle_counts_as_finished_60_seconds_after_its_end(
 ) -> None:
     fake_binance.now = NEWEST_END + timedelta(seconds=seconds_since_end)
 
-    newest_page = await binance_client.fetch_newest_finished_candles("BTCUSDT", Market.SPOT)
-    later_page = await binance_client.fetch_finished_candles_from("BTCUSDT", Market.SPOT, NEWEST_OPEN_TIME)
+    candles = await binance_client.fetch_finished_candles_from("BTCUSDT", Market.SPOT, NEWEST_OPEN_TIME)
 
-    assert (newest_page[-1].open_time == NEWEST_OPEN_TIME) is is_included
-    assert len(later_page) == int(is_included)
+    assert len(candles) == int(is_included)
 
 
-async def test_a_minute_that_ends_between_the_two_requests_is_left_out(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
-    fake_binance.now = NEWEST_END + timedelta(seconds=59)
+async def test_a_minute_that_ends_between_two_requests_is_never_returned_half_built(
+    binance_client: BinanceClient, fake_binance: FakeBinance
+) -> None:
+    fake_binance.now = NEWEST_OPEN_TIME + timedelta(seconds=30)
+    fake_binance.rows[-1][5] = "1"
 
-    def let_time_pass_before_the_candles(request: httpx2.Request) -> None:
-        if request.url.path.endswith("/klines"):
-            fake_binance.now = NEWEST_END + timedelta(minutes=5)
+    def finish_the_minute_before_telling_the_time(request: httpx2.Request) -> None:
+        if request.url.path.endswith("/time"):
+            fake_binance.now = NEWEST_END + timedelta(seconds=60)
+            fake_binance.rows[-1][5] = "5"
 
-    fake_binance.before_answering = let_time_pass_before_the_candles
+    fake_binance.before_answering = finish_the_minute_before_telling_the_time
 
-    candles = await binance_client.fetch_newest_finished_candles("BTCUSDT", Market.SPOT)
+    [candle] = await binance_client.fetch_finished_candles_from("BTCUSDT", Market.SPOT, NEWEST_OPEN_TIME)
 
-    assert candles[-1].open_time == NEWEST_OPEN_TIME - timedelta(minutes=1)
+    assert candle.volume == Decimal(5)
 
 
-async def test_the_candles_before_a_minute_leave_that_minute_out(binance_client: BinanceClient) -> None:
-    candles = await binance_client.fetch_candles_before("BTCUSDT", Market.SPOT, NEWEST_OPEN_TIME)
+async def test_a_page_of_old_candles_does_not_ask_the_time_again(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
+    """Or a load of 5 years would take twice as long."""
+    await _fetch_candles(binance_client)
+    fake_binance.requests.clear()
 
-    assert candles[-1].open_time == NEWEST_OPEN_TIME - timedelta(minutes=1)
+    assert await _fetch_candles(binance_client)
+
+    assert fake_binance.requests == fake_binance.candle_requests()
+
+
+async def test_an_outdated_time_hides_no_finished_candle(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
+    fake_binance.now = NEWEST_OPEN_TIME
+    await _fetch_candles(binance_client)
+
+    fake_binance.now = NEWEST_END + timedelta(seconds=60)
+    candles = await binance_client.fetch_finished_candles_from("BTCUSDT", Market.SPOT, NEWEST_OPEN_TIME)
+
+    assert [candle.open_time for candle in candles] == [NEWEST_OPEN_TIME]
 
 
 @pytest.mark.parametrize(("symbol", "market"), [("BTCUSDT", Market.SPOT), ("BTCUSDT", Market.PERP), ("TSLAUSDT", Market.PERP)])
@@ -124,9 +140,9 @@ async def test_a_symbol_that_is_not_trading_is_refused_and_its_status_logged(
 async def test_candles_are_asked_from_the_right_market_and_symbol(
     binance_client: BinanceClient, fake_binance: FakeBinance, market: Market, address: str
 ) -> None:
-    await binance_client.fetch_candles_before("ETHUSDT", market, NEWEST_OPEN_TIME)
+    await binance_client.fetch_finished_candles_from("ETHUSDT", market, NEWEST_OPEN_TIME)
 
-    [request] = fake_binance.requests
+    request = fake_binance.candle_requests()[0]
     assert str(request.url).split("?")[0] == address
     assert request.url.params["symbol"] == "ETHUSDT"
 
@@ -140,7 +156,7 @@ async def test_one_callers_slow_down_holds_for_everyone(
 
     async with anyio.create_task_group() as task_group:
         for _ in range(3):
-            task_group.start_soon(_fetch_before, binance_client)
+            task_group.start_soon(_send_one_request, binance_client)
 
     first_request_time, *later_request_times = request_times
     assert len(later_request_times) == 3
@@ -149,7 +165,7 @@ async def test_one_callers_slow_down_holds_for_everyone(
 
 async def test_requests_are_a_quarter_second_apart(binance_client: BinanceClient, fake_clock: FakeClock) -> None:
     for _ in range(3):
-        await _fetch_before(binance_client)
+        await _send_one_request(binance_client)
 
     assert fake_clock.sleeps == [0.25, 0.25]
 
@@ -169,7 +185,7 @@ async def test_told_to_slow_down_it_waits_and_asks_again(
 ) -> None:
     fake_binance.failures = [answer]
 
-    assert await _fetch_before(binance_client)
+    await _send_one_request(binance_client)
 
     assert fake_clock.sleeps == [wait_seconds]
 
@@ -178,7 +194,7 @@ async def test_told_to_wait_too_long_it_stops_and_says_how_long(binance_client: 
     fake_binance.failures = [httpx2.Response(418, headers={"Retry-After": "121"})]
 
     with pytest.raises(AppError) as raised:
-        await _fetch_before(binance_client)
+        await _send_one_request(binance_client)
 
     assert raised.value.error_code is MarketDataError.EXCHANGE_UNAVAILABLE
     assert raised.value.retry_after_seconds == 121
@@ -190,23 +206,23 @@ async def test_during_a_pause_that_is_too_long_later_callers_stop_without_asking
 ) -> None:
     fake_binance.failures = [httpx2.Response(418, headers={"Retry-After": "300"})]
     with pytest.raises(AppError):
-        await _fetch_before(binance_client)
+        await _send_one_request(binance_client)
 
     fake_clock.now += 100
     with pytest.raises(AppError) as raised:
-        await _fetch_before(binance_client)
+        await _send_one_request(binance_client)
     assert raised.value.retry_after_seconds == 200
     assert len(fake_binance.requests) == 1
 
     fake_clock.now += 100
-    assert await _fetch_before(binance_client)
+    await _send_one_request(binance_client)
 
 
 async def test_told_to_slow_down_again_and_again_it_gives_up(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
     fake_binance.failures = [httpx2.Response(429, headers={"Retry-After": "7"}) for _ in range(10)]
 
     with pytest.raises(AppError) as raised:
-        await _fetch_before(binance_client)
+        await _send_one_request(binance_client)
 
     assert raised.value.retry_after_seconds == 7
     assert len(fake_binance.requests) == 6
@@ -217,10 +233,10 @@ async def test_after_giving_up_later_callers_still_wait_out_the_pause(
 ) -> None:
     fake_binance.failures = [httpx2.Response(429, headers={"Retry-After": "7"}) for _ in range(6)]
     with pytest.raises(AppError):
-        await _fetch_before(binance_client)
+        await _send_one_request(binance_client)
     fake_clock.sleeps.clear()
 
-    assert await _fetch_before(binance_client)
+    await _send_one_request(binance_client)
 
     assert fake_clock.sleeps == [7]
 
@@ -241,7 +257,7 @@ async def test_a_passing_failure_is_tried_again(
 ) -> None:
     fake_binance.failures = [failure, failure]
 
-    assert await _fetch_before(binance_client)
+    await _send_one_request(binance_client)
 
     assert fake_clock.sleeps == [1, 2]
 
@@ -252,7 +268,7 @@ async def test_a_lasting_failure_is_given_up_after_5_retries(
     fake_binance.failures = [httpx2.ReadTimeout("slow") for _ in range(10)]
 
     with pytest.raises(AppError) as raised:
-        await _fetch_before(binance_client)
+        await _send_one_request(binance_client)
 
     assert raised.value.error_code is MarketDataError.EXCHANGE_UNAVAILABLE
     assert fake_clock.sleeps == [1, 2, 4, 8, 16]
@@ -275,12 +291,17 @@ async def test_an_answer_that_makes_no_sense_stops_at_once_and_is_logged(
     fake_binance.failures = [answer]
 
     with pytest.raises(AppError) as raised:
-        await _fetch_before(binance_client)
+        await _fetch_candles(binance_client)
 
     assert raised.value.error_code is MarketDataError.EXCHANGE_UNAVAILABLE
     assert len(fake_binance.requests) == 1
     assert event in caplog.text
 
 
-async def _fetch_before(binance_client: BinanceClient) -> list[MinuteCandle]:
-    return await binance_client.fetch_candles_before("BTCUSDT", Market.SPOT, NEWEST_OPEN_TIME)
+async def _fetch_candles(binance_client: BinanceClient) -> list[MinuteCandle]:
+    return await binance_client.fetch_finished_candles_from("BTCUSDT", Market.SPOT, UNIX_EPOCH)
+
+
+async def _send_one_request(binance_client: BinanceClient) -> None:
+    """The simplest call. Candles can take up to three requests."""
+    await binance_client.check_symbol_is_trading("BTCUSDT", Market.SPOT)

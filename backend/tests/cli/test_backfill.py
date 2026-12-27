@@ -6,6 +6,7 @@ before and after.
 
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import anyio
 import httpx2
@@ -37,6 +38,8 @@ def fake_binance(monkeypatch: pytest.MonkeyPatch) -> FakeBinance:
     http_client = binance.open_http_client()
     monkeypatch.setattr("app.cli.backfill.httpx2.AsyncClient", lambda: http_client)
     monkeypatch.setattr("app.market_data.binance_client.SECONDS_BETWEEN_REQUESTS", 0)
+    # Or the recorded candles would one day be older than 5 years.
+    monkeypatch.setattr("app.cli.backfill.datetime", SimpleNamespace(now=lambda _time_zone: binance.now))
     return binance
 
 
@@ -57,17 +60,14 @@ def test_backfill_loads_a_coin_and_shows_how_far_it_got(capsys: pytest.CaptureFi
 
 
 @pytest.mark.usefixtures("cli_settings", "no_saved_candles")
-def test_backfill_goes_back_five_years(
-    fake_binance: FakeBinance, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """One candle a page: it goes on a day before 5 years are full, and stops at the first candle past them."""
-    monkeypatch.setattr("app.market_data.binance_client.MAX_CANDLES_PER_PAGE", 1)
+def test_backfill_starts_five_years_ago(fake_binance: FakeBinance, capsys: pytest.CaptureFixture[str]) -> None:
+    """5 years before 18:06 on 5 May 2023, counted as 5 times 365 days, is 18:06 on 6 May 2018."""
     newest_row = fake_binance.rows[-1]
-    older_open_times = [to_utc(datetime(2018, 5, day, 18, 4, tzinfo=UTC)) for day in (4, 5, 7)]
+    older_open_times = [to_utc(datetime(2018, 5, 6, 18, minute, tzinfo=UTC)) for minute in (5, 6)]
     fake_binance.rows = [*([milliseconds(open_time), *newest_row[1:]] for open_time in older_open_times), newest_row]
 
     assert main(["backfill", "PEPEUSDT", "spot"]) == EXIT_OK
-    assert capsys.readouterr().out.endswith("Done. Saved from 2018-05-05 18:04 to 2023-05-05 18:04 UTC.\n")
+    assert capsys.readouterr().out.endswith("Done. Saved from 2018-05-06 18:06 to 2023-05-05 18:04 UTC.\n")
 
 
 @pytest.mark.usefixtures("cli_settings", "no_saved_candles")

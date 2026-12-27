@@ -23,7 +23,7 @@ from app.market_data.schemas import MINUTE_LENGTH, MinuteCandle
 
 BASE_URLS: Final[dict[Market, str]] = {Market.SPOT: "https://api.binance.com/api/v3", Market.PERP: "https://fapi.binance.com/fapi/v1"}
 MAX_CANDLES_PER_PAGE: Final = 1000
-# Binance still changed candles up to 3.5 seconds after they ended.
+# Binance still changed candles up to 5.8 seconds after they ended.
 SETTLING_TIME: Final = timedelta(seconds=60)
 
 # 4 requests a second use half of the futures limit, which leaves room for the live worker.
@@ -56,6 +56,8 @@ class BinanceClient:
         self._http_client = http_client
         self._next_request_time = 0.0
         self._request_lock = Lock()
+        # Binance's clock when we last asked, for each market.
+        self._known_times = dict.fromkeys(Market, UNIX_EPOCH)
 
     async def check_symbol_is_trading(self, symbol: str, market: Market) -> None:
         """Raises `AppError(MarketDataError.SYMBOL_NOT_FOUND)` for an unknown symbol or a dated future, and
@@ -77,24 +79,21 @@ class BinanceClient:
             log.warning("symbol_not_trading", symbol=symbol, status=found_symbol.status)
             raise AppError(MarketDataError.SYMBOL_NOT_TRADING)
 
-    async def fetch_newest_finished_candles(self, symbol: str, market: Market) -> list[MinuteCandle]:
-        return await self._fetch_finished_candles(symbol, market)
-
     async def fetch_finished_candles_from(self, symbol: str, market: Market, start: UtcDateTime) -> list[MinuteCandle]:
         """The first finished candles that open at `start` or later. Empty if there are none yet."""
-        return await self._fetch_finished_candles(symbol, market, startTime=_to_milliseconds(start))
+        # A candle that was finished by an earlier time still is, so most pages of a long load don't need a new one.
+        finished_candles = await self._fetch_candles_finished_by_known_time(symbol, market, start)
+        if finished_candles:
+            return finished_candles
 
-    async def fetch_candles_before(self, symbol: str, market: Market, end: UtcDateTime) -> list[MinuteCandle]:
-        """The last candles that open before `end`, which must be a finished minute. Empty if the coin is newer."""
-        # Binance includes the candle that opens at `endTime`.
-        return await self._fetch_candles(symbol, market, endTime=_to_milliseconds(end - MINUTE_LENGTH))
-
-    async def _fetch_finished_candles(self, symbol: str, market: Market, **time_limit: int) -> list[MinuteCandle]:
         # Asked before the candles: asked after, a minute could end in between and look finished while half built.
-        binance_time = await self._fetch_binance_time(market)
-        candles = await self._fetch_candles(symbol, market, **time_limit)
+        self._known_times[market] = await self._fetch_binance_time(market)
+        return await self._fetch_candles_finished_by_known_time(symbol, market, start)
 
-        return [candle for candle in candles if candle.open_time + MINUTE_LENGTH + SETTLING_TIME <= binance_time]
+    async def _fetch_candles_finished_by_known_time(self, symbol: str, market: Market, start: UtcDateTime) -> list[MinuteCandle]:
+        candles = await self._fetch_candles(symbol, market, start)
+
+        return [candle for candle in candles if candle.open_time + MINUTE_LENGTH + SETTLING_TIME <= self._known_times[market]]
 
     async def _fetch_binance_time(self, market: Market) -> UtcDateTime:
         response = await self._get(f"{BASE_URLS[market]}/time", {})
@@ -102,8 +101,8 @@ class BinanceClient:
 
         return _from_milliseconds(clock.server_time_milliseconds)
 
-    async def _fetch_candles(self, symbol: str, market: Market, **time_limit: int) -> list[MinuteCandle]:
-        query = {"symbol": symbol, "interval": "1m", "limit": MAX_CANDLES_PER_PAGE, **time_limit}
+    async def _fetch_candles(self, symbol: str, market: Market, start: UtcDateTime) -> list[MinuteCandle]:
+        query = {"symbol": symbol, "interval": "1m", "limit": MAX_CANDLES_PER_PAGE, "startTime": _to_milliseconds(start)}
         response = await self._get(f"{BASE_URLS[market]}/klines", query)
         candle_page = _read_answer(response, CandlePage)
 
