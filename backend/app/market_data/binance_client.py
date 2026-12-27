@@ -29,8 +29,8 @@ SETTLING_TIME: Final = timedelta(seconds=60)
 # 4 requests a second use half of the futures limit, which leaves room for the live worker.
 SECONDS_BETWEEN_REQUESTS: Final = 0.25
 REQUEST_TIMEOUT_SECONDS: Final = 10
-# One number for each try: how long to wait if it fails. After the last one we give up, so there is no wait.
-WAIT_SECONDS_AFTER_EACH_TRY: Final = (1, 2, 4, 8, 16, 0)
+# In seconds, one for each retry.
+RETRY_DELAYS: Final = (1, 2, 4, 8, 16)
 
 SLOW_DOWN_STATUSES: Final = frozenset({429, 418})
 MAX_SLOW_DOWN_WAIT_SECONDS: Final = 120
@@ -103,13 +103,23 @@ class BinanceClient:
         """Returns the first answer that trying again wouldn't change, which can be a refusal."""
         # One request and its retries at a time, so nobody asks while another caller was told to slow down.
         async with self._request_lock:
-            for wait_seconds in WAIT_SECONDS_AFTER_EACH_TRY:
-                response = await self._get_unless_connection_fails(url, query)
-                if response is not None and not _is_temporary_failure(response):
-                    return response
+            response = await self._get_unless_connection_fails(url, query)
 
-                requested_wait_seconds = None if response is None else _requested_wait_seconds(response)
-                self._pause_requests(wait_seconds if requested_wait_seconds is None else requested_wait_seconds)
+            for retry_delay in RETRY_DELAYS:
+                if not _is_temporary_failure(response):
+                    break
+
+                requested_wait_seconds = _requested_wait_seconds(response)
+                self._pause_requests(retry_delay if requested_wait_seconds is None else requested_wait_seconds)
+                response = await self._get_unless_connection_fails(url, query)
+
+            if response is not None and not _is_temporary_failure(response):
+                return response
+
+            requested_wait_seconds = _requested_wait_seconds(response)
+            if requested_wait_seconds is not None:
+                # We give up, but the next caller still has to wait as long as Binance asked.
+                self._pause_requests(requested_wait_seconds)
 
             log.error("binance_unavailable", requested_wait_seconds=requested_wait_seconds)
             raise AppError(MarketDataError.EXCHANGE_UNAVAILABLE, retry_after_seconds=requested_wait_seconds)
@@ -143,13 +153,17 @@ class BinanceClient:
         self._next_request_time = max(self._next_request_time, current_time() + wait_seconds)
 
 
-def _is_temporary_failure(response: httpx2.Response) -> bool:
+def _is_temporary_failure(response: httpx2.Response | None) -> bool:
+    """`None` means the connection failed."""
+    if response is None:
+        return True
+
     return response.is_server_error or response.status_code in {*SLOW_DOWN_STATUSES, httpx2.codes.REQUEST_TIMEOUT}
 
 
-def _requested_wait_seconds(response: httpx2.Response) -> int | None:
+def _requested_wait_seconds(response: httpx2.Response | None) -> int | None:
     """How long Binance tells us to stay away, or None if it doesn't ask us to slow down."""
-    if response.status_code not in SLOW_DOWN_STATUSES:
+    if response is None or response.status_code not in SLOW_DOWN_STATUSES:
         return None
 
     retry_after = response.headers.get("Retry-After", "")
