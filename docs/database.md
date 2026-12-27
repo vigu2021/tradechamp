@@ -44,8 +44,8 @@ An instrument is one thing you can trade, such as BTCUSDT on spot; its market is
 | `session:<token_hash>` | hash | `user_id`, `created_at` | 7 days |
 | `user:<user_id>:sessions` | sorted set | the user's `token_hash`es, each scored by its expiry time in milliseconds, the same moment the session expires; expired entries pruned on every login, then the oldest logged out past 20 | as long as its longest session |
 | `login_attempts:ip:<ip>` | counter | recent login attempts from that IP | 15 minutes after the first attempt |
-| `login_attempts:email_and_ip:<email_hash>:<ip>` | counter | recent login attempts for that email from that IP (not counted if the IP is over its limit; cleared on success) | 15 minutes after the first attempt |
-| `login_attempts:email:<email_hash>` | counter | recent login attempts for that email from all IPs (not counted if an earlier counter refused the attempt) | 15 minutes after the first attempt |
+| `login_attempts:email_and_ip:<email_hash>:<ip>` | counter | recent login attempts for that email from that IP (not counted if any counter refused the attempt; cleared on success) | 15 minutes after the first attempt |
+| `login_attempts:email:<email_hash>` | counter | recent login attempts for that email from all IPs (not counted if any counter refused the attempt) | 15 minutes after the first attempt |
 | `signup_attempts:ip:<ip>` | counter | signup attempts from that IP, successful or not (counted before the password is hashed) | 1 hour after the first attempt |
 
 `<token_hash>` is the SHA-256 of the cookie token: the raw token is never stored.
@@ -56,14 +56,14 @@ Login counters count an attempt before its password is checked; a counter alread
 
 In rate-limit keys, `<ip>` is the client's IPv4 address, or for IPv6 its /64 network (`2001:db8:1:2::/64`), the usual unit a provider assigns, within which addresses can be rotated freely. Devices sharing a /64 share its limits, like devices behind one IPv4 address.
 
-Multi-step logic that reads and then writes runs as Lua scripts (`app/<feature>/lua/*.lua`), so nothing can run in between.
+Multi-step logic that reads and then writes runs as Lua scripts (`app/<feature>/lua/*.lua`), so nothing can run in between. The exception is ending a session: it reads the user, then deletes, and only the request whose delete removed the session reports the logout.
 
 ## Conventions
 
 - Postgres primary keys: `bigint` identity (`GENERATED ALWAYS AS IDENTITY`). Except `candles`: an instrument and a minute already identify a row, and an extra id would need a second index on the largest table.
-- IDs are guessable, so rows owned by a user are only loaded through their owner (filter by `id` and `user_id`); another user's ID is "not found". Every user-owned endpoint gets a test for this, starting with the first one.
+- IDs are guessable, so rows owned by a user are only loaded through their owner (filter by `id` and `user_id`); another user's ID is "not found".
 - Timestamps: `timestamptz`, always UTC.
-- Fixed-choice columns (`role`, `status`, ...): text + `CHECK` constraint, not Postgres enum types.
+- Fixed-choice columns (`role`, `status`, ...): `varchar` without a length + `CHECK` constraint, not Postgres enum types. A `StrEnum` in the model gives both.
 - Money and prices: `numeric`, never floating point.
-- Table names: plural, snake_case. Valkey keys: `noun:<id>:detail`, lowercase, colon-separated.
+- Table names: plural, snake_case. Valkey keys: lowercase, colon-separated. `noun:<id>`, plus `:detail` for something that belongs to it; a counter is `noun:<what it counts by>:<id>`.
 - Every Valkey key has an expiry: nothing lives there forever.

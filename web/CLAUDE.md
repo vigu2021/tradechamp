@@ -9,4 +9,4 @@ The commands for running and testing are in `README.md`. `bun run check` runs li
 - **Protected pages:** every page needs a login unless it is public, and checks it itself with `getCurrentUser()`. Follow "Login and protected pages" in `README.md`.
 - **API calls:** browser code calls the API through `apiFetch`, or `apiSend` when the answer is empty (204), wrapped in TanStack Query. Server components read through `serverFetch`. Never call `fetch` directly or hand-write API types: use the generated schemas from `@/lib/api/generated`.
 - **Error text:** the web writes every user-facing message, mapping `ApiError.code` to its own wording. `ApiError` leaves out the backend's own texts, so they can't be shown.
-- **Tests:** in `web/tests/`, mirroring the source, like the backend's `tests/`. Two folders have no twin there: `architecture/` (rules about the code itself) and `support/` (what several features' tests share).
+- **Tests:** in `web/tests/`, mirroring the source, like the backend's `tests/`. Browser tests are in `web/e2e/`. Two folders have no twin in the source: `architecture/` (rules about the code itself) and `support/` (what several features' tests share).

@@ -51,7 +51,7 @@ uv run alembic downgrade -1                                  # undo the last one
 
 - Settings are under `[tool.alembic]` in `pyproject.toml`. The database URL comes from `DATABASE_URL`, like the app.
 - Tables are SQLAlchemy models in `app/<feature>/models.py`, each also imported in `app/models.py` (Alembic only sees models imported there); `--autogenerate` compares them with the database.
-- Constraints and indexes get names from the naming convention in `app/core/db.py` (`users_pkey`, `users_email_key`, `users_role_check`), so don't name them by hand, and never change the convention.
+- Constraints and indexes get names from the naming convention in `app/core/db.py` (`users_pkey`, `users_email_key`, `users_role_check`), so don't write full names by hand, and never change the convention. Only a `CheckConstraint` needs a short `name=`: `email_normalized` gives `users_email_normalized_check`.
 - New migration files are tidied by ruff automatically.
 - The tests run every migration up, down and up again on the test database, check the models match the migrations, and refuse any database but their own folder's on the local compose Postgres (`127.0.0.1:5432`): `tradechamp_test`, or `tradechamp_w2_test` in the worktree `w2`.
 
@@ -64,9 +64,9 @@ Rules for migrations:
 ## Database sessions
 
 - **One session per request.** A route takes `DatabaseSession`; its transaction starts at the first query. Anything not committed is rolled back when the request ends.
-- **Only the outermost step of a user action commits** (`sign_up`, `log_in`, `create_admin`: what a route, job or the CLI calls). Building blocks that other services call (`create_user`, `find_user_by_email`) take the caller's session and never commit or close it, so they can be combined: the caller commits once every step has worked.
-- **Short transactions.** Never keep one open across slow work that isn't Postgres (a password check, an HTTP call, a long computation): the service ends it first, as `log_in` does before checking the password. Postgres ends any transaction left idle for 10 s, so a mistake fails loudly instead of starving the connection pool.
-- **Long work runs as a job**, not inside a request: backtests, Binance snapshots, notifications. The request starts it and answers at once; the job opens its own short sessions. Its code is in the feature's `jobs.py`.
+- **Who commits** is under "Transactions" in `CLAUDE.md`. `sign_up`, `log_in` and `create_admin` are outermost steps, so they commit, once every step has worked. `create_user` and `find_user_by_email` are building blocks, so they never do.
+- **Short transactions.** Slow work that isn't Postgres is a password check, an HTTP call or a long computation. The service ends its transaction first, as `log_in` does before checking the password. Postgres ends any transaction left idle for 10 s, so a mistake fails loudly instead of starving the connection pool.
+- **Long work runs as a job**, not inside a request: backtests, Binance snapshots, notifications. The request saves what is wanted and answers at once; the CLI or a worker runs the job, which opens its own short sessions.
 - **Auth hands routes a value, not a row.** `CurrentUser` is an `AuthenticatedUser`, looked up in its own short session, so the route's session is untouched. Most routes only need `current_user.id`; code that changes the user loads the row through `users/service.py`.
 
 ## Settings
@@ -88,12 +88,12 @@ Read from environment variables or `backend/.env` (gitignored); see `.env.exampl
 | Endpoint | Does |
 |---|---|
 | `POST /auth/signup` | Create a viewer account and log in. 409 `email_taken` if the email has an account; 429 `too_many_attempts` after 10 signups per IP in an hour |
-| `POST /auth/login` | Log in. 401 `invalid_credentials`; 429 `too_many_attempts` after, in 15 minutes, 20 tries from one IP, 5 for one email from one IP, or 50 for one email from all IPs. A try that fails with 503 doesn't count |
+| `POST /auth/login` | Log in. 401 `invalid_credentials`; 429 `too_many_attempts` after, in 15 minutes, 20 tries from one IP, 5 for one email from one IP, or 50 for one email from all IPs. A try that succeeds, or fails with 503, doesn't count |
 | `POST /auth/logout` | End this browser's session. Works even if it already ended |
 | `GET /auth/me` | The logged-in user, or 401 `not_authenticated` |
 
 - The session travels in the `__Host-tradechamp_session` cookie (`Secure`, `HttpOnly`, `SameSite=Lax`, 7 days from login); the `__Host-` prefix stops other subdomains from planting one. With `SESSION_COOKIE_SECURE=false` (local plain HTTP, where browsers refuse that prefix) it is `tradechamp_session`. A user keeps at most 20 sessions: a new login logs out the oldest. Logging in or signing up again ends the browser's previous session. Valkey stores only the token's SHA-256, so a leaked Valkey copy can't be used to log in. Keys: `docs/database.md`.
-- Routes that need a login take `CurrentUser`; admin-only routes take `AdminUser` (403 `forbidden` for viewers). Both are in `app/auth/dependencies.py`. Both give the route an `AuthenticatedUser` (`id`, `email`, `role`): a plain value, not the database row, looked up in a short session of its own. Both mark the response `Cache-Control: no-store`, so no logged-in page is ever cached.
+- Routes that need a login take `CurrentUser`; admin-only routes take `AdminUser` (403 `forbidden` for viewers). Both are in `app/auth/dependencies.py`. Both give the route an `AuthenticatedUser` (`id`, `email`, `role`): a plain value, not the database row, looked up in a short session of its own. Both mark the response `Cache-Control: no-store`, so it is never cached; a route that returns its own `Response` sets that itself.
 - A 429 has a `Retry-After` header: the seconds until trying again can work. If several counters are full, it's the longest wait. The answer never says which one; the `login_blocked` log line does, in `full_counter`.
 - If Valkey is down, auth answers 503 `service_unavailable`, never "logged out": the cookie is kept, so the session works again when Valkey is back.
 - Passwords are hashed with argon2 in worker threads, at most 5 at once (each takes 64 MiB), so hashing never slows other requests. A request waits at most 5 s for a free slot, then gets 503 `service_unavailable`.
@@ -163,9 +163,9 @@ uv run pytest              # tests, with branch coverage of app/ (fails below 95
 
 `pytest` lists the lines no test runs, and any warning fails its test, so a deprecation shows up when a library is upgraded.
 
-GitHub Actions runs the same four checks on every push to `master` and on every pull request that changes `backend/` or `compose.yaml`: the `backend` job in `.github/workflows/ci.yml`. It starts Postgres and valkey-test with `docker compose`, the same as local development. The checks are separate steps there, so GitHub shows which one failed; a new one goes there and in `scripts/check.sh`.
+GitHub Actions runs the same four checks on every push to `master` and on every pull request that changes `backend/`, `compose.yaml` or the workflow itself: the `backend` job in `.github/workflows/ci.yml`. It starts Postgres and valkey-test with `docker compose`, the same as local development. The checks are separate steps there, so GitHub shows which one failed; a new one goes there and in `scripts/check.sh`.
 
-The end-to-end tests run this backend too, with their own database (`tradechamp_e2e`) and Valkey database 1 on `valkey-test`; pytest uses `tradechamp_test` and Valkey database 0, so neither wipes the other. `tests/e2e/reset.py` empties theirs before each run. How to run them: `web/README.md`.
+The end-to-end tests run this backend too, with their own database (`tradechamp_e2e`) and Valkey database 1 on `valkey-test`; pytest uses `tradechamp_test` and Valkey database 0 (in a worktree, its own), so neither wipes the other. `tests/e2e/reset.py` empties theirs before each run. How to run them: `web/README.md`.
 
 ## Layout
 
@@ -173,8 +173,9 @@ The end-to-end tests run this backend too, with their own database (`tradechamp_
 backend/
 ├── app/                # application code (installed as the `app` package)
 │   ├── main.py         # `create_app()`: the FastAPI app wrapped in tracing
+│   ├── models.py       # imports every table model, so Alembic sees them
 │   ├── cli/            # the `tradechamp` command, one module per command: `backfill`, `create-admin`, `export-openapi`
-│   ├── core/           # shared plumbing: settings, errors, logging, middleware
+│   ├── core/           # shared plumbing: settings, Postgres and Valkey, times, errors, logging, middleware
 │   ├── auth/           # signup, login, sessions, rate limit; Lua scripts in auth/lua/
 │   ├── health/         # /health: checks Postgres and Valkey
 │   ├── market_data/    # instruments and their candles: loading 1-minute ones from Binance, reading them in any timeframe
@@ -184,7 +185,7 @@ backend/
 ├── scripts/            # check.sh: every check in one command
 ├── tests/              # pytest tests, mirroring app/
 │   ├── conftest.py     # fixtures: `client` (async HTTP client), the test database and Valkey
-│   ├── architecture/   # rules about the code itself: imports, database use, times, logins
+│   ├── architecture/   # rules about the code itself, such as imports, database use and logins
 │   ├── e2e/            # reset.py: empties the browser tests' stores and adds their account
 │   ├── migrations/     # migrations run up and down, and match the models
 │   └── support/        # shared test values and assertions, and routes only the tests have
