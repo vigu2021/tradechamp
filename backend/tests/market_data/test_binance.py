@@ -7,7 +7,7 @@ import httpx2
 import pytest
 
 from app.core.errors.codes import AppError
-from app.core.time import UtcDateTime, to_utc
+from app.core.time import to_utc
 from app.market_data.binance import BinanceClient
 from app.market_data.errors import MarketDataError, SymbolNotTradingError
 from app.market_data.models import Market
@@ -210,6 +210,19 @@ async def test_told_to_slow_down_again_and_again_it_gives_up(binance_client: Bin
     assert len(fake_binance.requests) == 6
 
 
+async def test_after_giving_up_later_callers_still_wait_out_the_pause(
+    binance_client: BinanceClient, fake_binance: FakeBinance, fake_clock: FakeClock
+) -> None:
+    fake_binance.failures = [httpx2.Response(429, headers={"Retry-After": "7"}) for _ in range(6)]
+    with pytest.raises(AppError):
+        await _fetch_before(binance_client)
+    fake_clock.sleeps.clear()
+
+    assert await _fetch_before(binance_client)
+
+    assert fake_clock.sleeps == [7]
+
+
 @pytest.mark.parametrize(
     "failure", [httpx2.Response(503), httpx2.Response(408), httpx2.ReadTimeout("slow"), httpx2.ConnectError("refused")], ids=repr
 )
@@ -259,5 +272,5 @@ async def test_an_answer_that_makes_no_sense_stops_at_once_and_is_logged(
     assert event in caplog.text
 
 
-async def _fetch_before(binance_client: BinanceClient, end: UtcDateTime = NEWEST_OPEN_TIME) -> list[MinuteCandle]:
-    return await binance_client.fetch_candles_before("BTCUSDT", Market.SPOT, end)
+async def _fetch_before(binance_client: BinanceClient) -> list[MinuteCandle]:
+    return await binance_client.fetch_candles_before("BTCUSDT", Market.SPOT, NEWEST_OPEN_TIME)
