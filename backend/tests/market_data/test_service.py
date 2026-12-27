@@ -1,4 +1,5 @@
 from contextlib import suppress
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Final
@@ -14,7 +15,7 @@ from app.core.errors.codes import AppError
 from app.core.time import UtcDateTime, to_utc
 from app.market_data.errors import MarketDataError
 from app.market_data.models import Candle, Instrument, Market
-from app.market_data.schemas import MINUTE_LENGTH, MinuteCandle, SavedRange, Timeframe, TimeframeCandle
+from app.market_data.schemas import MINUTE_LENGTH, BackfillRequest, MinuteCandle, SavedRange, Timeframe, TimeframeCandle
 from app.market_data.service import backfill_candles, find_or_create_instrument, read_candles, save_candles
 from tests.support.fake_binance import FakeBinance, milliseconds
 
@@ -24,6 +25,8 @@ MIDNIGHT: Final = to_utc(datetime(2026, 12, 1, tzinfo=UTC))
 # The recorded candles that `fake_binance` serves.
 FIRST_OPEN_TIME: Final = to_utc(datetime(2023, 3, 24, 12, 20, tzinfo=UTC))
 NEWEST_OPEN_TIME: Final = to_utc(datetime(2023, 3, 24, 14, 19, tzinfo=UTC))
+# A day is longer than all of them.
+BTCUSDT_SPOT: Final = BackfillRequest(symbol="BTCUSDT", market=Market.SPOT, history_length=timedelta(days=1))
 
 
 class LoadStoppedError(Exception):
@@ -301,32 +304,24 @@ async def test_stopping_halfway_through_catching_up_leaves_no_hole(
 
 
 async def test_a_finished_load_only_catches_up(
-    monkeypatch: pytest.MonkeyPatch,
-    database_session: AsyncSession,
-    fake_binance: FakeBinance,
-    database_session_factory: async_sessionmaker[AsyncSession],
+    database_session: AsyncSession, fake_binance: FakeBinance, database_session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    monkeypatch.setattr("app.market_data.service.FIVE_YEARS", timedelta(hours=1))
     fake_binance.now = to_utc(datetime(2023, 3, 24, 14, 16, tzinfo=UTC))
-    await _backfill(database_session_factory, fake_binance)
+    await _backfill(database_session_factory, fake_binance, replace(BTCUSDT_SPOT, history_length=timedelta(hours=1)))
     saved_before = await _saved_open_times(database_session)
     fake_binance.requests.clear()
 
     fake_binance.now = to_utc(datetime(2023, 3, 24, 14, 21, tzinfo=UTC))
-    await _backfill(database_session_factory, fake_binance)
+    await _backfill(database_session_factory, fake_binance, replace(BTCUSDT_SPOT, history_length=timedelta(hours=1)))
 
     assert await _saved_open_times(database_session) == [*saved_before, *_open_times(fake_binance)[-5:]]
     assert all("startTime" in request.url.params for request in fake_binance.candle_requests())
 
 
 async def test_the_load_ends_once_the_history_is_long_enough(
-    monkeypatch: pytest.MonkeyPatch,
-    database_session: AsyncSession,
-    fake_binance: FakeBinance,
-    database_session_factory: async_sessionmaker[AsyncSession],
+    database_session: AsyncSession, fake_binance: FakeBinance, database_session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    monkeypatch.setattr("app.market_data.service.FIVE_YEARS", timedelta(minutes=15))
-    await _backfill(database_session_factory, fake_binance)
+    await _backfill(database_session_factory, fake_binance, replace(BTCUSDT_SPOT, history_length=timedelta(minutes=15)))
 
     assert await _saved_open_times(database_session) == _open_times(fake_binance)[-20:]
 
@@ -382,7 +377,7 @@ async def test_a_refused_symbol_saves_nothing_not_even_the_instrument(
     market: Market,
 ) -> None:
     with pytest.raises(AppError):
-        await _backfill(database_session_factory, fake_binance, symbol=symbol, market=market)
+        await _backfill(database_session_factory, fake_binance, replace(BTCUSDT_SPOT, symbol=symbol, market=market))
 
     assert await database_session.scalar(select(func.count()).select_from(Instrument)) == 0
     assert fake_binance.candle_requests() == []
@@ -436,39 +431,18 @@ async def test_no_transaction_is_open_during_a_request(
 async def test_each_instrument_is_loaded_on_its_own(
     database_session: AsyncSession, fake_binance: FakeBinance, database_session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    await _backfill(database_session_factory, fake_binance, market=Market.SPOT)
+    await _backfill(database_session_factory, fake_binance, replace(BTCUSDT_SPOT, market=Market.SPOT))
 
-    await _backfill(database_session_factory, fake_binance, market=Market.PERP)
+    await _backfill(database_session_factory, fake_binance, replace(BTCUSDT_SPOT, market=Market.PERP))
 
     candle_counts = await database_session.scalars(select(func.count(Candle.open_time)).group_by(Candle.instrument_id))
     assert list(candle_counts) == [len(fake_binance.rows)] * 2
 
 
-async def test_it_loads_five_years_and_returns_what_is_saved(
-    monkeypatch: pytest.MonkeyPatch,
-    database_session: AsyncSession,
-    fake_binance: FakeBinance,
-    database_session_factory: async_sessionmaker[AsyncSession],
-) -> None:
-    """One candle a page: it goes on at 4.9 years, and stops at the first candle past 5."""
-    monkeypatch.setattr("app.market_data.binance_client.MAX_CANDLES_PER_PAGE", 1)
-    newest_row = fake_binance.rows[-1]
-    open_times = [NEWEST_OPEN_TIME - timedelta(days=365 * years) for years in (5.2, 5.1, 4.9, 0)]
-    fake_binance.rows = [[milliseconds(open_time), *newest_row[1:]] for open_time in open_times]
-
-    async with fake_binance.open_http_client() as http_client:
-        saved_range = await backfill_candles(
-            database_session_factory, http_client, symbol="BTCUSDT", market=Market.SPOT, show_progress=lambda _saved_range: None
-        )
-
-    assert saved_range == SavedRange(oldest_open_time=open_times[1], newest_open_time=NEWEST_OPEN_TIME)
-    assert await _saved_open_times(database_session) == [milliseconds(open_time) for open_time in open_times[1:]]
-
-
 async def test_a_load_takes_a_symbol_as_typed(
     database_session: AsyncSession, fake_binance: FakeBinance, database_session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    assert await _backfill(database_session_factory, fake_binance, symbol=" btcusdt ")
+    assert await _backfill(database_session_factory, fake_binance, replace(BTCUSDT_SPOT, symbol=" btcusdt "))
 
     assert (await database_session.scalars(select(Instrument.symbol))).all() == ["BTCUSDT"]
 
@@ -499,9 +473,8 @@ def _minute(open_time: UtcDateTime, *, price: int = 100, close: int | None = Non
 async def _backfill(
     database_session_factory: async_sessionmaker[AsyncSession],
     fake_binance: FakeBinance,
+    request: BackfillRequest = BTCUSDT_SPOT,
     *,
-    symbol: str = "BTCUSDT",
-    market: Market = Market.SPOT,
     stop_after_pages: int | None = None,
 ) -> list[SavedRange]:
     """Returns the saved range after each page. Stops as Ctrl+C would: right after a page, by an exception."""
@@ -514,9 +487,7 @@ async def _backfill(
 
     async with fake_binance.open_http_client() as http_client:
         with suppress(LoadStoppedError):
-            everything_saved = await backfill_candles(
-                database_session_factory, http_client, symbol=symbol, market=market, show_progress=record_progress
-            )
+            everything_saved = await backfill_candles(database_session_factory, http_client, request, show_progress=record_progress)
             assert everything_saved == (saved_ranges[-1] if saved_ranges else None)
     return saved_ranges
 

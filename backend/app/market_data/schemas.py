@@ -5,6 +5,7 @@ from enum import StrEnum
 from typing import Final
 
 from app.core.time import UtcDateTime
+from app.market_data.models import Market
 
 MINUTE_LENGTH: Final = timedelta(minutes=1)
 
@@ -51,6 +52,15 @@ class TimeframeCandle:
     close: Decimal
     volume: Decimal
     is_complete: bool
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class BackfillRequest:
+    """Which coin's history to load, and how far back."""
+
+    symbol: str
+    market: Market
+    history_length: timedelta
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

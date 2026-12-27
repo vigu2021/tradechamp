@@ -19,7 +19,7 @@ from app.core.config import Settings
 from app.core.db import create_database_engine
 from app.core.time import to_utc
 from app.market_data.models import Candle, Instrument
-from tests.support.fake_binance import FakeBinance, recorded_rows
+from tests.support.fake_binance import FakeBinance, milliseconds, recorded_rows
 from tests.support.helpers import UNREACHABLE_DATABASE_URL, make_test_settings
 
 
@@ -54,6 +54,20 @@ def test_backfill_loads_a_coin_and_shows_how_far_it_got(capsys: pytest.CaptureFi
     saved = "Saved from 2023-05-05 18:00 to 2023-05-05 18:04 UTC."
     assert exit_code == EXIT_OK
     assert capsys.readouterr().out == f"{saved}\nDone. {saved}\n"
+
+
+@pytest.mark.usefixtures("cli_settings", "no_saved_candles")
+def test_backfill_goes_back_five_years(
+    fake_binance: FakeBinance, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One candle a page: it goes on a day before 5 years are full, and stops at the first candle past them."""
+    monkeypatch.setattr("app.market_data.binance_client.MAX_CANDLES_PER_PAGE", 1)
+    newest_row = fake_binance.rows[-1]
+    older_open_times = [to_utc(datetime(2018, 5, day, 18, 4, tzinfo=UTC)) for day in (4, 5, 7)]
+    fake_binance.rows = [*([milliseconds(open_time), *newest_row[1:]] for open_time in older_open_times), newest_row]
+
+    assert main(["backfill", "PEPEUSDT", "spot"]) == EXIT_OK
+    assert capsys.readouterr().out.endswith("Done. Saved from 2018-05-05 18:04 to 2023-05-05 18:04 UTC.\n")
 
 
 @pytest.mark.usefixtures("cli_settings", "no_saved_candles")

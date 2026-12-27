@@ -1,6 +1,7 @@
 """`tradechamp backfill <symbol> <spot|perp>`: load a coin's price history from Binance."""
 
 import argparse
+from datetime import timedelta
 from itertools import count
 from typing import Final
 
@@ -16,9 +17,10 @@ from app.core.errors.codes import AppError
 from app.core.logging import configure_logging
 from app.market_data.errors import SymbolNotTradingError
 from app.market_data.models import Market
-from app.market_data.schemas import SavedRange
+from app.market_data.schemas import BackfillRequest, SavedRange
 from app.market_data.service import backfill_candles
 
+FIVE_YEARS: Final = timedelta(days=5 * 365)
 # About a month of candles, and a line every 13 seconds.
 PAGES_PER_PROGRESS_LINE: Final = 50
 
@@ -61,6 +63,7 @@ class Backfill:
 
 async def _backfill_and_show_progress(settings: Settings, symbol: str, market: Market) -> SavedRange | None:
     """Returns everything saved, or None if there is nothing to save yet."""
+    request = BackfillRequest(symbol=symbol, market=market, history_length=FIVE_YEARS)
     progress_numbers = count()
 
     def show_progress(saved_range: SavedRange) -> None:
@@ -71,7 +74,7 @@ async def _backfill_and_show_progress(settings: Settings, symbol: str, market: M
     try:
         async with httpx2.AsyncClient() as http_client:
             database_session_factory = create_database_session_factory(database_engine)
-            return await backfill_candles(database_session_factory, http_client, symbol=symbol, market=market, show_progress=show_progress)
+            return await backfill_candles(database_session_factory, http_client, request, show_progress=show_progress)
     finally:
         await database_engine.dispose()
 

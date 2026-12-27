@@ -17,22 +17,21 @@ from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data import crud
 from app.market_data.binance_client import BinanceClient
 from app.market_data.models import Instrument, Market
-from app.market_data.schemas import MINUTE_LENGTH, TIMEFRAME_LENGTHS, MinuteCandle, SavedRange, Timeframe, TimeframeCandle
+from app.market_data.schemas import MINUTE_LENGTH, TIMEFRAME_LENGTHS, BackfillRequest, MinuteCandle, SavedRange, Timeframe, TimeframeCandle
 
 MAX_CANDLES_PER_READ: Final = 1000
-FIVE_YEARS: Final = timedelta(days=5 * 365)
 
 
 async def backfill_candles(
     database_session_factory: DatabaseSessionFactory,
     http_client: httpx2.AsyncClient,
+    request: BackfillRequest,
     *,
-    symbol: str,
-    market: Market,
     show_progress: Callable[[SavedRange], None],
 ) -> SavedRange | None:
-    """Load candles from Binance up to now and 5 years back, or to the coin's first one. Returns everything saved, or
-    None if there is nothing to save yet. Calls `show_progress` before it goes on from what is saved, and after every page.
+    """Load candles from Binance up to now and as far back as requested, or to the coin's first one. Returns everything
+    saved, or None if there is nothing to save yet. Calls `show_progress` before it goes on from what is saved, and
+    after every page.
 
     The saved candles always stay one unbroken stretch, so this can stop after any page, and the next run continues
     from its two ends. Anything else that saves candles has to keep it unbroken too, or the hole stays hidden.
@@ -43,11 +42,11 @@ async def backfill_candles(
     binance_client = BinanceClient(http_client)
 
     # Before anything is saved, so a symbol we refuse leaves no instrument behind.
-    normalized_symbol = _normalize_symbol(symbol)
-    await binance_client.check_symbol_is_trading(normalized_symbol, market)
+    normalized_symbol = _normalize_symbol(request.symbol)
+    await binance_client.check_symbol_is_trading(normalized_symbol, request.market)
 
     async with database_session_factory() as database_session:
-        instrument = await find_or_create_instrument(database_session, symbol=normalized_symbol, market=market)
+        instrument = await find_or_create_instrument(database_session, symbol=normalized_symbol, market=request.market)
         saved_range = await crud.select_saved_range(database_session, instrument.id)
         await database_session.commit()
 
@@ -60,7 +59,15 @@ async def backfill_candles(
     show_progress(saved_range)
 
     saved_range = await _load_newer_candles(database_session_factory, binance_client, instrument, saved_range, show_progress)
-    saved_range = await _load_older_candles(database_session_factory, binance_client, instrument, saved_range, show_progress)
+
+    history_start = saved_range.newest_open_time - request.history_length
+    while saved_range.oldest_open_time > history_start:
+        older_candles = await binance_client.fetch_candles_before(instrument.symbol, instrument.market, saved_range.oldest_open_time)
+        if not older_candles:
+            break
+        await _save_page(database_session_factory, instrument, older_candles)
+        saved_range = replace(saved_range, oldest_open_time=older_candles[0].open_time)
+        show_progress(saved_range)
 
     # A full load takes minutes, which are missing by now.
     return await _load_newer_candles(database_session_factory, binance_client, instrument, saved_range, show_progress)
@@ -133,27 +140,6 @@ async def _load_newer_candles(
         await _save_page(database_session_factory, instrument, candles)
         saved_range = replace(saved_range, newest_open_time=candles[-1].open_time)
         show_progress(saved_range)
-
-
-async def _load_older_candles(
-    database_session_factory: DatabaseSessionFactory,
-    binance_client: BinanceClient,
-    instrument: Instrument,
-    saved_range: SavedRange,
-    show_progress: Callable[[SavedRange], None],
-) -> SavedRange:
-    history_start = saved_range.newest_open_time - FIVE_YEARS
-
-    while saved_range.oldest_open_time > history_start:
-        candles = await binance_client.fetch_candles_before(instrument.symbol, instrument.market, saved_range.oldest_open_time)
-        if not candles:
-            return saved_range
-
-        await _save_page(database_session_factory, instrument, candles)
-        saved_range = replace(saved_range, oldest_open_time=candles[0].open_time)
-        show_progress(saved_range)
-
-    return saved_range
 
 
 async def _save_page(database_session_factory: DatabaseSessionFactory, instrument: Instrument, candles: Sequence[MinuteCandle]) -> None:
