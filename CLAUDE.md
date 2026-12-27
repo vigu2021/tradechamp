@@ -11,7 +11,7 @@ Before creating an issue, handing out tasks or making a worktree, read `docs/pla
 - **From the task to an approved spec**, before any code:
   1. Test the facts the design depends on against the real thing: the code, the library, the outside service.
   2. Ask the owner about the decisions that are theirs, one at a time, each with your recommendation. A small task needs only a few.
-  3. Write the spec (`docs/specs/<date>-<task>.md`). Specs and plans stay local: they are gitignored.
+  3. Write the spec (`docs/specs/<date>-<task>.md`). Specs and plans stay local: they are gitignored. The spec shows the shape of the code: each new file with its public functions and types, and a few lines of the main flow. For each big choice, name the simplest version, and why if it isn't the one picked.
   4. One Claude reviewer in a fresh session and one Codex review go over it, at the same time and without seeing each other's findings. Ask for wrong assumptions, cases it misses, and what later tasks need from it.
   5. Apply the proven findings, ask the owner about any new decision they raise, and show the spec with what the reviews changed. Coding starts after the owner's OK.
 - Write a plan (`docs/plans/<date>-<task>.md`) only for big tasks: many files, several sessions, or a tricky order of steps. For small tasks, list the planned commits in chat instead.
