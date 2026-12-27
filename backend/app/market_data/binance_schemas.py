@@ -27,6 +27,10 @@ class ListedSymbol(BaseModel):
 class SymbolList(BaseModel):
     symbols: list[ListedSymbol]
 
+    @property
+    def by_name(self) -> dict[str, ListedSymbol]:
+        return {listed_symbol.symbol: listed_symbol for listed_symbol in self.symbols}
+
 
 class CandleRow(NamedTuple):
     """Binance sends each candle as a list, so the order of these fields matters."""

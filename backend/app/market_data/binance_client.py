@@ -66,8 +66,7 @@ class BinanceClient:
             raise AppError(MarketDataError.SYMBOL_NOT_FOUND)
 
         symbol_list = _read_answer(response, SymbolList)
-        symbols_by_name = {listed_symbol.symbol: listed_symbol for listed_symbol in symbol_list.symbols}
-        found_symbol = symbols_by_name.get(symbol)
+        found_symbol = symbol_list.by_name.get(symbol)
         if found_symbol is None:
             raise AppError(MarketDataError.SYMBOL_NOT_FOUND)
 
