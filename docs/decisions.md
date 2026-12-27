@@ -1,8 +1,8 @@
 # Decisions
 
-What later tasks can rely on, and why. A decision explained elsewhere isn't repeated: tables and keys are in `database.md`, code structure and imports in `backend/CLAUDE.md` and `web/CLAUDE.md`. Where an old spec disagrees with these files, these files win.
+What later tasks can rely on, and why. How each part works is in the READMEs, `database.md` and the `CLAUDE.md` files; this is the short list of what was chosen. Where an old spec or issue disagrees, this list wins.
 
-Add a decision when the task that settles it is built. If one changes, edit its line: Git keeps the old one. This repo is public, so ask the owner before adding a plan that isn't built or in a GitHub issue yet.
+Only what is built or in a GitHub issue goes here, because this repo is public. If a decision changes, edit its line: Git keeps the old one.
 
 ## The product
 
@@ -11,13 +11,13 @@ Add a decision when the task that settles it is built. If one changes, edit its 
 
 ## Market data
 
-- **Binance only, called directly** (#42), spot and USD-M futures. Its prices arrive as text and stay exact. All code that talks to it is in `market_data/binance/`.
-- **History is 5 years of 1-minute candles**, or everything Binance has for a newer coin (#40).
-- **A coin's saved candles have no gaps of our own** (#42): loading only goes forwards, from the newest saved candle. Anything that saves candles must keep this, because a minute skipped once is never looked for again. Minutes that Binance itself lacks stay missing.
-- **A candle is saved 60 seconds after it ends** (#42), by Binance's clock. Binance can still change one just after its end, and a saved candle is never overwritten.
-- **Only coins with the status `TRADING` load** (#42). Other coins keep the candles they have.
-- **Live candles run in their own process**, separate from the API (#40, built in #45).
-- **The chart asks the API for new candles** every few seconds (#40, built in #43).
+- **Binance only, called directly** (PR #53): spot and USD-M perpetual futures (`perp`), no dated futures. Its prices arrive as text and stay exact.
+- **A coin's first load goes back 5 years**, or to its first candle if it is newer (#40).
+- **A coin's saved candles have no gaps of our own** (PR #53): loading only goes forwards, from the newest saved candle. Anything that saves candles must keep this, because a minute skipped once is never looked for again. Minutes that Binance itself lacks stay missing.
+- **A candle is saved at least 60 seconds after it ends** (PR #53), by Binance's clock. Binance can still change one just after its end, and a saved candle is never overwritten. #45 may shorten the wait.
+- **Only coins with the status `TRADING` load** (PR #53). Other coins keep the candles they have.
+- **Live candles will run in their own process**, separate from the API (#40; not built yet, planned in #45).
+- **The chart will ask the API for new candles** every few seconds (#40; not built yet, planned in #43).
 
 ## Web
 

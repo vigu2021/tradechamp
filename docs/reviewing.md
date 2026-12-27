@@ -1,6 +1,6 @@
 # Reviewing a branch
 
-**Read first:** the spec, `CODING_STANDARDS.md`, the root `CLAUDE.md`, and the `CLAUDE.md` of each folder the change touches. The owner's decisions in the spec are settled: challenge one only with a concrete failure.
+**Read first:** the spec, `docs/decisions.md`, `CODING_STANDARDS.md`, the root `CLAUDE.md`, and the `CLAUDE.md` of each folder the change touches. The owner's decisions in the spec are settled: challenge one only with a concrete failure.
 
 **Look for:**
 
