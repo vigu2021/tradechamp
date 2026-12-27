@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import DatabaseSessionFactory
 from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data import crud
-from app.market_data.binance_client import BinanceClient
+from app.market_data.binance.client import BinanceClient
 from app.market_data.models import Instrument, Market
 from app.market_data.schemas import MINUTE_LENGTH, TIMEFRAME_LENGTHS, BackfillRequest, MinuteCandle, SavedRange, Timeframe, TimeframeCandle
 

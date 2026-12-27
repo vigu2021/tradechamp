@@ -34,7 +34,7 @@ class LoadStoppedError(Exception):
 
 @pytest.fixture(autouse=True)
 def small_pages(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("app.market_data.binance_client.MAX_CANDLES_PER_PAGE", 10)
+    monkeypatch.setattr("app.market_data.binance.client.MAX_CANDLES_PER_PAGE", 10)
 
 
 @pytest.mark.parametrize("market", list(Market))

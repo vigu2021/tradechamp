@@ -8,7 +8,7 @@ import pytest
 
 from app.core.errors.codes import AppError
 from app.core.time import UNIX_EPOCH, to_utc
-from app.market_data.binance_client import BinanceClient
+from app.market_data.binance.client import BinanceClient
 from app.market_data.errors import MarketDataError
 from app.market_data.models import Market
 from app.market_data.schemas import MinuteCandle
