@@ -1,6 +1,6 @@
 """Ask Binance for its symbols, its time and 1-minute candles, within its limits.
 
-Its answers are described in `schemas.py` next to it. No other file knows how Binance works.
+Its answers are described in `answers.py` next to it. No other file knows how Binance works.
 """
 
 import math

@@ -75,6 +75,8 @@ IMPORTS_OF_ANOTHER_FEATURES_CRUD: Final = [
         ("app/signals/crud.py", "from app.signals.engine.schemas import SignalResponse", "use the feature's types.py or models.py"),
         ("app/signals/service.py", "from app.signals.jobs import crud", "let the CLI or a worker run the job"),
         ("app/signals/engine/crud.py", "from app.signals.errors import SignalError", "may import"),
+        ("app/signals/service.py", "from app.users.engine.service import run", "may import"),
+        ("app/signals/dependencies.py", "from app.signals.dependencies import crud", "let the feature's service.py run the query"),
         ("app/signals/service.py", "import app.auth.service", "write `from app.auth import service`"),
         ("app/signals/service.py", "import app.signals.crud", "write `from app.signals import crud`"),
         ("app/signals/service.py", "import app.core.db", "write `from app.core import db`"),
