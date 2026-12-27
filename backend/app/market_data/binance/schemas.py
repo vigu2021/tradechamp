@@ -1,4 +1,7 @@
-"""What Binance's answers look like. Pydantic refuses one in another format, and ignores the fields we don't name."""
+"""What Binance's answers look like. Pydantic refuses one in another format.
+
+It ignores fields we don't name, except in a candle: that is a list, and has to have exactly these fields.
+"""
 
 from typing import Annotated, NamedTuple
 
@@ -42,10 +45,10 @@ class CandleRow(NamedTuple):
     close: DecimalText
     volume: DecimalText
     close_time_milliseconds: int
-    volume_in_usdt: str
+    quote_volume: str
     trade_count: int
     taker_buy_volume: str
-    taker_buy_volume_in_usdt: str
+    taker_buy_quote_volume: str
     unused: str
 
 

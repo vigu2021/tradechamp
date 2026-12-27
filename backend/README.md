@@ -121,12 +121,12 @@ uv run tradechamp backfill BTCUSDT spot
 
 - A full load takes about 11 minutes and 330 MB. A line shows how far it got, about every 13 seconds.
 - Stop it whenever you like (Ctrl+C) and run the same command again: it continues after the newest saved candle. A finished load only catches up.
-- It goes from 5 years ago towards now, so a new coin has no recent candles until its first load is done. It stops at the minute it was started; run it again for the minutes since.
+- It goes from 5 years ago towards now, so a new coin has no recent candles until its first load is done. It loads up to the moment it was started; run it again for the minutes since.
 - Only symbols with the status `TRADING` on Binance load. If one stops trading, its saved candles stay.
 - A candle is saved once it ended 60 seconds ago by Binance's clock, since Binance can still change it just after its end.
 - Told to slow down, or if Binance fails, it waits and retries up to 5 times. If it still stops, run it again later.
 - Run one load at a time per market: two on `perp` use up Binance's whole request limit.
-- Exit codes: `0` up to date, `1` refused by Binance or a database problem, `2` bad arguments, `130` Ctrl+C.
+- Exit codes: `0` loaded up to the moment it was started, `1` refused by Binance or a database problem, `2` bad arguments, `130` Ctrl+C.
 
 The saved candles of an instrument are always one unbroken stretch, except for minutes Binance itself is missing. The load relies on that: it only looks at the newest one to know what is left. So any other code that saves candles must keep it.
 

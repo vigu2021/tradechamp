@@ -51,13 +51,11 @@ async def backfill_candles(
         await database_session.commit()
 
     # Asked once, before the first page, so no page can hold a candle that is still being built.
-    last_finished_open_time = await binance_client.fetch_last_finished_open_time(instrument.market)
+    last_finished_open_time = await binance_client.fetch_last_finished_open_time(request.market)
     next_open_time = request.start if saved_range is None else saved_range.newest_open_time + MINUTE_LENGTH
 
     while next_open_time <= last_finished_open_time:
-        candles = await binance_client.fetch_candles(
-            instrument.symbol, instrument.market, start=next_open_time, end=last_finished_open_time
-        )
+        candles = await binance_client.fetch_candles(normalized_symbol, request.market, start=next_open_time, end=last_finished_open_time)
         if not candles:
             break
 

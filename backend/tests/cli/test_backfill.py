@@ -13,6 +13,7 @@ import httpx2
 import pytest
 from pydantic import SecretStr
 from sqlalchemy import delete
+from sqlalchemy.exc import ProgrammingError
 
 from app.cli.command import EXIT_BAD_INPUT, EXIT_FAILED, EXIT_INTERRUPTED, EXIT_OK
 from app.cli.main import main
@@ -133,6 +134,19 @@ def test_backfill_says_when_postgres_is_unreachable(
 
     assert main(["backfill", "PEPEUSDT", "spot"]) == EXIT_FAILED
     assert capsys.readouterr().err.startswith("Couldn't reach Postgres")
+
+
+@pytest.mark.usefixtures("cli_settings", "fake_binance")
+def test_backfill_logs_any_other_database_error(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    async def fail_in_postgres(*_arguments: object, **_options: object) -> None:
+        raise ProgrammingError(None, None, Exception("no such table"))
+
+    monkeypatch.setattr("app.cli.backfill.backfill_candles", fail_in_postgres)
+
+    assert main(["backfill", "PEPEUSDT", "spot"]) == EXIT_FAILED
+    printed = capsys.readouterr()
+    assert "Stopped because of a database error" in printed.err
+    assert "backfill_failed" in printed.out + printed.err
 
 
 def test_backfill_refuses_an_unknown_market() -> None:

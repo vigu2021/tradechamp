@@ -49,7 +49,7 @@ log = structlog.get_logger()
 class BinanceClient:
     """Spaces out its requests, so everything in a process that calls Binance should share one.
 
-    Every method takes a normalized symbol, and raises `AppError(MarketDataError.EXCHANGE_UNAVAILABLE)` if Binance gives
+    A symbol has to be normalized. Every method raises `AppError(MarketDataError.EXCHANGE_UNAVAILABLE)` if Binance gives
     no usable answer. Candles come oldest first, at most `MAX_CANDLES_PER_PAGE` at once.
     """
 
@@ -79,7 +79,10 @@ class BinanceClient:
             raise AppError(MarketDataError.SYMBOL_NOT_TRADING)
 
     async def fetch_last_finished_open_time(self, market: Market) -> UtcDateTime:
-        """When the newest candle opened that is finished, by Binance's clock, and won't change any more."""
+        """When the newest candle opened that is finished, by Binance's clock, and won't change any more.
+
+        At 14:21:35 that is 14:19: the candle of 14:20 ended only 35 seconds ago.
+        """
         response = await self._get(f"{BASE_URLS[market]}/time", {})
         clock = _read_answer(response, Clock)
 
