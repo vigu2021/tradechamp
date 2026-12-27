@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data.models import Candle, Instrument, Market
-from app.market_data.schemas import MINUTE_LENGTH, MinuteCandle, TimeframeCandle
+from app.market_data.schemas import MINUTE_LENGTH, MinuteCandle, SavedRange, TimeframeCandle
 
 
 async def insert_instrument_unless_it_exists(database_session: AsyncSession, *, symbol: str, market: Market) -> Instrument | None:
@@ -38,6 +38,16 @@ async def insert_candles_unless_they_exist(database_session: AsyncSession, instr
     new_rows = [{"instrument_id": instrument_id, **asdict(candle)} for candle in candles]
 
     await database_session.execute(statement, new_rows)
+
+
+async def select_saved_range(database_session: AsyncSession, instrument_id: int) -> SavedRange | None:
+    statement = select(func.min(Candle.open_time), func.max(Candle.open_time)).where(Candle.instrument_id == instrument_id)
+    rows = await database_session.execute(statement)
+    oldest_open_time, newest_open_time = rows.one()
+
+    if oldest_open_time is None or newest_open_time is None:
+        return None
+    return SavedRange(oldest_open_time=oldest_open_time, newest_open_time=newest_open_time)
 
 
 async def select_timeframe_candles(

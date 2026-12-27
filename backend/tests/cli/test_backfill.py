@@ -1,0 +1,130 @@
+"""`tradechamp backfill`, run through `main` against a stand-in for Binance.
+
+These tests are not async: `main` starts its own event loop. They commit for real, so what they save is deleted before
+and after.
+"""
+
+from collections.abc import Iterator
+from datetime import UTC, datetime
+
+import anyio
+import httpx2
+import pytest
+from pydantic import SecretStr
+from sqlalchemy import delete, select
+
+from app.cli.command import EXIT_BAD_INPUT, EXIT_FAILED, EXIT_INTERRUPTED, EXIT_OK
+from app.cli.main import main
+from app.core.config import Settings
+from app.core.db import create_database_engine
+from app.core.time import to_utc
+from app.market_data.models import Candle, Instrument
+from tests.support.fake_binance import FakeBinance, recorded_rows
+from tests.support.helpers import UNREACHABLE_DATABASE_URL, make_test_settings
+
+
+@pytest.fixture
+def cli_settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
+    test_settings = make_test_settings()
+    monkeypatch.setattr("app.cli.backfill.get_settings", lambda: test_settings)
+    return test_settings
+
+
+@pytest.fixture
+def fake_binance(monkeypatch: pytest.MonkeyPatch) -> FakeBinance:
+    """PEPEUSDT on spot, 5 minutes and a bit after it was listed at 18:00: all 5 candles are finished."""
+    binance = FakeBinance(rows=recorded_rows("pepeusdt_spot_first_minutes.json"), now=to_utc(datetime(2023, 5, 5, 18, 6, tzinfo=UTC)))
+    http_client = binance.open_http_client()
+    monkeypatch.setattr("app.cli.backfill.httpx2.AsyncClient", lambda: http_client)
+    monkeypatch.setattr("app.market_data.binance.SECONDS_BETWEEN_REQUESTS", 0)
+    return binance
+
+
+@pytest.fixture(autouse=True)
+def no_saved_candles(migrated_test_database_url: SecretStr) -> Iterator[None]:
+    anyio.run(_delete_pepe, migrated_test_database_url)
+    yield
+    anyio.run(_delete_pepe, migrated_test_database_url)
+
+
+@pytest.mark.usefixtures("cli_settings", "fake_binance")
+def test_backfill_loads_a_coin_and_shows_how_far_it_got(capsys: pytest.CaptureFixture[str]) -> None:
+    exit_code = main(["backfill", "pepeusdt", "spot"])
+
+    saved = "Saved from 2023-05-05 18:00 to 2023-05-05 18:04 UTC."
+    assert exit_code == EXIT_OK
+    assert capsys.readouterr().out == f"{saved}\nDone. {saved}\n"
+
+
+@pytest.mark.usefixtures("cli_settings")
+def test_backfill_says_when_there_is_nothing_to_save_yet(fake_binance: FakeBinance, capsys: pytest.CaptureFixture[str]) -> None:
+    fake_binance.now = to_utc(datetime(2023, 5, 5, 18, 0, tzinfo=UTC))
+
+    assert main(["backfill", "PEPEUSDT", "spot"]) == EXIT_OK
+    assert capsys.readouterr().out == "Binance has no finished candles for it yet.\n"
+
+
+@pytest.mark.usefixtures("cli_settings", "fake_binance")
+@pytest.mark.parametrize(
+    ("symbol", "message"),
+    [("NOPEUSDT", "Binance has no such symbol on this market."), ("bttusdt", "BTTUSDT isn't trading on Binance (status: BREAK).")],
+    ids=["unknown", "not trading"],
+)
+def test_backfill_refuses_a_symbol(capsys: pytest.CaptureFixture[str], symbol: str, message: str) -> None:
+    assert main(["backfill", symbol, "spot"]) == EXIT_FAILED
+    assert capsys.readouterr().err.strip() == message
+
+
+@pytest.mark.usefixtures("cli_settings")
+def test_backfill_says_when_to_try_again(fake_binance: FakeBinance, capsys: pytest.CaptureFixture[str]) -> None:
+    fake_binance.failures = [httpx2.Response(418, headers={"Retry-After": "300"})]
+
+    assert main(["backfill", "PEPEUSDT", "spot"]) == EXIT_FAILED
+    assert capsys.readouterr().err.rstrip().endswith("Binance refuses our requests for now. Try again in 300 seconds.")
+
+
+@pytest.mark.usefixtures("cli_settings")
+def test_backfill_names_an_impossible_candle(fake_binance: FakeBinance, capsys: pytest.CaptureFixture[str]) -> None:
+    fake_binance.rows[2][2] = "0.00000001"
+
+    assert main(["backfill", "PEPEUSDT", "spot"]) == EXIT_FAILED
+    assert "candle of 2023-05-05 18:02 UTC is impossible" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("cli_settings")
+def test_backfill_stops_quietly_on_ctrl_c(fake_binance: FakeBinance) -> None:
+    def press_ctrl_c(_request: httpx2.Request) -> None:
+        raise KeyboardInterrupt
+
+    fake_binance.before_answering = press_ctrl_c
+
+    assert main(["backfill", "PEPEUSDT", "spot"]) == EXIT_INTERRUPTED
+
+
+@pytest.mark.usefixtures("fake_binance")
+def test_backfill_says_when_postgres_is_unreachable(
+    cli_settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    unreachable_settings = cli_settings.model_copy(update={"database_url": UNREACHABLE_DATABASE_URL})
+    monkeypatch.setattr("app.cli.backfill.get_settings", lambda: unreachable_settings)
+
+    assert main(["backfill", "PEPEUSDT", "spot"]) == EXIT_FAILED
+    assert capsys.readouterr().err.startswith("Couldn't reach Postgres")
+
+
+def test_backfill_refuses_an_unknown_market() -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(["backfill", "BTCUSDT", "futures"])
+
+    assert exited.value.code == EXIT_BAD_INPUT
+
+
+async def _delete_pepe(database_url: SecretStr) -> None:
+    pepe_ids = select(Instrument.id).where(Instrument.symbol == "PEPEUSDT")
+    database_engine = create_database_engine(database_url)
+    try:
+        async with database_engine.begin() as connection:
+            await connection.execute(delete(Candle).where(Candle.instrument_id.in_(pepe_ids)))
+            await connection.execute(delete(Instrument).where(Instrument.symbol == "PEPEUSDT"))
+    finally:
+        await database_engine.dispose()

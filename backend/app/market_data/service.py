@@ -1,21 +1,38 @@
-"""Save and read candles, the one way for every feature. Every function takes the caller's session and never commits."""
+"""Load, save and read candles, the one way for every feature.
 
-from collections.abc import Sequence
+Every function takes the caller's session and never commits, except `backfill_last_five_years`, a whole job of its own.
+"""
+
+from collections.abc import AsyncIterator, Sequence
 from datetime import timedelta
 from typing import Final
 
+import httpx2
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.db import DatabaseSessionFactory
 from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data import crud
+from app.market_data.backfill import backfill_candles
+from app.market_data.binance import BinanceClient
 from app.market_data.models import Instrument, Market
-from app.market_data.schemas import MINUTE_LENGTH, TIMEFRAME_LENGTHS, MinuteCandle, Timeframe, TimeframeCandle
+from app.market_data.schemas import MINUTE_LENGTH, TIMEFRAME_LENGTHS, MinuteCandle, SavedRange, Timeframe, TimeframeCandle
 
 MAX_CANDLES_PER_READ: Final = 1000
+FIVE_YEARS: Final = timedelta(days=5 * 365)
+
+
+def backfill_last_five_years(
+    database_session_factory: DatabaseSessionFactory, http_client: httpx2.AsyncClient, *, symbol: str, market: Market
+) -> AsyncIterator[SavedRange]:
+    """Load what is missing of the last 5 years: see `backfill_candles` for what it gives and raises."""
+    return backfill_candles(
+        database_session_factory, BinanceClient(http_client), symbol=_normalize_symbol(symbol), market=market, history_length=FIVE_YEARS
+    )
 
 
 async def find_or_create_instrument(database_session: AsyncSession, *, symbol: str, market: Market) -> Instrument:
-    normalized_symbol = symbol.strip().upper()
+    normalized_symbol = _normalize_symbol(symbol)
     created_instrument = await crud.insert_instrument_unless_it_exists(database_session, symbol=normalized_symbol, market=market)
     if created_instrument is not None:
         return created_instrument
@@ -62,6 +79,10 @@ async def read_candles(
     return await crud.select_timeframe_candles(
         database_session, instrument_id, timeframe_length=timeframe_length, start=oldest_candle_open_time, end=end
     )
+
+
+def _normalize_symbol(symbol: str) -> str:
+    return symbol.strip().upper()
 
 
 def _round_down_to_interval(moment: UtcDateTime, interval: timedelta) -> UtcDateTime:

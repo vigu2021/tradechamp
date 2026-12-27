@@ -51,3 +51,19 @@ class TimeframeCandle:
     close: Decimal
     volume: Decimal
     is_complete: bool
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SavedRange:
+    """The saved candles of an instrument are one unbroken stretch, so its two ends say what is left to load."""
+
+    oldest_open_time: UtcDateTime
+    newest_open_time: UtcDateTime
+
+
+class ImpossibleCandleError(Exception):
+    """The database refused a candle, such as one with its high below its close."""
+
+    def __init__(self, open_time: UtcDateTime) -> None:
+        self.open_time = open_time
+        super().__init__(f"impossible candle at {open_time}")

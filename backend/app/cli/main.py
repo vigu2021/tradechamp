@@ -1,15 +1,16 @@
-"""The `tradechamp` command, for jobs run by hand: `uv run tradechamp create-admin <email>`, `uv run tradechamp export-openapi`."""
+"""The `tradechamp` command, for jobs run by hand, such as `uv run tradechamp create-admin <email>`."""
 
 import argparse
 import sys
 from collections.abc import Sequence
 from typing import Final
 
+from app.cli.backfill import Backfill
 from app.cli.command import EXIT_INTERRUPTED, Command
 from app.cli.create_admin import CreateAdmin
 from app.cli.export_openapi import ExportOpenapi
 
-COMMANDS: Final[tuple[Command, ...]] = (CreateAdmin(), ExportOpenapi())
+COMMANDS: Final[tuple[Command, ...]] = (Backfill(), CreateAdmin(), ExportOpenapi())
 
 
 def main(argv: Sequence[str] | None = None) -> int:
