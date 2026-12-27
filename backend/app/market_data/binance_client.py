@@ -102,24 +102,17 @@ class BinanceClient:
         """Returns the first answer that trying again wouldn't change, which can be a refusal."""
         # One request and its retries at a time, so nobody asks while another caller was told to slow down.
         async with self._request_lock:
-            remaining_waits = iter(RETRY_WAITS_SECONDS)
-
-            while True:
+            # One try more than there are waits: nothing is left to wait for after the last one.
+            for usual_wait_seconds in (*RETRY_WAITS_SECONDS, 0):
                 response = await self._get_unless_connection_fails(url, query)
                 if response is not None and not _is_temporary_failure(response):
                     return response
 
                 requested_wait_seconds = None if response is None else _requested_wait_seconds(response)
-                if requested_wait_seconds is not None:
-                    self._pause_requests(requested_wait_seconds)
+                self._pause_requests(usual_wait_seconds if requested_wait_seconds is None else requested_wait_seconds)
 
-                usual_wait_seconds = next(remaining_waits, None)
-                if usual_wait_seconds is None:
-                    log.error("binance_unavailable", requested_wait_seconds=requested_wait_seconds)
-                    raise AppError(MarketDataError.EXCHANGE_UNAVAILABLE, retry_after_seconds=requested_wait_seconds)
-
-                if requested_wait_seconds is None:
-                    self._pause_requests(usual_wait_seconds)
+            log.error("binance_unavailable", requested_wait_seconds=requested_wait_seconds)
+            raise AppError(MarketDataError.EXCHANGE_UNAVAILABLE, retry_after_seconds=requested_wait_seconds)
 
     async def _get_unless_connection_fails(self, url: str, query: Mapping[str, str | int]) -> httpx2.Response | None:
         await self._wait_for_turn()
