@@ -71,7 +71,7 @@ export function ChartStatus({
       >
         {status === "loading" && "Loading..."}
       </output>
-      <output className="pointer-events-none absolute bottom-16 left-3 z-10 flex flex-col items-start gap-1.5 text-sm">
+      <output className="pointer-events-none absolute bottom-24 left-3 z-10 flex flex-col items-start gap-1.5 text-sm md:bottom-10">
         {isOldestVisible && (
           <Note>History starts {formatDay(oldestOpenTime, timeframe)}</Note>
         )}

@@ -241,6 +241,8 @@ export class ChartCanvas {
         textColor: color("soft"),
         fontFamily,
         fontSize: 12,
+        // The licence allows this because the coin list has TradingView's notice and link.
+        attributionLogo: false,
       },
       grid: {
         vertLines: { color: color("panel") },

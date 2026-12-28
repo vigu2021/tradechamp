@@ -220,6 +220,18 @@ describe("using it", () => {
     expect(screen.getByRole("heading", { name: /ETH\/USDT/ })).toBeTruthy();
   });
 
+  it("shows the notice and link TradingView's licence asks for", async () => {
+    await openPage("/chart");
+    await press("/");
+
+    const list = within(screen.getByRole("dialog"));
+
+    expect(list.getByText(/Copyright \(c\) 2025 TradingView/)).toBeTruthy();
+    expect(list.getByRole("link").getAttribute("href")).toBe(
+      "https://www.tradingview.com/",
+    );
+  });
+
   it("lists futures apart from spot", async () => {
     await openPage("/chart");
     await press("/");
