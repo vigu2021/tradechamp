@@ -45,11 +45,17 @@ vi.mock("next/navigation", () => ({
 const NOW = Date.parse("2026-12-28T06:18:30Z");
 const HOUR = 60 * MINUTE_MS;
 const REFRESH_MS = 5000;
+const REST_MS = 200;
 const btc = instrument();
 const eth = instrument({ id: 2, symbol: "ETHUSDT", lastPrice: "2500.1" });
 const btcPerp = instrument({ id: 3, market: "perp" });
 
+/** Next.js can take a while to report a changed address. */
+let addressDelayMs: number;
+let reportedAddress: string;
+
 beforeEach(() => {
+  addressDelayMs = 0;
   vi.useFakeTimers({ now: NOW });
   vi.stubEnv("TZ", "UTC");
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
@@ -100,6 +106,21 @@ describe("what it says", () => {
 
     expect(screen.getByText("No candles yet for BTC/USDT.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Go to a date" })).toBeNull();
+  });
+
+  it("nothing of the last coin about one without candles, until it has some", async () => {
+    const newCoin = { ...eth, history: null, lastPrice: null };
+    await openPage("/chart", [btc, newCoin]);
+    await press("/");
+    await click("ETH/USDT", screen.getByRole("dialog"));
+    expect(document.title).toBe("ETH/USDT");
+    expect(readValues()).toBe("No candles");
+
+    vi.mocked(listInstruments).mockImplementation(async () => [btc, eth]);
+    await wait(REFRESH_MS);
+
+    expect(document.title).toBe("2,500.1 ETH/USDT");
+    expect(readValues()).toContain("close 101.5");
   });
 
   it("when the API can't be reached, until it can", async () => {
@@ -261,6 +282,104 @@ describe("using it", () => {
     expect(window.location.search).not.toContain("from=");
   });
 
+  it("starts Go to at the left edge at the newest candles too", async () => {
+    await openPage("/chart");
+    await click("Go to a date");
+
+    const from = screen.getByLabelText<HTMLInputElement>("From");
+
+    // 100 candles of an hour back.
+    expect(from.value).toBe("2026-12-24");
+    expect(from.required).toBe(true);
+    expect(from.min).toBe("2022-01-01");
+  });
+
+  it("writes the place in the address once the chart stands still", async () => {
+    await openPage("/chart");
+    await press("PageUp");
+    expect(window.location.search).not.toContain("from=");
+
+    await wait(REST_MS);
+
+    expect(window.location.search).toMatch(/from=2026-12-2\dT\d\d:00Z/);
+  });
+
+  it("keeps the place it has moved to when switching before it stands still", async () => {
+    await openPage("/chart?coin=BTCUSDT&market=spot&from=2025-03-10T00:00Z");
+    await press("PageUp");
+
+    await press("5");
+
+    expect(window.location.search).toContain(
+      "timeframe=4h&from=2025-03-05T20:00Z",
+    );
+  });
+
+  it("doesn't leave an old date in the address", async () => {
+    await openPage("/chart");
+    await goTo("2024-08-05");
+    expect(window.location.search).toContain("from=2024-08-05T00:00Z");
+
+    await press("End");
+    await wait(REST_MS);
+
+    expect(window.location.search).not.toContain("from=");
+  });
+
+  it("isn't pulled back when Next.js reports an old address late", async () => {
+    await openPage("/chart?coin=BTCUSDT&market=spot&from=2025-03-10T00:00Z");
+    addressDelayMs = 100;
+    await press("PageUp");
+    await wait(REST_MS);
+    await press("PageUp");
+
+    await wait(3 * REST_MS);
+
+    // Two screens of 100 hours back, not one.
+    expect(window.location.search).toContain("from=2025-03-01T16:00Z");
+  });
+
+  it("makes a step for Back of a coin or a date, not of a timeframe", async () => {
+    await openPage("/chart?coin=BTCUSDT&market=spot&timeframe=1h");
+    const stepsBefore = window.history.length;
+
+    await press("6");
+    expect(window.history.length).toBe(stepsBefore);
+
+    await goTo("2024-08-05");
+    expect(window.history.length).toBe(stepsBefore + 1);
+
+    await click("Latest →");
+    expect(window.history.length).toBe(stepsBefore + 1);
+
+    await press("/");
+    await click("ETH/USDT", screen.getByRole("dialog"));
+    expect(window.history.length).toBe(stepsBefore + 2);
+  });
+
+  it("goes back to the date before", async () => {
+    await openPage("/chart?coin=BTCUSDT&market=spot&from=2025-03-10T00:00Z");
+    const values = readValues();
+    await goTo("2024-08-05");
+    expect(readValues()).not.toBe(values);
+
+    goToAddress(
+      "/chart?coin=BTCUSDT&market=spot&timeframe=1h&from=2025-03-10T00:00Z",
+    );
+    await wait(0);
+
+    expect(readValues()).toBe(values);
+  });
+
+  it("leaves the browser's own shortcuts alone", async () => {
+    await openPage("/chart");
+
+    fireEvent.keyDown(document.body, { key: "6", ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: "6", metaKey: true });
+
+    expect(window.location.search).toContain("timeframe=1h");
+  });
+
   it("leaves the keys alone while a dialog is open", async () => {
     await openPage("/chart");
     await press("/");
@@ -295,6 +414,7 @@ async function openPage(
     vi.mocked(listInstruments).mockImplementation(async () => instruments);
   }
   goToAddress(address);
+  reportedAddress = window.location.search;
   renderWithQueryClient(<ChartScreen />);
   await wait(0);
 }
@@ -311,6 +431,12 @@ async function click(name: string, inside = document.body): Promise<void> {
 async function press(key: string): Promise<void> {
   fireEvent.keyDown(document.body, { key });
   await wait(0);
+}
+
+async function goTo(day: string): Promise<void> {
+  await click("Go to a date");
+  fireEvent.change(screen.getByLabelText("From"), { target: { value: day } });
+  await click("Go");
 }
 
 /** The candle a screen reader reads. */
@@ -342,21 +468,32 @@ function candlesAreSaved({ failBefore = 0 } = {}): void {
 
 /** Next.js makes `useSearchParams` follow `window.history`. So does this. */
 function useAddress(): string {
-  return useSyncExternalStore(
-    (onChange) => {
-      const { pushState, replaceState } = window.history;
-      window.history.pushState = (...step) => {
-        pushState.apply(window.history, step);
-        onChange();
-      };
-      window.history.replaceState = (...step) => {
-        replaceState.apply(window.history, step);
-        onChange();
-      };
-      return () => Object.assign(window.history, { pushState, replaceState });
-    },
-    () => window.location.search,
-  );
+  return useSyncExternalStore(followAddress, () => reportedAddress);
+}
+
+function followAddress(onChange: () => void): () => void {
+  const { pushState, replaceState } = window.history;
+  const report = () => {
+    const address = window.location.search;
+    const tell = () => {
+      reportedAddress = address;
+      onChange();
+    };
+    if (addressDelayMs === 0) {
+      tell();
+    } else {
+      setTimeout(tell, addressDelayMs);
+    }
+  };
+  window.history.pushState = (...step) => {
+    pushState.apply(window.history, step);
+    report();
+  };
+  window.history.replaceState = (...step) => {
+    replaceState.apply(window.history, step);
+    report();
+  };
+  return () => Object.assign(window.history, { pushState, replaceState });
 }
 
 function goToAddress(address: string): void {

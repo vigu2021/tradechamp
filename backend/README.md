@@ -123,6 +123,7 @@ uv run tradechamp backfill BTCUSDT spot
 - Stop it whenever you like (Ctrl+C) and run the same command again: it continues after the newest saved candle. A finished load only catches up.
 - It goes from 5 years ago towards now, so a new coin has no recent candles until its first load is done. It loads up to the last candle that was finished when it started; run it again for the minutes since.
 - Only symbols with the status `TRADING` on Binance load. If one stops trading, its saved candles stay.
+- Two routes read it, both only for logged-in users: `GET /market-data/instruments` lists the active coins with their latest price, and `GET /market-data/instruments/{instrument_id}/candles` gives up to 1000 candles in any timeframe.
 - A candle is saved once it ended 60 seconds ago by Binance's clock, since Binance can still change it just after its end.
 - Told to slow down, or if Binance fails, it waits and retries up to 5 times. If it still stops, run it again later.
 - Run one load at a time per market: two on `perp` use up Binance's whole request limit.
@@ -186,7 +187,7 @@ backend/
 ├── tests/              # pytest tests, mirroring app/
 │   ├── conftest.py     # fixtures: `client` (async HTTP client), the test database and Valkey
 │   ├── architecture/   # rules about the code itself, such as imports, database use and logins
-│   ├── e2e/            # reset.py: empties the browser tests' stores and adds their account
+│   ├── e2e/            # reset.py: empties the browser tests' stores and adds their account and a coin with candles
 │   ├── migrations/     # migrations run up and down, and match the models
 │   └── support/        # shared test values and assertions, and routes only the tests have
 ├── pyproject.toml      # dependencies and tool settings

@@ -29,8 +29,10 @@ const SECOND_MS = 1000;
 export const MAX_CANDLE_WIDTH = 60;
 /** Adding this many one by one is quicker than drawing everything again. */
 const MAX_SINGLE_UPDATES = 10;
-/** The library ignores the smallest candle width while both ends are closed, so the right one opens before that. */
+/** The library ignores the smallest candle width while both ends are closed, so the farther one opens before that. */
 const NEARLY_SMALLEST = 1.3;
+/** The library's development build refuses values above 90 trillion, and PEPE trades more in a day. Only the bars' height uses it. */
+const VOLUME_UNIT = 1_000_000;
 const VOLUME_HEIGHT = 0.18;
 const FAINT = "38";
 
@@ -40,6 +42,8 @@ export type VisibleRange = { from: number; to: number };
 export type CanvasEvents = {
   /** What is on screen changed, by hand or because candles were added. At most once per frame. */
   onView: () => void;
+  /** Instead of `onView`, when the chart got wider or narrower. */
+  onResize: () => void;
   /** The pointer is on the candle that opened then, or left the chart. */
   onPoint: (openTime: number | null) => void;
   onRelease: () => void;
@@ -66,6 +70,7 @@ export class ChartCanvas {
   private rules: CanvasRules | null = null;
   private frame: number | null = null;
   private afterFrame: (() => void)[] = [];
+  private outerWidth: number | null = null;
   private isHeld = false;
   private isPointedByCode = false;
 
@@ -127,8 +132,10 @@ export class ChartCanvas {
     return this.isHeld;
   }
 
+  /** The library counts from the middle of the first candle to the middle of the last one, we from edge to edge. */
   get visibleRange(): VisibleRange | null {
-    return this.chart.timeScale().getVisibleLogicalRange();
+    const range = this.chart.timeScale().getVisibleLogicalRange();
+    return range && { from: range.from - 0.5, to: range.to + 0.5 };
   }
 
   /** Resolves once the library has moved to the last range it was given: until then, it forgets it if candles change. */
@@ -161,7 +168,7 @@ export class ChartCanvas {
         shiftVisibleRangeOnNewBar: rules.isFollowingNewest,
       });
     }
-    this.updateRightEnd();
+    this.updateEnds();
   }
 
   /** Draw something else: another coin, timeframe or time. */
@@ -207,8 +214,10 @@ export class ChartCanvas {
     }
   }
 
-  moveTo(range: VisibleRange): void {
-    this.chart.timeScale().setVisibleLogicalRange(range);
+  moveTo({ from, to }: VisibleRange): void {
+    this.chart
+      .timeScale()
+      .setVisibleLogicalRange({ from: from + 0.5, to: to - 0.5 });
     this.reportViewAfterFrame();
   }
 
@@ -288,16 +297,16 @@ export class ChartCanvas {
       candle.close >= candle.open ? this.colors.up : this.colors.down;
     return {
       time: timeFrom(candle),
-      value: candle.volume,
+      value: candle.volume / VOLUME_UNIT,
       color: `${color}${FAINT}`,
     };
   }
 
   /**
-   * Close the right end while newer candles aren't loaded, so nobody drags into an empty area. The last price's line
+   * Close both ends, so nobody drags into an empty area, but the right one only while newer candles aren't loaded. The last price's line
    * and label only show together with the newest candle: the label is always the price of the last candle on screen.
    */
-  private updateRightEnd(): void {
+  private updateEnds(): void {
     const range = this.visibleRange;
     if (!this.rules || !range) {
       return;
@@ -307,12 +316,17 @@ export class ChartCanvas {
     const { minCandleWidth } = TIMEFRAME_RULES[timeframe];
     const isNearlySmallest =
       this.candleWidth < minCandleWidth * NEARLY_SMALLEST;
-    const screensLeft =
-      (this.candles.length - range.to) / (range.to - range.from);
-    const isClosed = hasNewerCandles && !(isNearlySmallest && screensLeft > 1);
+    const isRightNearer = this.candles.length - range.to < range.from;
+    const isRightClosed =
+      hasNewerCandles && (!isNearlySmallest || isRightNearer);
+    const isLeftClosed = !isRightClosed || !isNearlySmallest;
 
-    if (this.chart.timeScale().options().fixRightEdge !== isClosed) {
-      this.chart.timeScale().applyOptions({ fixRightEdge: isClosed });
+    const { fixLeftEdge, fixRightEdge } = this.chart.timeScale().options();
+    if (fixLeftEdge !== isLeftClosed || fixRightEdge !== isRightClosed) {
+      this.chart.timeScale().applyOptions({
+        fixLeftEdge: isLeftClosed,
+        fixRightEdge: isRightClosed,
+      });
     }
     const isNewestVisible =
       !hasNewerCandles && range.to >= this.candles.length - 1;
@@ -333,6 +347,12 @@ export class ChartCanvas {
       this.isHeld = false;
       this.events.onRelease();
     };
+    const releaseTouch = ({ touches }: TouchEvent) => {
+      // After a pinch, one finger can still be down.
+      if (touches.length === 0) {
+        release();
+      }
+    };
     container.addEventListener("pointerdown", hold, { capture: true, signal });
     // A touch that scrolls ends in `pointercancel`, with the finger still down, so touches have events of their own.
     container.addEventListener("touchstart", hold, {
@@ -341,14 +361,14 @@ export class ChartCanvas {
       signal,
     });
     window.addEventListener("pointerup", release, { signal });
-    window.addEventListener("touchend", release, { signal });
-    window.addEventListener("touchcancel", release, { signal });
+    window.addEventListener("touchend", releaseTouch, { signal });
+    window.addEventListener("touchcancel", releaseTouch, { signal });
 
     this.chart
       .timeScale()
       .subscribeVisibleLogicalRangeChange((range: LogicalRange | null) => {
         if (range) {
-          this.updateRightEnd();
+          this.updateEnds();
           this.reportViewAfterFrame();
         }
       });
@@ -375,9 +395,21 @@ export class ChartCanvas {
       for (const resolve of waiting) {
         resolve();
       }
-      this.updateRightEnd();
-      this.events.onView();
+      this.updateEnds();
+      if (this.isResized()) {
+        this.events.onResize();
+      } else {
+        this.events.onView();
+      }
     });
+  }
+
+  /** Since the last time it was asked. A wider price axis doesn't count: that comes with scrolling. */
+  private isResized(): boolean {
+    const earlierWidth = this.outerWidth;
+    this.outerWidth =
+      this.chart.paneSize().width + this.chart.priceScale("right").width();
+    return earlierWidth !== null && earlierWidth !== this.outerWidth;
   }
 }
 

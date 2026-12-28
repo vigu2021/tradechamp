@@ -3,9 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   blockEnd,
   blockHolding,
+  blockRequest,
   blocksBetween,
   isBlockFinished,
-  keepBlocks,
+  keepCandles,
   reachesNewest,
   withNewestCandles,
 } from "@/features/market-data/chart/candle-blocks";
@@ -52,23 +53,42 @@ describe.each(TIMEFRAMES)("the blocks of %s", (timeframe) => {
   });
 });
 
-describe("keepBlocks", () => {
+describe("keepCandles", () => {
   const run = {
     firstBlock: 10,
-    blocks: [[candle(1)], [candle(2)], [], [candle(4)]],
+    blocks: [[candle(1), candle(2)], [candle(3), candle(4)], [], [candle(6)]],
     loadedUntil: 0,
   };
 
-  it("keeps the blocks inside the range", () => {
-    expect(keepBlocks(run, { first: 11, last: 12 })).toEqual({
+  it("keeps every block with a candle in the range, and the empty ones between them", () => {
+    expect(keepCandles(run, 3, 4)).toEqual({
       firstBlock: 11,
-      blocks: [[candle(2)], []],
+      blocks: [[candle(3), candle(4)], [], [candle(6)]],
       loadedUntil: 0,
     });
+    expect(keepCandles(run, 0, 1).blocks).toEqual([[candle(1), candle(2)]]);
   });
 
   it("keeps everything when the range is wider", () => {
-    expect(keepBlocks(run, { first: 1, last: 99 })).toEqual(run);
+    expect(keepCandles(run, -100, 100)).toEqual(run);
+  });
+});
+
+describe("blockRequest", () => {
+  it("asks for a whole block once it is finished", () => {
+    expect(blockRequest(5, "1h", newestOpenTime)).toEqual({
+      until: blockEnd(5, "1h"),
+      count: 1000,
+    });
+  });
+
+  it("asks for no more than the newest minute we know of", () => {
+    const newestMinute = blockEnd(4, "1h") + 2 * HOUR + 17 * MINUTE_MS;
+
+    expect(blockRequest(5, "1h", newestMinute)).toEqual({
+      until: newestMinute + MINUTE_MS,
+      count: 3,
+    });
   });
 });
 

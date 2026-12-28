@@ -52,5 +52,8 @@ export function openTimes(
   const { lengthMs } = TIMEFRAME_RULES[timeframe];
   const first = Math.ceil(start / lengthMs);
   const count = Math.max(0, Math.ceil(end / lengthMs) - first);
-  return Array.from({ length: count }, (_, n) => (first + n) * lengthMs);
+  return Array.from(
+    { length: count },
+    (_empty, index) => (first + index) * lengthMs,
+  );
 }

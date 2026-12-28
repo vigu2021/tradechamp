@@ -78,8 +78,18 @@ export class FakeCanvas implements CandleCanvas {
   }
 
   moveTo(range: VisibleRange): void {
-    this.visibleRange = range;
+    // Like the real one, it never shows space before the oldest candle.
+    const step = Math.max(0, -0.5 - range.from);
+    this.visibleRange = { from: range.from + step, to: range.to + step };
     queueMicrotask(() => this.events.onView());
+  }
+
+  resize(width: number): void {
+    const { to } = this.visibleRange ?? { to: 0 };
+    const candleCount = width / this.candleWidth;
+    this.width = width;
+    this.visibleRange = { from: to - candleCount, to };
+    this.events.onResize();
   }
 
   pointAt(candle: Candle | null): void {

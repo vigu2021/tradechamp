@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-
+import { Sheet } from "@/components/dialogs/sheet";
 import { dayInputValue } from "@/features/market-data/chart/time-format";
-import { Sheet } from "@/features/market-data/components/sheet";
 import type { History } from "@/features/market-data/types";
 import type { Timeframe } from "@/lib/api/generated";
 
@@ -12,8 +11,8 @@ export type ChosenDays = { fromDay: string; toDay: string };
 type GoToDialogProps = {
   history: History;
   timeframe: Timeframe;
-  /** Where the chart is now, to start from. Null at the newest candles. */
-  leftEdgeTime: number | null;
+  /** Where the chart is now, to start from. */
+  firstVisibleTime: number | null;
   onGo: (days: ChosenDays) => void;
   onClose: () => void;
 };
@@ -21,14 +20,16 @@ type GoToDialogProps = {
 export function GoToDialog({
   history,
   timeframe,
-  leftEdgeTime,
+  firstVisibleTime,
   onGo,
   onClose,
 }: GoToDialogProps) {
   const oldestDay = dayInputValue(history.oldestOpenTime, timeframe);
   const newestDay = dayInputValue(history.newestOpenTime, timeframe);
   const [fromDay, setFromDay] = useState(
-    leftEdgeTime === null ? newestDay : dayInputValue(leftEdgeTime, timeframe),
+    firstVisibleTime === null
+      ? newestDay
+      : dayInputValue(firstVisibleTime, timeframe),
   );
   const [toDay, setToDay] = useState("");
 

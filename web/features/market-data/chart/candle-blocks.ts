@@ -33,6 +33,21 @@ export function isBlockFinished(
   return newestOpenTime >= blockEnd(block, timeframe) - MINUTE_MS;
 }
 
+/** What to ask for to get exactly this block, up to the newest minute we know of and not one saved since. */
+export function blockRequest(
+  block: number,
+  timeframe: Timeframe,
+  newestOpenTime: number,
+): { until: number; count: number } {
+  const { lengthMs, candlesPerBlock } = TIMEFRAME_RULES[timeframe];
+  const until = Math.min(
+    blockEnd(block, timeframe),
+    newestOpenTime + MINUTE_MS,
+  );
+  const firstCandle = block * candlesPerBlock;
+  return { until, count: Math.ceil(until / lengthMs) - firstCandle };
+}
+
 /** The blocks from the one holding `start` to the one holding `end`, without going past the history. */
 export function blocksBetween(
   start: number,
@@ -51,7 +66,7 @@ export function blocksBetween(
 export function blockNumbers({ first, last }: BlockRange): number[] {
   return Array.from(
     { length: Math.max(0, last - first + 1) },
-    (_, n) => first + n,
+    (_empty, index) => first + index,
   );
 }
 
@@ -64,16 +79,23 @@ export function reachesNewest(run: CandleRun, timeframe: Timeframe): boolean {
   return lastBlockOf(run) === blockHolding(run.loadedUntil, timeframe);
 }
 
-/** The part of the run inside `kept`. */
-export function keepBlocks(run: CandleRun, kept: BlockRange): CandleRun {
-  const firstBlock = Math.max(run.firstBlock, kept.first);
+/** The part of the run that holds candles `first` to `last`, counted from the run's oldest one. */
+export function keepCandles(
+  run: CandleRun,
+  first: number,
+  last: number,
+): CandleRun {
+  let start = 0;
+  const isKept = run.blocks.map((block) => {
+    const end = start + block.length;
+    const holdsAny = end > first && start <= last;
+    start = end;
+    return holdsAny;
+  });
   return {
     ...run,
-    firstBlock,
-    blocks: run.blocks.slice(
-      firstBlock - run.firstBlock,
-      kept.last - run.firstBlock + 1,
-    ),
+    firstBlock: run.firstBlock + Math.max(0, isKept.indexOf(true)),
+    blocks: run.blocks.filter((_block, index) => isKept[index]),
   };
 }
 

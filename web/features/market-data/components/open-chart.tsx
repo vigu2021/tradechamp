@@ -44,15 +44,21 @@ export function OpenChart({
   const { instrument, timeframe, leftEdgeTime } = target;
   const plotRef = useRef<HTMLDivElement>(null);
   const chart = useCandleChart(plotRef);
+  const writtenAddress = useRef<string | null>(null);
   const [openDialog, setOpenDialog] = useState<"coins" | "go to" | null>(null);
   const status = useChartValue(chart, "status");
   const isNewestVisible = useChartValue(chart, "isNewestVisible");
   const restingLeftEdgeTime = useChartValue(chart, "restingLeftEdgeTime");
   const priceDecimals = useChartValue(chart, "priceDecimals");
 
+  function write(view: ChartView, step: "new step for Back" | "same step") {
+    writeAddress(view, step);
+    writtenAddress.current = window.location.search;
+  }
+
   /** Shows it at once. The address follows, and brings the chart back here on Back or a reload. */
   function open(view: ChartView, step: "new step for Back" | "same step") {
-    writeAddress(view, step);
+    write(view, step);
     void chart?.show(view);
   }
 
@@ -86,8 +92,11 @@ export function OpenChart({
   // The address changed, or the coin got its first candles.
   const hasCandles = instrument.history !== null;
   const showTarget = useEffectEvent((view: Omit<ChartView, "instrument">) => {
-    writeAddress({ instrument, ...view }, "same step");
-    void chart?.show({ instrument, ...view });
+    // Next.js can report our own change late, when the chart has already moved on.
+    const isOwnChange = window.location.search === writtenAddress.current;
+    if (!chart?.shownView || !isOwnChange) {
+      open({ instrument, ...view }, "same step");
+    }
   });
   useEffect(() => {
     if (chart && hasCandles && instrument.id) {
@@ -97,16 +106,18 @@ export function OpenChart({
 
   useEffect(() => void chart?.refresh(instrument), [chart, instrument]);
 
-  // The chart was moved, and now stands still.
-  const writeLeftEdge = useEffectEvent((newLeftEdgeTime: number | null) => {
-    if (status === "ready") {
-      writeAddress(
-        { instrument, timeframe, leftEdgeTime: newLeftEdgeTime },
-        "same step",
-      );
+  // The chart shows something else, or was moved and now stands still.
+  const writeShown = useEffectEvent((leftEdge: number | null) => {
+    const shownView = chart?.shownView;
+    if (shownView) {
+      write({ ...shownView, leftEdgeTime: leftEdge }, "same step");
     }
   });
-  useEffect(() => writeLeftEdge(restingLeftEdgeTime), [restingLeftEdgeTime]);
+  useEffect(() => {
+    if (status === "ready") {
+      writeShown(restingLeftEdgeTime);
+    }
+  }, [status, restingLeftEdgeTime]);
 
   const handleKey = useEffectEvent((event: KeyboardEvent) => {
     const isForChart =
@@ -133,10 +144,9 @@ export function OpenChart({
 
   const { lastPrice, symbol } = instrument;
   useEffect(() => {
-    if (lastPrice !== null) {
-      const price = formatExactPrice(lastPrice, priceDecimals);
-      document.title = `${price} ${pairName(symbol)}`;
-    }
+    const price =
+      lastPrice === null ? "" : formatExactPrice(lastPrice, priceDecimals);
+    document.title = `${price} ${pairName(symbol)}`.trim();
   }, [lastPrice, priceDecimals, symbol]);
 
   return (
@@ -196,7 +206,7 @@ export function OpenChart({
         <GoToDialog
           history={instrument.history}
           timeframe={timeframe}
-          leftEdgeTime={chart?.currentLeftEdgeTime ?? null}
+          firstVisibleTime={chart?.firstVisibleTime ?? null}
           onGo={goTo}
           onClose={() => setOpenDialog(null)}
         />

@@ -6,10 +6,11 @@ import {
   blockEnd,
   blockHolding,
   blockNumbers,
+  blockRequest,
   blocksBetween,
   type CandleRun,
   isBlockFinished,
-  keepBlocks,
+  keepCandles,
   lastBlockOf,
   reachesNewest,
   withNewestCandles,
@@ -96,7 +97,6 @@ export class CandleChart {
   private run: CandleRun | null = null;
   private candles: readonly Candle[] = [];
   private leftEdgeTime: number | null = null;
-  private drawnInstrumentId: number | null = null;
   private pointedTime: number | null = null;
   private keyboardTime: number | null = null;
 
@@ -112,6 +112,7 @@ export class CandleChart {
   ) {
     this.canvas = openCanvas({
       onView: () => this.onView(),
+      onResize: () => this.onResize(),
       onPoint: (openTime) => this.onPoint(openTime),
       onRelease: () => this.startRestTimer(),
     });
@@ -133,6 +134,19 @@ export class CandleChart {
   /** The time at the left edge right now, even while the chart is moving. Null follows the newest candles. */
   get currentLeftEdgeTime(): number | null {
     return this.leftEdgeTime;
+  }
+
+  /** What the chart is on, or null for a coin without candles. */
+  get shownView(): ChartView | null {
+    return this.view && { ...this.view, leftEdgeTime: this.leftEdgeTime };
+  }
+
+  /** The first candle on screen, also while following the newest. */
+  get firstVisibleTime(): number | null {
+    const { visibleRange } = this.canvas;
+    return visibleRange
+      ? (this.candles[firstIndexIn(visibleRange)]?.openTime ?? null)
+      : null;
   }
 
   get width(): number {
@@ -216,29 +230,39 @@ export class CandleChart {
   private async start(chartView: ChartView): Promise<void> {
     const { instrument, timeframe } = chartView;
     const { history } = instrument;
-    if (!history) {
-      return;
-    }
+    const isOtherInstrument = this.view?.instrument.id !== instrument.id;
 
     this.latestShowNumber += 1;
     const showNumber = this.latestShowNumber;
+    this.run = null;
+    this.failedView = null;
+    this.pointedTime = null;
+    this.clearKeyboardPoint();
+    this.sides = { older: "idle", newer: "idle" };
+    clearTimeout(this.restTimer);
+    if (!history) {
+      this.view = null;
+      this.leftEdgeTime = null;
+      this.publish(EMPTY_SNAPSHOT);
+      return;
+    }
+
     const view = { instrument, timeframe, history };
     const leftEdgeTime = insideHistory(chartView.leftEdgeTime, history);
     this.view = view;
-    this.run = null;
     this.leftEdgeTime = leftEdgeTime;
-    this.failedView = null;
-    this.pointedTime = null;
-    if (this.keyboardTime !== null) {
-      this.keyboardTime = null;
-      this.canvas.pointAt(null);
+    if (isOtherInstrument) {
+      // The old picture stays until the new one is there, but its values aren't this coin's.
+      this.publish({
+        candleToRead: null,
+        priceDecimals: decimalsIn(instrument.lastPrice ?? ""),
+      });
     }
-    this.sides = { older: "idle", newer: "idle" };
-    clearTimeout(this.restTimer);
     this.publish({
       status: "loading",
       isLoadingMoreFailed: false,
       isUpdatingFailed: false,
+      restingLeftEdgeTime: leftEdgeTime,
     });
 
     const candleCount = this.candleCountFor(
@@ -246,10 +270,9 @@ export class CandleChart {
       leftEdgeTime,
       chartView.rightEdgeTime ?? null,
     );
-    const range = this.firstBlocks(view, leftEdgeTime, candleCount);
-    let blocks: Candle[][];
+    let run: CandleRun;
     try {
-      blocks = await this.loadBlocks(view, range);
+      run = await this.loadPicture(view, leftEdgeTime, candleCount);
     } catch (error) {
       if (showNumber === this.latestShowNumber) {
         this.failedView = chartView;
@@ -261,27 +284,46 @@ export class CandleChart {
       return;
     }
 
-    if (this.drawnInstrumentId !== instrument.id) {
-      this.drawnInstrumentId = instrument.id;
-      this.publish({ priceDecimals: decimalsIn(instrument.lastPrice ?? "") });
-    }
-    this.setRun(
-      {
-        firstBlock: range.first,
-        blocks,
-        loadedUntil: history.newestOpenTime,
-      },
-      blocks.flat(),
-    );
-    this.canvas.replaceCandles(
-      this.candles,
-      this.rangeFor(leftEdgeTime, candleCount),
-    );
+    this.drawPicture(run, candleCount);
     // Not before the new candles are on screen, or the old values would show as the new chart's.
     await this.canvas.settled();
     if (showNumber === this.latestShowNumber) {
       this.publish({ status: "ready", error: null });
     }
+  }
+
+  /** Only what the first picture needs. `loadAhead` gets the rest. */
+  private async loadPicture(
+    view: LoadedView,
+    leftEdgeTime: number | null,
+    candleCount: number,
+  ): Promise<CandleRun> {
+    const { timeframe, history } = view;
+    const screenMs = candleCount * TIMEFRAME_RULES[timeframe].lengthMs;
+    const start = leftEdgeTime ?? history.newestOpenTime - screenMs;
+    const range = blocksBetween(start, start + screenMs, timeframe, history);
+    const blocks = await this.loadBlocks(view, range);
+
+    // While a coin isn't traded for weeks, whole blocks are empty: go on to the first candle after that.
+    const newestBlock = blockHolding(history.newestOpenTime, timeframe);
+    let last = range.last;
+    while (blocks.flat().length === 0 && last < newestBlock) {
+      last += 1;
+      blocks.push(...(await this.loadBlocks(view, { first: last, last })));
+    }
+    return {
+      firstBlock: range.first,
+      blocks,
+      loadedUntil: history.newestOpenTime,
+    };
+  }
+
+  private drawPicture(run: CandleRun, candleCount: number): void {
+    this.setRun(run, run.blocks.flat());
+    this.canvas.replaceCandles(
+      this.candles,
+      this.rangeFor(this.leftEdgeTime, candleCount),
+    );
   }
 
   /** How many candles fit on screen: as wide as they are now, or so that the chosen period just fits. */
@@ -305,17 +347,6 @@ export class CandleChart {
     return Math.max(fewestCandles, Math.min(wantedCandles, mostCandles));
   }
 
-  /** Only what the first picture needs. `loadAhead` gets the rest. */
-  private firstBlocks(
-    { timeframe, history }: LoadedView,
-    leftEdgeTime: number | null,
-    candleCount: number,
-  ): BlockRange {
-    const screenMs = candleCount * TIMEFRAME_RULES[timeframe].lengthMs;
-    const start = leftEdgeTime ?? history.newestOpenTime - screenMs;
-    return blocksBetween(start, start + screenMs, timeframe, history);
-  }
-
   private rangeFor(
     leftEdgeTime: number | null,
     candleCount: number,
@@ -326,6 +357,19 @@ export class CandleChart {
     }
     const from = this.indexHolding(leftEdgeTime) - 0.5;
     return { from, to: from + candleCount };
+  }
+
+  private get candlesOnScreen(): number {
+    return this.canvas.width / this.canvas.candleWidth;
+  }
+
+  /** The library keeps the right edge where it was, but the place to keep is the left one. */
+  private onResize(): void {
+    if (!this.run || this.leftEdgeTime === null) {
+      this.onView();
+      return;
+    }
+    this.canvas.moveTo(this.rangeFor(this.leftEdgeTime, this.candlesOnScreen));
   }
 
   private onView(): void {
@@ -342,7 +386,7 @@ export class CandleChart {
       return;
     }
 
-    const leftIndex = Math.max(0, Math.round(visibleRange.from + 0.5));
+    const leftIndex = firstIndexIn(visibleRange);
     if (this.leftEdgeTime !== null) {
       // The library rounds to whole pixels, which can hold two of the thinnest daily candles.
       const movedCandles = leftIndex - this.indexHolding(this.leftEdgeTime);
@@ -359,37 +403,40 @@ export class CandleChart {
   }
 
   private loadAhead(): void {
-    const { run } = this;
-    const wanted = this.blocksWanted();
-    if (!run || !wanted) {
-      return;
-    }
-
-    const older = { first: wanted.first, last: run.firstBlock - 1 };
-    const newer = { first: lastBlockOf(run) + 1, last: wanted.last };
-    void this.loadSide("older", older);
-    void this.loadSide("newer", newer);
-  }
-
-  /** Everything within a few screens of what is visible. */
-  private blocksWanted(): BlockRange | null {
     const { view, run } = this;
     const { visibleRange } = this.canvas;
     if (!view || !run || !visibleRange) {
-      return null;
+      return;
     }
 
-    const { lengthMs } = TIMEFRAME_RULES[view.timeframe];
-    const screen = visibleRange.to - visibleRange.from;
-    const candlesAhead = Math.max(screen * SCREENS_AHEAD, MIN_CANDLES_AHEAD);
-    const start = this.timeAt(visibleRange.from, view.timeframe);
-    const end = this.timeAt(visibleRange.to, view.timeframe);
-    return blocksBetween(
-      start - candlesAhead * lengthMs,
-      end + candlesAhead * lengthMs,
-      view.timeframe,
-      view.history,
-    );
+    const { timeframe, history } = view;
+    const { candlesPerBlock } = TIMEFRAME_RULES[timeframe];
+    const candlesAhead = candlesAheadOf(visibleRange);
+    const blocksFor = (loadedCandles: number) =>
+      Math.max(0, Math.ceil((candlesAhead - loadedCandles) / candlesPerBlock));
+    const lastBlock = lastBlockOf(run);
+
+    void this.loadSide("older", {
+      first: Math.max(
+        run.firstBlock - blocksFor(Math.max(0, visibleRange.from)),
+        blockHolding(history.oldestOpenTime, timeframe),
+      ),
+      last: run.firstBlock - 1,
+    });
+    // Going on past a last block that has grown would leave a hole where it did: `refresh` gets that part first.
+    const isLastBlockComplete =
+      !reachesNewest(run, timeframe) ||
+      run.loadedUntil >= history.newestOpenTime;
+    if (isLastBlockComplete) {
+      const loadedAfter = Math.max(0, this.candles.length - visibleRange.to);
+      void this.loadSide("newer", {
+        first: lastBlock + 1,
+        last: Math.min(
+          lastBlock + blocksFor(loadedAfter),
+          blockHolding(history.newestOpenTime, timeframe),
+        ),
+      });
+    }
   }
 
   /** One load per side at a time, and none after a failure until `tryAgain`. */
@@ -401,18 +448,19 @@ export class CandleChart {
 
     const showNumber = this.latestShowNumber;
     this.sides[side] = "loading";
+    let blocks: Candle[][];
     try {
-      const blocks = await this.loadBlocks(view, missing);
-      if (showNumber !== this.latestShowNumber || !this.run) {
-        return;
-      }
-      this.sides[side] = "idle";
-      this.addBlocks(side, blocks, view.history.newestOpenTime);
+      blocks = await this.loadBlocks(view, missing);
     } catch {
       if (showNumber === this.latestShowNumber) {
         this.sides[side] = "failed";
         this.publishView();
       }
+      return;
+    }
+    if (showNumber === this.latestShowNumber) {
+      this.sides[side] = "idle";
+      this.addBlocks(side, blocks, view.history.newestOpenTime);
     }
   }
 
@@ -456,7 +504,7 @@ export class CandleChart {
       Math.floor(run.loadedUntil / lengthMs) +
       1;
     if (count > MAX_CANDLES_PER_REQUEST) {
-      await this.start({ ...view, leftEdgeTime: this.leftEdgeTime });
+      await this.replaceWithNewest(view);
       return;
     }
 
@@ -468,48 +516,79 @@ export class CandleChart {
       until: newestToLoad + MINUTE_MS,
       count,
     };
+    let newestCandles: Candle[];
     try {
-      const newestCandles = await this.load(request, newestToLoad);
-      if (showNumber !== this.latestShowNumber || !this.run) {
-        return;
-      }
-      this.sides.newer = "idle";
-      this.setRun(
-        withNewestCandles(
-          this.run,
-          newestCandles,
-          timeframe,
-          history.newestOpenTime,
-        ),
-        newestCandles,
-      );
-      this.canvas.updateNewest(this.candles, newestCandles.length);
-      this.publish({ isUpdatingFailed: false });
+      newestCandles = await this.load(request, newestToLoad);
     } catch {
-      if (showNumber === this.latestShowNumber) {
-        this.sides.newer = "idle";
-        this.publish({ isUpdatingFailed: true });
-      }
+      this.failUpdate(showNumber);
+      return;
+    }
+    if (showNumber !== this.latestShowNumber || !this.run) {
+      return;
+    }
+
+    this.sides.newer = "idle";
+    this.setRun(
+      withNewestCandles(
+        this.run,
+        newestCandles,
+        timeframe,
+        history.newestOpenTime,
+      ),
+      newestCandles,
+    );
+    this.canvas.updateNewest(this.candles, newestCandles.length);
+    this.publish({ isUpdatingFailed: false });
+  }
+
+  /** For more new candles than one request holds: draws the newest part again. Until it is there, the old picture stays. */
+  private async replaceWithNewest(view: LoadedView): Promise<void> {
+    const showNumber = this.latestShowNumber;
+    const { leftEdgeTime } = this;
+    this.sides.newer = "loading";
+    let run: CandleRun;
+    try {
+      run = await this.loadPicture(view, leftEdgeTime, this.candlesOnScreen);
+    } catch {
+      this.failUpdate(showNumber);
+      return;
+    }
+    if (showNumber !== this.latestShowNumber) {
+      return;
+    }
+
+    this.sides.newer = "idle";
+    if (this.leftEdgeTime !== leftEdgeTime) {
+      // Moved in the meantime. The next update looks again at what is on screen.
+      return;
+    }
+    // Older blocks still on their way belong to the run this one replaces.
+    this.latestShowNumber += 1;
+    this.sides.older = "idle";
+    this.drawPicture(run, this.candlesOnScreen);
+    this.publish({ isUpdatingFailed: false });
+  }
+
+  /** The next `refresh` tries again. */
+  private failUpdate(showNumber: number): void {
+    if (showNumber === this.latestShowNumber) {
+      this.sides.newer = "idle";
+      this.publish({ isUpdatingFailed: true });
     }
   }
 
   private loadBlocks(view: LoadedView, range: BlockRange): Promise<Candle[][]> {
     const { instrument, timeframe, history } = view;
+    const { newestOpenTime } = history;
     const requests = blockNumbers(range).map((block) => {
-      const isFinished = isBlockFinished(
-        block,
-        timeframe,
-        history.newestOpenTime,
-      );
-      const request = {
-        instrumentId: instrument.id,
-        timeframe,
-        until: blockEnd(block, timeframe),
-        count: TIMEFRAME_RULES[timeframe].candlesPerBlock,
-      };
+      const isFinished = isBlockFinished(block, timeframe, newestOpenTime);
       return this.load(
-        request,
-        isFinished ? "finished" : history.newestOpenTime,
+        {
+          instrumentId: instrument.id,
+          timeframe,
+          ...blockRequest(block, timeframe, newestOpenTime),
+        },
+        isFinished ? "finished" : newestOpenTime,
       );
     });
     return Promise.all(requests);
@@ -575,18 +654,31 @@ export class CandleChart {
     this.publish({ restingLeftEdgeTime: this.leftEdgeTime });
   }
 
-  /** Only while nothing moves: doing it under a finger skips frames and makes the chart jump. */
+  /**
+   * Only while nothing moves: doing it under a finger skips frames and makes the chart jump. And only while nothing
+   * loads: an answer is added next to the block that was the last one when it was asked for.
+   */
   private dropFarBlocks(): void {
-    const { run } = this;
-    const wanted = this.blocksWanted();
-    if (!run || !wanted || run.blocks.length <= MAX_BLOCKS) {
+    const { view, run } = this;
+    const { visibleRange } = this.canvas;
+    const isLoading = Object.values(this.sides).includes("loading");
+    if (!view || !run || !visibleRange || isLoading) {
       return;
     }
 
-    const keptRun = keepBlocks(run, {
-      first: wanted.first - SPARE_BLOCKS,
-      last: wanted.last + SPARE_BLOCKS,
-    });
+    const { candlesPerBlock } = TIMEFRAME_RULES[view.timeframe];
+    const candlesToKeep =
+      candlesAheadOf(visibleRange) + SPARE_BLOCKS * candlesPerBlock;
+    const keptRun = keepCandles(
+      run,
+      visibleRange.from - candlesToKeep,
+      visibleRange.to + candlesToKeep,
+    );
+    const isNothingFar = keptRun.blocks.length === run.blocks.length;
+    if (run.blocks.length <= MAX_BLOCKS || isNothingFar) {
+      return;
+    }
+
     const droppedBlocks = run.blocks.slice(
       0,
       keptRun.firstBlock - run.firstBlock,
@@ -599,6 +691,13 @@ export class CandleChart {
     this.pointedTime = openTime;
     this.keyboardTime = null;
     this.publishView();
+  }
+
+  private clearKeyboardPoint(): void {
+    if (this.keyboardTime !== null) {
+      this.keyboardTime = null;
+      this.canvas.pointAt(null);
+    }
   }
 
   private pointAtNeighbour(step: -1 | 1): void {
@@ -636,10 +735,11 @@ export class CandleChart {
 
   private moveByScreens(screens: number): void {
     const { visibleRange } = this.canvas;
-    if (!visibleRange) {
+    if (!this.run || !visibleRange) {
       return;
     }
 
+    this.clearKeyboardPoint();
     const screen = visibleRange.to - visibleRange.from;
     const step = clamp(
       screens * screen,
@@ -752,15 +852,11 @@ export class CandleChart {
     }
     return low;
   }
+}
 
-  /** Past either end, it counts on as if the candles did. */
-  private timeAt(index: number, timeframe: Timeframe): number {
-    const { lengthMs } = TIMEFRAME_RULES[timeframe];
-    const nearestIndex = clamp(Math.round(index), 0, this.candles.length - 1);
-    const nearestTime =
-      this.candles[nearestIndex]?.openTime ?? this.leftEdgeTime ?? 0;
-    return nearestTime + (index - nearestIndex) * lengthMs;
-  }
+/** How many candles to have ready on each side of the screen. */
+function candlesAheadOf({ from, to }: VisibleRange): number {
+  return Math.max((to - from) * SCREENS_AHEAD, MIN_CANDLES_AHEAD);
 }
 
 /** Null, for the newest candles, if the time is past them. */
@@ -769,6 +865,10 @@ function insideHistory(time: number | null, history: History): number | null {
     return null;
   }
   return Math.max(time, history.oldestOpenTime);
+}
+
+function firstIndexIn({ from }: VisibleRange): number {
+  return Math.max(0, Math.round(from + 0.5));
 }
 
 function shifted({ from, to }: VisibleRange, step: number): VisibleRange {

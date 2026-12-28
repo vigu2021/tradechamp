@@ -5,9 +5,12 @@ const EMAIL = "bob@example.com";
 const PASSWORD = "correct horse battery";
 const COIN = "BTC/USDT";
 
+const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
 const NETWORK_DELAY_MS = 300;
-const DRAG_COUNT = 12;
+/** More than two requests of 1000 candles, so the chart has to load more on the way. */
+const MINUTES_TO_DRAG_BACK = 2500;
+const MAX_DRAGS = 60;
 
 for (const { device, viewport } of [
   { device: "a laptop", viewport: { width: 1280, height: 800 } },
@@ -26,13 +29,20 @@ for (const { device, viewport } of [
 
     await test.step("dragging back always shows older candles", async () => {
       await switchTo(page, "1m");
-      let lastTime = await timeOnScreen(page);
-      for (let i = 0; i < DRAG_COUNT; i++) {
+      await chartOf(page).focus();
+      for (let i = 0; i < 8; i++) {
+        await page.keyboard.press("-");
+      }
+      const startTime = await timeOnScreen(page);
+      const endTime = startTime - MINUTES_TO_DRAG_BACK * MINUTE_MS;
+      let lastTime = startTime;
+      for (let i = 0; i < MAX_DRAGS && lastTime > endTime; i++) {
         await drag(page, "to older candles");
         const time = await timeOnScreen(page);
         expect(time).toBeLessThan(lastTime);
         lastTime = time;
       }
+      expect(lastTime).toBeLessThanOrEqual(endTime);
       await expect(page.getByText("Couldn't load more candles.")).toBeHidden();
     });
 
@@ -41,13 +51,14 @@ for (const { device, viewport } of [
       await page.getByRole("button", { name: "Go to a date" }).click();
       await page.getByLabel("From").fill(day);
       await page.getByRole("button", { name: "Go", exact: true }).click();
-      await expect(page).toHaveURL(/from=/);
-      const from = new URL(page.url()).searchParams.get("from");
+      const startOfDay = new Date(`${day}T00:00`).getTime();
+      await expect.poll(() => leftEdgeInAddress(page)).toBe(startOfDay);
 
       await switchTo(page, "15m");
 
       await expect(page).toHaveURL(/timeframe=15m/);
-      expect(new URL(page.url()).searchParams.get("from")).toBe(from);
+      expect(leftEdgeInAddress(page)).toBe(startOfDay);
+      expect(await timeOnScreen(page)).toBeGreaterThan(startOfDay);
     });
 
     await test.step("dragging forwards shows newer candles", async () => {
@@ -78,6 +89,10 @@ async function logIn(page: Page) {
 
 function chartOf(page: Page) {
   return page.getByRole("slider");
+}
+
+function leftEdgeInAddress(page: Page): number {
+  return Date.parse(new URL(page.url()).searchParams.get("from") ?? "");
 }
 
 async function switchTo(page: Page, timeframe: string) {

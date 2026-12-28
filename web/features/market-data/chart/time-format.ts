@@ -1,7 +1,7 @@
 import type { Timeframe } from "@/lib/api/generated";
 
 /** Daily candles are UTC days, so only their dates are shown, in UTC. Everything else is in the viewer's own time. */
-export function timeZoneOf(timeframe: Timeframe): "UTC" | undefined {
+function timeZoneOf(timeframe: Timeframe): "UTC" | undefined {
   return timeframe === "1d" ? "UTC" : undefined;
 }
 

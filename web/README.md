@@ -81,6 +81,7 @@ Shared pieces in `components/`, each in a folder named after its purpose:
 
 - `forms/`: `FormField` is a label, an input and one line under it for a hint, which an error replaces; `PasswordField` adds a Show button. `FormError` is the box for an error about the whole form, and `SubmitButton` shows that the form is being sent.
 - `layout/`: `SiteHeader` is the logo, plus the page's own links if it has any. `BackButtonGuard` hides private content after a logout.
+- `dialogs/`: `Sheet` is a dialog that slides up from the bottom on a phone and hangs under the top bar on a laptop.
 - `icons/`: small drawings that go next to text.
 - `example-signal/`: the example trade on the landing, login and signup pages. Its prices are made up; it isn't the start of the real charts. `useExampleClock` counts the seconds, `momentAt` (`timeline.ts`) says what to show at that moment, and `ExampleChart` and `ExampleCaption` show it. The animation plays once, and not at all for visitors who asked their device for less motion.
 
@@ -91,8 +92,9 @@ Shared pieces in `components/`, each in a folder named after its purpose:
 - `chart/chart-canvas.ts` is the only file that knows `lightweight-charts`, whose traps are explained there.
 - `chart/candle-chart.ts` decides what is loaded and shown. It lives outside React, because moving the chart changes it 60 times a second. A component reads one value of it with `useChartValue`.
 - `chart/candle-blocks.ts` cuts the history into the blocks that are asked for.
+- `tests/features/market-data/fake-canvas.ts` stands in for `ChartCanvas` in most tests. `chart-canvas.test.ts` checks the real library, so a rule about how the chart moves or zooms belongs there too.
 
-The chart remembers one thing: the time at its left edge, or nothing while it follows the newest candles. That is why switching timeframe or coin keeps your place.
+The chart remembers one thing: the time at its left edge, or nothing while it follows the newest candles. That is why switching timeframe or coin keeps your place. The address only follows it: a change the page made itself never moves the chart.
 
 ## API types
 

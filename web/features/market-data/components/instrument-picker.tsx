@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { Sheet } from "@/features/market-data/components/sheet";
+import { Sheet } from "@/components/dialogs/sheet";
 import {
   MARKET_NAMES,
   pairName,

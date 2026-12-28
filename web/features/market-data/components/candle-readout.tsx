@@ -24,7 +24,7 @@ export function CandleReadout({ chart, timeframe }: CandleReadoutProps) {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute top-2.5 right-20 left-3 z-10 flex flex-wrap gap-x-2 gap-y-0.5 text-[0.6875rem] text-soft tabular-nums min-[24rem]:gap-x-3 min-[24rem]:text-xs sm:text-[0.8125rem]"
+      className="pointer-events-none absolute top-2.5 right-24 left-3 z-10 flex flex-wrap gap-x-2 gap-y-0.5 text-[0.6875rem] text-soft tabular-nums min-[24rem]:gap-x-3 min-[24rem]:text-xs sm:text-[0.8125rem]"
     >
       <span>{formatCandleTime(openTime, timeframe)}</span>
       <Value name="O" text={formatExactPrice(exact.open, decimals)} />
