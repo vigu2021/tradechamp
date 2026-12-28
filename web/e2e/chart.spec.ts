@@ -70,13 +70,15 @@ for (const { device, viewport } of [
       expect(await timeOnScreen(page)).toBeGreaterThan(time);
     });
 
-    await test.step("Latest goes back, and a switch stays there", async () => {
-      await page.getByRole("button", { name: "Latest" }).click();
+    await test.step("Reset goes back to the newest, and a switch stays there", async () => {
+      const oldTime = await timeOnScreen(page);
+      await chartOf(page).click({ button: "right" });
+      await page.getByRole("button", { name: "Reset chart" }).click();
       await expect(page).not.toHaveURL(/from=/);
 
       await switchTo(page, "1h");
 
-      await expect(page.getByRole("button", { name: "Latest" })).toBeHidden();
+      expect(await timeOnScreen(page)).toBeGreaterThan(oldTime);
       await expect(page).not.toHaveURL(/from=/);
     });
   });

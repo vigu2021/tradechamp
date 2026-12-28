@@ -32,8 +32,6 @@ import type { Timeframe } from "@/lib/api/generated";
 type OpenChartProps = {
   target: ChartTarget;
   instruments: Instrument[];
-  /** When we last heard from the API. */
-  checkedAt: number;
   isListFailing: boolean;
   isRemoved: boolean;
 };
@@ -41,7 +39,6 @@ type OpenChartProps = {
 export function OpenChart({
   target,
   instruments,
-  checkedAt,
   isListFailing,
   isRemoved,
 }: OpenChartProps) {
@@ -52,7 +49,6 @@ export function OpenChart({
   const [openDialog, setOpenDialog] = useState<"coins" | "go to" | null>(null);
   const [menuPlace, setMenuPlace] = useState<MenuPlace | null>(null);
   const status = useChartValue(chart, "status");
-  const isNewestVisible = useChartValue(chart, "isNewestVisible");
   const restingLeftEdgeTime = useChartValue(chart, "restingLeftEdgeTime");
   const priceDecimals = useChartValue(chart, "priceDecimals");
 
@@ -208,21 +204,9 @@ export function OpenChart({
           chart={chart}
           instrument={instrument}
           timeframe={timeframe}
-          checkedAt={checkedAt}
           isListFailing={isListFailing}
           isRemoved={isRemoved}
         />
-        {status === "ready" && !isNewestVisible && (
-          <button
-            type="button"
-            onClick={() =>
-              open({ instrument, timeframe, leftEdgeTime: null }, "same step")
-            }
-            className="absolute right-20 bottom-(--free-strip) z-10 min-h-11 min-w-11 rounded-full bg-raised font-medium md:px-4 shadow-lg hover:bg-edge"
-          >
-            <span className="max-md:sr-only">Latest</span> →
-          </button>
-        )}
       </main>
       <TimeframeButtons
         selected={timeframe}

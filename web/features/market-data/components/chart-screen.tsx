@@ -28,7 +28,6 @@ export function ChartScreen() {
     return (
       <FoundCoins
         instruments={instruments.data}
-        checkedAt={instruments.dataUpdatedAt}
         isListFailing={instruments.isError}
       />
     );
@@ -51,16 +50,10 @@ export function ChartScreen() {
 
 type FoundCoinsProps = {
   instruments: Instrument[];
-  /** When we last heard from the API. */
-  checkedAt: number;
   isListFailing: boolean;
 };
 
-function FoundCoins({
-  instruments,
-  checkedAt,
-  isListFailing,
-}: FoundCoinsProps) {
+function FoundCoins({ instruments, isListFailing }: FoundCoinsProps) {
   const searchParams = useSearchParams();
   const [openInstrument, setOpenInstrument] = useState<Instrument | null>(null);
 
@@ -79,7 +72,6 @@ function FoundCoins({
       <OpenChart
         target={target}
         instruments={instruments}
-        checkedAt={checkedAt}
         isListFailing={isListFailing}
         isRemoved={!instruments.includes(target.instrument)}
       />

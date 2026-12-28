@@ -174,18 +174,6 @@ describe("what it says", () => {
     expect(screen.queryByText("Not updating.")).toBeNull();
   });
 
-  it.each([
-    [5, null],
-    [7, "Last candle 6 minutes ago"],
-    [60 + 2, "Last candle 1 hour ago"],
-    [3 * 24 * 60, "Last candle 2 days ago"],
-  ])("when the newest candle opened %i minutes ago", async (minutes, text) => {
-    const lateCoin = coinSavedUntil(NOW - minutes * MINUTE_MS);
-    await openPage("/chart", [lateCoin]);
-
-    expect(screen.queryByText(/^Last candle/)?.textContent ?? null).toBe(text);
-  });
-
   it("at the start of the history", async () => {
     await openPage("/chart");
 
@@ -278,7 +266,7 @@ describe("using it", () => {
     expect(window.location.search).toContain(
       "timeframe=1d&from=2024-08-05T00:00Z",
     );
-    await click("Latest →");
+    await press("End");
     expect(window.location.search).not.toContain("from=");
   });
 
@@ -349,7 +337,7 @@ describe("using it", () => {
     await goTo("2024-08-05");
     expect(window.history.length).toBe(stepsBefore + 1);
 
-    await click("Latest →");
+    await press("End");
     expect(window.history.length).toBe(stepsBefore + 1);
 
     await press("/");
