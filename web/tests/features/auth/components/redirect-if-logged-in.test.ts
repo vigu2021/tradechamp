@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RedirectIfLoggedIn } from "@/features/auth/components/redirect-if-logged-in";
 import { ApiUnavailableError } from "@/lib/api/errors";
-import { apiError } from "@/tests/features/auth/api-error";
+import { apiError } from "@/tests/support/api-error";
 
 const { serverFetchMock } = vi.hoisted(() => ({ serverFetchMock: vi.fn() }));
 vi.mock("@/lib/api/server-fetch", () => ({ serverFetch: serverFetchMock }));

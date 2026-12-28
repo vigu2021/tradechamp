@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, ApiUnavailableError } from "@/lib/api/errors";
 import type { ErrorDetailOutput } from "@/lib/api/generated";
@@ -44,6 +44,26 @@ describe("makeQueryClient", () => {
     expect(makeQueryClient().getDefaultOptions().queries?.retry).toBe(
       shouldRetry,
     );
+  });
+});
+
+describe("when the login has run out", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["not_authenticated", 401, 1],
+    ["internal_error", 500, 0],
+  ] as const)("a query failing with %s (%i) goes to /login %i times", async (code, status, times) => {
+    const replace = vi.fn();
+    vi.stubGlobal("location", { replace });
+    const query = makeQueryClient().fetchQuery({
+      queryKey: ["anything"],
+      queryFn: () => Promise.reject(apiError(status, code)),
+    });
+
+    await expect(query).rejects.toThrow();
+
+    expect(replace.mock.calls).toEqual(Array(times).fill(["/login"]));
   });
 });
 

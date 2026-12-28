@@ -7,7 +7,7 @@ import { getCurrentUser } from "@/features/auth/current-user";
 import {
   API_UNAVAILABLE_MESSAGE,
   unexpectedErrorMessage,
-} from "@/features/auth/error-messages";
+} from "@/lib/api/error-messages";
 
 export default function HomePage() {
   return (

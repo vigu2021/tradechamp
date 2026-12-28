@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { authErrorMessage } from "@/features/auth/error-messages";
 import { ApiUnavailableError } from "@/lib/api/errors";
-import { apiError } from "@/tests/features/auth/api-error";
+import { apiError } from "@/tests/support/api-error";
 
 const UNAVAILABLE = "Service unavailable, try again.";
 
