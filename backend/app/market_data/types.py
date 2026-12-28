@@ -5,6 +5,7 @@ from enum import StrEnum
 from typing import Final
 
 from app.core.time import UtcDateTime
+from app.market_data.models import Market
 
 MINUTE_LENGTH: Final = timedelta(minutes=1)
 
@@ -59,3 +60,19 @@ class SavedRange:
 
     oldest_open_time: UtcDateTime
     newest_open_time: UtcDateTime
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class InstrumentSummary:
+    """An instrument with the two ends of its history and its latest price: all None while it has no candles.
+
+    `price_24h_ago` is a day before `newest_open_time`, not before now, and None if the history is shorter.
+    """
+
+    id: int
+    symbol: str
+    market: Market
+    oldest_open_time: UtcDateTime | None
+    newest_open_time: UtcDateTime | None
+    last_price: Decimal | None
+    price_24h_ago: Decimal | None

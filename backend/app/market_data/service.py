@@ -6,10 +6,12 @@ from typing import Final
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors.codes import AppError
 from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data import crud
+from app.market_data.errors import MarketDataError
 from app.market_data.models import Instrument, Market
-from app.market_data.types import MINUTE_LENGTH, TIMEFRAME_LENGTHS, MinuteCandle, Timeframe, TimeframeCandle
+from app.market_data.types import MINUTE_LENGTH, TIMEFRAME_LENGTHS, InstrumentSummary, MinuteCandle, Timeframe, TimeframeCandle
 
 MAX_CANDLES_PER_READ: Final = 1000
 
@@ -22,6 +24,20 @@ async def find_or_create_instrument(database_session: AsyncSession, *, symbol: s
 
     # Postgres 18 has no `ON CONFLICT DO SELECT` (new in 19), so an existing instrument needs a second query.
     return await crud.select_existing_instrument(database_session, symbol=normalized_symbol, market=market)
+
+
+async def list_active_instruments(database_session: AsyncSession) -> list[InstrumentSummary]:
+    """In the order they were added."""
+    return await crud.select_active_instrument_summaries(database_session)
+
+
+async def find_active_instrument(database_session: AsyncSession, instrument_id: int) -> Instrument:
+    """Raises `AppError(INSTRUMENT_NOT_FOUND)` if there is none, or it is inactive."""
+    instrument = await crud.select_active_instrument(database_session, instrument_id)
+    if instrument is None:
+        raise AppError(MarketDataError.INSTRUMENT_NOT_FOUND)
+
+    return instrument
 
 
 async def save_candles(database_session: AsyncSession, instrument_id: int, candles: Sequence[MinuteCandle]) -> None:

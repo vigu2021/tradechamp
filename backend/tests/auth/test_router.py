@@ -31,6 +31,7 @@ from tests.support.helpers import (
     OpenClient,
     assert_error,
     make_test_settings,
+    sign_up,
 )
 
 pytestmark = pytest.mark.anyio
@@ -57,7 +58,7 @@ class ForwardedLogin:
 
 
 async def test_signup_creates_a_viewer_and_logs_in(client: httpx2.AsyncClient) -> None:
-    response = await _sign_up(client, EMAIL, PASSWORD)
+    response = await sign_up(client, EMAIL, PASSWORD)
 
     assert response.status_code == 201
     assert response.json() == {"id": response.json()["id"], "email": EMAIL, "role": "viewer"}
@@ -76,16 +77,16 @@ async def test_signup_cannot_choose_a_role(client: httpx2.AsyncClient) -> None:
 
 
 async def test_signup_refuses_a_taken_email(client: httpx2.AsyncClient) -> None:
-    await _sign_up(client, EMAIL, PASSWORD)
+    await sign_up(client, EMAIL, PASSWORD)
 
-    assert_error(await _sign_up(client, "BOB@example.com", PASSWORD), 409, "email_taken")
+    assert_error(await sign_up(client, "BOB@example.com", PASSWORD), 409, "email_taken")
 
 
 async def test_signup_is_refused_past_the_signups_allowed_per_ip(client: httpx2.AsyncClient, database_session: AsyncSession) -> None:
     for signup_number in range(MAX_SIGNUPS_PER_IP):
-        await _sign_up(client, f"user{signup_number}@example.com", PASSWORD)
+        await sign_up(client, f"user{signup_number}@example.com", PASSWORD)
 
-    response = await _sign_up(client, EMAIL, PASSWORD)
+    response = await sign_up(client, EMAIL, PASSWORD)
 
     assert_error(response, 429, "too_many_attempts")
     assert 0 < int(response.headers["Retry-After"]) <= SIGNUP_WINDOW_SECONDS
@@ -93,7 +94,7 @@ async def test_signup_is_refused_past_the_signups_allowed_per_ip(client: httpx2.
 
 
 async def test_signup_refuses_a_short_password(client: httpx2.AsyncClient) -> None:
-    error_object = assert_error(await _sign_up(client, EMAIL, "too short"), 422, "validation_error")
+    error_object = assert_error(await sign_up(client, EMAIL, "too short"), 422, "validation_error")
 
     assert [field_error["field"] for field_error in error_object["fields"]] == ["password"]
 
@@ -112,7 +113,7 @@ def test_the_session_cookie_is_secure_when_the_setting_is_on(write_cookie: Calla
 
 
 async def test_login_with_the_right_password_sets_a_new_session(client: httpx2.AsyncClient) -> None:
-    await _sign_up(client, EMAIL, PASSWORD)
+    await sign_up(client, EMAIL, PASSWORD)
     client.cookies.clear()
 
     response = await _log_in(client, " Bob@Example.com", PASSWORD)
@@ -123,7 +124,7 @@ async def test_login_with_the_right_password_sets_a_new_session(client: httpx2.A
 
 
 async def test_correct_logins_never_count_toward_the_limit(client: httpx2.AsyncClient, valkey_client: Redis) -> None:
-    await _sign_up(client, EMAIL, PASSWORD)
+    await sign_up(client, EMAIL, PASSWORD)
 
     statuses = [(await _log_in(client, EMAIL, PASSWORD)).status_code for _ in range(MAX_ATTEMPTS_PER_EMAIL_AND_IP + 1)]
 
@@ -157,14 +158,14 @@ async def test_login_ends_its_database_transaction_before_the_password_check(
     ("email", "password"), [(EMAIL, "the wrong password"), ("nobody@example.com", PASSWORD)], ids=["wrong-password", "unknown-email"]
 )
 async def test_login_refuses_wrong_credentials_the_same_way(client: httpx2.AsyncClient, email: str, password: str) -> None:
-    await _sign_up(client, EMAIL, PASSWORD)
+    await sign_up(client, EMAIL, PASSWORD)
     client.cookies.clear()
 
     assert_error(await _log_in(client, email, password), 401, "invalid_credentials")
 
 
 async def test_login_is_blocked_after_too_many_attempts_even_with_the_right_password(client: httpx2.AsyncClient) -> None:
-    await _sign_up(client, EMAIL, PASSWORD)
+    await sign_up(client, EMAIL, PASSWORD)
     for _ in range(MAX_ATTEMPTS_PER_EMAIL_AND_IP):
         await _log_in(client, EMAIL, "the wrong password")
 
@@ -220,7 +221,7 @@ async def test_logins_while_postgres_is_unreachable_count_no_attempts(open_clien
 async def test_logins_refused_while_hashing_is_busy_never_lock_the_user_out(
     client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    await _sign_up(client, EMAIL, PASSWORD)
+    await sign_up(client, EMAIL, PASSWORD)
     client.cookies.clear()
 
     async def hashing_busy(_password: str, _stored_hash: str | None) -> bool:
@@ -247,13 +248,13 @@ async def test_a_session_whose_user_no_longer_exists_is_not_authenticated(client
 
 
 async def test_me_is_never_cached(client: httpx2.AsyncClient) -> None:
-    await _sign_up(client, EMAIL, PASSWORD)
+    await sign_up(client, EMAIL, PASSWORD)
 
     assert (await client.get("/auth/me")).headers["cache-control"] == "no-store"
 
 
 async def test_an_expired_session_is_not_authenticated(client: httpx2.AsyncClient, valkey_client: Redis) -> None:
-    await _sign_up(client, EMAIL, PASSWORD)
+    await sign_up(client, EMAIL, PASSWORD)
 
     for session_key in await valkey_client.keys("session:*"):
         await valkey_client.delete(session_key)
@@ -262,7 +263,7 @@ async def test_an_expired_session_is_not_authenticated(client: httpx2.AsyncClien
 
 
 async def test_logout_ends_the_session_and_works_twice(client: httpx2.AsyncClient) -> None:
-    await _sign_up(client, EMAIL, PASSWORD)
+    await sign_up(client, EMAIL, PASSWORD)
     session_token = client.cookies[SESSION_COOKIE_NAME]
 
     first_logout = await client.post("/auth/logout", headers=ORIGIN_HEADERS)
@@ -277,7 +278,7 @@ async def test_logout_ends_the_session_and_works_twice(client: httpx2.AsyncClien
 
 async def test_logging_in_again_ends_the_previous_session(client: httpx2.AsyncClient, valkey_client: Redis) -> None:
     """The browser's cookie is replaced, so nothing else could ever end the previous session."""
-    user_id = (await _sign_up(client, EMAIL, PASSWORD)).json()["id"]
+    user_id = (await sign_up(client, EMAIL, PASSWORD)).json()["id"]
     signup_token = client.cookies[SESSION_COOKIE_NAME]
 
     await _log_in(client, EMAIL, PASSWORD)
@@ -291,10 +292,10 @@ async def test_logging_in_again_ends_the_previous_session(client: httpx2.AsyncCl
 
 async def test_switching_accounts_ends_the_other_accounts_session(client: httpx2.AsyncClient, valkey_client: Redis) -> None:
     """Signing up or logging in as someone else removes the old session from its own user's index."""
-    first_user_id = (await _sign_up(client, EMAIL, PASSWORD)).json()["id"]
+    first_user_id = (await sign_up(client, EMAIL, PASSWORD)).json()["id"]
     first_token = client.cookies[SESSION_COOKIE_NAME]
 
-    second_user_id = (await _sign_up(client, OTHER_EMAIL, PASSWORD)).json()["id"]
+    second_user_id = (await sign_up(client, OTHER_EMAIL, PASSWORD)).json()["id"]
     second_token = client.cookies[SESSION_COOKIE_NAME]
     await _log_in(client, EMAIL, PASSWORD)
 
@@ -306,13 +307,13 @@ async def test_switching_accounts_ends_the_other_accounts_session(client: httpx2
 
 @pytest.mark.parametrize(
     "refused_attempt",
-    [lambda client: _log_in(client, EMAIL, "a wrong password"), lambda client: _sign_up(client, EMAIL, PASSWORD)],
+    [lambda client: _log_in(client, EMAIL, "a wrong password"), lambda client: sign_up(client, EMAIL, PASSWORD)],
     ids=["failed login", "taken email"],
 )
 async def test_a_refused_login_or_signup_keeps_the_current_session(
     client: httpx2.AsyncClient, refused_attempt: Callable[[httpx2.AsyncClient], Awaitable[httpx2.Response]]
 ) -> None:
-    await _sign_up(client, EMAIL, PASSWORD)
+    await sign_up(client, EMAIL, PASSWORD)
 
     assert (await refused_attempt(client)).status_code in {401, 409}
 
@@ -321,7 +322,7 @@ async def test_a_refused_login_or_signup_keeps_the_current_session(
 
 async def test_logging_in_again_at_the_session_limit_keeps_every_other_session(client: httpx2.AsyncClient, valkey_client: Redis) -> None:
     """The browser's old session is ended before the new one is created, so no other device is logged out to make room."""
-    user_id = (await _sign_up(client, EMAIL, PASSWORD)).json()["id"]
+    user_id = (await sign_up(client, EMAIL, PASSWORD)).json()["id"]
     other_device_tokens = [client.cookies[SESSION_COOKIE_NAME]]
     other_device_tokens += [await create_login_session(valkey_client, user_id) for _ in range(MAX_SESSIONS_PER_USER - 2)]
     client.cookies.clear()
@@ -338,13 +339,13 @@ async def test_signup_leaves_no_user_behind_when_valkey_fails_ending_the_previou
     client: httpx2.AsyncClient, database_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The previous session is ended before the commit, so a Valkey failure there can't leave the account saved."""
-    await _sign_up(client, EMAIL, PASSWORD)
+    await sign_up(client, EMAIL, PASSWORD)
 
     async def fail_like_a_valkey_outage(*_args: object) -> None:
         raise ValkeyConnectionError
 
     monkeypatch.setattr(service, "delete_login_session", fail_like_a_valkey_outage)
-    signup_response = await _sign_up(client, OTHER_EMAIL, PASSWORD)
+    signup_response = await sign_up(client, OTHER_EMAIL, PASSWORD)
 
     assert_error(signup_response, 503, "service_unavailable")
     assert await database_session.scalar(select(User.id).where(User.email == OTHER_EMAIL)) is None
@@ -359,7 +360,7 @@ async def test_signup_leaves_no_user_behind_when_valkey_fails_creating_the_sessi
         raise ValkeyConnectionError
 
     monkeypatch.setattr(service, "create_login_session", fail_like_a_valkey_outage)
-    signup_response = await _sign_up(client, EMAIL, PASSWORD)
+    signup_response = await sign_up(client, EMAIL, PASSWORD)
 
     assert_error(signup_response, 503, "service_unavailable")
     assert await database_session.scalar(select(User.id).where(User.email == EMAIL)) is None
@@ -371,7 +372,7 @@ async def test_over_https_the_session_cookie_has_the_host_prefix(
     """The test client speaks plain HTTP and never sends a `Secure` cookie back, so the cookie is sent by hand."""
     monkeypatch.setattr(settings, "session_cookie_secure", True)
 
-    signup_response = await _sign_up(client, EMAIL, PASSWORD)
+    signup_response = await sign_up(client, EMAIL, PASSWORD)
 
     assert signup_response.headers["set-cookie"].startswith(f"{SECURE_COOKIE_NAME_BROWSERS_ENFORCE}=")
     session_token = signup_response.cookies[SECURE_SESSION_COOKIE_NAME]
@@ -383,7 +384,7 @@ async def test_over_https_the_session_cookie_has_the_host_prefix(
 async def test_the_login_check_leaves_the_routes_session_untouched_and_is_never_cached(client: httpx2.AsyncClient) -> None:
     """The user lookup uses a session of its own, so it opens no transaction a slow route would then hold; and one
     user's page must never be cached for the next."""
-    await _sign_up(client, EMAIL, PASSWORD)
+    await sign_up(client, EMAIL, PASSWORD)
 
     response = await client.get("/_test/logged-in-transaction")
 
@@ -412,7 +413,7 @@ async def test_the_api_docs_show_the_real_error_shape(api: FastAPI, path: str, m
 
 
 async def test_admin_routes_refuse_viewers_and_accept_admins(client: httpx2.AsyncClient, database_session: AsyncSession) -> None:
-    await _sign_up(client, EMAIL, PASSWORD)
+    await sign_up(client, EMAIL, PASSWORD)
     assert_error(await client.get("/_test/admin"), 403, "forbidden")
 
     admin = await create_user(database_session, email="admin@example.com", password_hash=await hash_password(PASSWORD), role=Role.ADMIN)
@@ -442,17 +443,13 @@ async def test_signup_with_valkey_down_leaves_no_user_behind(open_client_with: O
     email = "valkey-down@example.com"
     valkey_down_client = await open_client_with(valkey_url=UNREACHABLE_VALKEY_URL)
     try:
-        assert_error(await _sign_up(valkey_down_client, email, PASSWORD), 503, "service_unavailable")
+        assert_error(await sign_up(valkey_down_client, email, PASSWORD), 503, "service_unavailable")
 
         async with database_engine.connect() as connection:
             assert await connection.scalar(select(User.id).where(User.email == email)) is None
     finally:
         async with database_engine.begin() as connection:
             await connection.execute(delete(User).where(User.email == email))
-
-
-async def _sign_up(client: httpx2.AsyncClient, email: str, password: str) -> httpx2.Response:
-    return await client.post("/auth/signup", json={"email": email, "password": password}, headers=ORIGIN_HEADERS)
 
 
 async def _log_in(client: httpx2.AsyncClient, email: str, password: str) -> httpx2.Response:

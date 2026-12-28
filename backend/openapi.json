@@ -1,6 +1,45 @@
 {
   "components": {
     "schemas": {
+      "CandleResponse": {
+        "properties": {
+          "close": {
+            "title": "Close",
+            "type": "string"
+          },
+          "high": {
+            "title": "High",
+            "type": "string"
+          },
+          "low": {
+            "title": "Low",
+            "type": "string"
+          },
+          "open": {
+            "title": "Open",
+            "type": "string"
+          },
+          "open_time": {
+            "format": "date-time",
+            "title": "Open Time",
+            "type": "string"
+          },
+          "volume": {
+            "title": "Volume",
+            "type": "string"
+          }
+        },
+        "required": [
+          "open_time",
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+        ],
+        "title": "CandleResponse",
+        "type": "object"
+      },
       "ErrorBody": {
         "properties": {
           "error": {
@@ -23,6 +62,7 @@
               "exchange_unavailable",
               "forbidden",
               "http_error",
+              "instrument_not_found",
               "internal_error",
               "invalid_credentials",
               "method_not_allowed",
@@ -131,6 +171,78 @@
         "title": "HealthReport",
         "type": "object"
       },
+      "InstrumentResponse": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Price"
+          },
+          "market": {
+            "$ref": "#/components/schemas/Market"
+          },
+          "newest_open_time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest Open Time"
+          },
+          "oldest_open_time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Open Time"
+          },
+          "price_24h_ago": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price 24H Ago"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "symbol",
+          "market",
+          "oldest_open_time",
+          "newest_open_time",
+          "last_price",
+          "price_24h_ago"
+        ],
+        "title": "InstrumentResponse",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "email": {
@@ -151,6 +263,14 @@
         ],
         "title": "LoginRequest",
         "type": "object"
+      },
+      "Market": {
+        "enum": [
+          "spot",
+          "perp"
+        ],
+        "title": "Market",
+        "type": "string"
       },
       "Role": {
         "enum": [
@@ -187,6 +307,18 @@
           "ok",
           "down"
         ],
+        "type": "string"
+      },
+      "Timeframe": {
+        "enum": [
+          "1m",
+          "5m",
+          "15m",
+          "1h",
+          "4h",
+          "1d"
+        ],
+        "title": "Timeframe",
         "type": "string"
       },
       "UserResponse": {
@@ -639,6 +771,220 @@
         "summary": "Health",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/market-data/instruments": {
+      "get": {
+        "description": "The active instruments, in the order they were added.",
+        "operationId": "market-data-list_instruments",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InstrumentResponse"
+                  },
+                  "title": "Response Market-Data-List Instruments",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`bad_request`: The request couldn't be read."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`not_authenticated`: Please log in."
+          },
+          "413": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The body is over the size limit. Plain text, sent before the app reads the body."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`service_unavailable`: A service we depend on is unavailable. Try again shortly."
+          }
+        },
+        "summary": "List Instruments",
+        "tags": [
+          "market-data"
+        ]
+      }
+    },
+    "/market-data/instruments/{instrument_id}/candles": {
+      "get": {
+        "description": "The last `count` candles as they were at `until`, oldest first. Times without any trades are left out.",
+        "operationId": "market-data-list_candles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "instrument_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Instrument Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "timeframe",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Timeframe"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Until",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "count",
+            "required": true,
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CandleResponse"
+                  },
+                  "title": "Response Market-Data-List Candles",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`bad_request`: The request couldn't be read."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`not_authenticated`: Please log in."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`instrument_not_found`: We don't follow this instrument."
+          },
+          "413": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The body is over the size limit. Plain text, sent before the app reads the body."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`validation_error`: Some fields are invalid."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`service_unavailable`: A service we depend on is unavailable. Try again shortly."
+          }
+        },
+        "summary": "List Candles",
+        "tags": [
+          "market-data"
         ]
       }
     }

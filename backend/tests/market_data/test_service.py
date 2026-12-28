@@ -10,6 +10,7 @@ from app.core.time import UtcDateTime, to_utc
 from app.market_data.models import Instrument, Market
 from app.market_data.service import find_or_create_instrument, read_candles, save_candles
 from app.market_data.types import MINUTE_LENGTH, MinuteCandle, Timeframe, TimeframeCandle
+from tests.market_data.minute_candles import minute_candle
 
 pytestmark = pytest.mark.anyio
 
@@ -77,9 +78,11 @@ async def test_a_saved_candle_keeps_its_exact_values(database_session: AsyncSess
 
 
 async def test_saving_a_candle_again_leaves_the_first_one(database_session: AsyncSession, instrument: Instrument) -> None:
-    await save_candles(database_session, instrument.id, [_minute(MIDNIGHT, price=100)])
+    await save_candles(database_session, instrument.id, [minute_candle(MIDNIGHT, price=100)])
 
-    await save_candles(database_session, instrument.id, [_minute(MIDNIGHT, price=200), _minute(MIDNIGHT + MINUTE_LENGTH, price=300)])
+    await save_candles(
+        database_session, instrument.id, [minute_candle(MIDNIGHT, price=200), minute_candle(MIDNIGHT + MINUTE_LENGTH, price=300)]
+    )
 
     candles = await _read(database_session, instrument, until=MIDNIGHT + 2 * MINUTE_LENGTH)
     assert [candle.open for candle in candles] == [100, 300]
@@ -94,7 +97,7 @@ async def test_saving_no_candles_does_nothing(database_session: AsyncSession, in
 async def test_saving_leaves_the_commit_to_the_caller(database_session: AsyncSession, instrument: Instrument) -> None:
     instrument_id = instrument.id
     await database_session.commit()
-    await save_candles(database_session, instrument_id, [_minute(MIDNIGHT)])
+    await save_candles(database_session, instrument_id, [minute_candle(MIDNIGHT)])
 
     await database_session.rollback()
 
@@ -107,11 +110,11 @@ async def test_saving_leaves_the_commit_to_the_caller(database_session: AsyncSes
 async def test_a_larger_candle_combines_its_minutes(database_session: AsyncSession, instrument: Instrument) -> None:
     """Saved out of order, so the open and close can only be right if they follow the time."""
     minutes = [
-        _minute(MIDNIGHT + 4 * MINUTE_LENGTH, price=103, close=104, volume=5),
-        _minute(MIDNIGHT + 1 * MINUTE_LENGTH, price=150, volume=2),
-        _minute(MIDNIGHT, price=100, close=101, volume=1),
-        _minute(MIDNIGHT + 3 * MINUTE_LENGTH, price=50, volume=4),
-        _minute(MIDNIGHT + 2 * MINUTE_LENGTH, price=102, volume=3),
+        minute_candle(MIDNIGHT + 4 * MINUTE_LENGTH, price=103, close=104, volume=5),
+        minute_candle(MIDNIGHT + 1 * MINUTE_LENGTH, price=150, volume=2),
+        minute_candle(MIDNIGHT, price=100, close=101, volume=1),
+        minute_candle(MIDNIGHT + 3 * MINUTE_LENGTH, price=50, volume=4),
+        minute_candle(MIDNIGHT + 2 * MINUTE_LENGTH, price=102, volume=3),
     ]
     await save_candles(database_session, instrument.id, minutes)
 
@@ -147,7 +150,9 @@ async def test_each_timeframe_splits_exactly_at_its_edge(
     """The last minute before midnight UTC belongs to the candle before it, and midnight to the next."""
     length = timedelta(minutes=minute_count)
     first_open_time = MIDNIGHT - length
-    await save_candles(database_session, instrument.id, [_minute(first_open_time + n * MINUTE_LENGTH) for n in range(2 * minute_count)])
+    await save_candles(
+        database_session, instrument.id, [minute_candle(first_open_time + n * MINUTE_LENGTH) for n in range(2 * minute_count)]
+    )
 
     candles = await _read(database_session, instrument, timeframe, until=MIDNIGHT + length)
 
@@ -156,7 +161,7 @@ async def test_each_timeframe_splits_exactly_at_its_edge(
 
 
 async def test_a_candle_with_a_missing_minute_is_incomplete(database_session: AsyncSession, instrument: Instrument) -> None:
-    await save_candles(database_session, instrument.id, [_minute(MIDNIGHT + n * MINUTE_LENGTH) for n in (0, 1, 3, 4)])
+    await save_candles(database_session, instrument.id, [minute_candle(MIDNIGHT + n * MINUTE_LENGTH) for n in (0, 1, 3, 4)])
 
     [candle] = await _read(database_session, instrument, Timeframe.FIVE_MINUTES, until=MIDNIGHT + timedelta(minutes=5))
 
@@ -164,7 +169,7 @@ async def test_a_candle_with_a_missing_minute_is_incomplete(database_session: As
 
 
 async def test_a_stretch_without_minutes_is_left_out(database_session: AsyncSession, instrument: Instrument) -> None:
-    await save_candles(database_session, instrument.id, [_minute(MIDNIGHT), _minute(MIDNIGHT + 3 * MINUTE_LENGTH)])
+    await save_candles(database_session, instrument.id, [minute_candle(MIDNIGHT), minute_candle(MIDNIGHT + 3 * MINUTE_LENGTH)])
 
     candles = await _read(database_session, instrument, until=MIDNIGHT + 4 * MINUTE_LENGTH)
 
@@ -173,7 +178,7 @@ async def test_a_stretch_without_minutes_is_left_out(database_session: AsyncSess
 
 async def test_only_minutes_finished_by_then_are_read(database_session: AsyncSession, instrument: Instrument) -> None:
     """At 00:02:59 the minute that opened at 00:02 isn't over, so a backtest standing there must not see it."""
-    await save_candles(database_session, instrument.id, [_minute(MIDNIGHT + n * MINUTE_LENGTH, price=100 + n) for n in range(5)])
+    await save_candles(database_session, instrument.id, [minute_candle(MIDNIGHT + n * MINUTE_LENGTH, price=100 + n) for n in range(5)])
 
     [candle] = await _read(database_session, instrument, Timeframe.FIVE_MINUTES, until=MIDNIGHT + timedelta(minutes=2, seconds=59))
 
@@ -190,7 +195,7 @@ async def test_the_newest_candles_are_read_oldest_first(
     database_session: AsyncSession, instrument: Instrument, until: UtcDateTime, newest_volume: int
 ) -> None:
     """The oldest one must have all its minutes, wherever `until` falls."""
-    await save_candles(database_session, instrument.id, [_minute(MIDNIGHT + n * MINUTE_LENGTH) for n in range(20)])
+    await save_candles(database_session, instrument.id, [minute_candle(MIDNIGHT + n * MINUTE_LENGTH) for n in range(20)])
 
     candles = await _read(database_session, instrument, Timeframe.FIVE_MINUTES, until=until, max_count=2)
 
@@ -202,9 +207,9 @@ async def test_the_newest_candles_are_read_oldest_first(
 
 async def test_one_instrument_never_shows_anothers_candles(database_session: AsyncSession, instrument: Instrument) -> None:
     perp = await find_or_create_instrument(database_session, symbol="BTCUSDT", market=Market.PERP)
-    await save_candles(database_session, instrument.id, [_minute(MIDNIGHT, price=100)])
-    await save_candles(database_session, instrument.id, [_minute(MIDNIGHT + MINUTE_LENGTH, price=100)])
-    await save_candles(database_session, perp.id, [_minute(MIDNIGHT, price=200)])
+    await save_candles(database_session, instrument.id, [minute_candle(MIDNIGHT, price=100)])
+    await save_candles(database_session, instrument.id, [minute_candle(MIDNIGHT + MINUTE_LENGTH, price=100)])
+    await save_candles(database_session, perp.id, [minute_candle(MIDNIGHT, price=200)])
 
     candles = await _read(database_session, perp, until=MIDNIGHT + 2 * MINUTE_LENGTH)
 
@@ -221,7 +226,7 @@ async def test_reading_too_few_or_too_many_candles_is_refused(
 
 @pytest.mark.parametrize("max_count", [1, 1000])
 async def test_the_smallest_and_largest_count_are_accepted(database_session: AsyncSession, instrument: Instrument, max_count: int) -> None:
-    await save_candles(database_session, instrument.id, [_minute(MIDNIGHT)])
+    await save_candles(database_session, instrument.id, [minute_candle(MIDNIGHT)])
 
     assert len(await _read(database_session, instrument, until=MIDNIGHT + MINUTE_LENGTH, max_count=max_count)) == 1
 
@@ -229,7 +234,7 @@ async def test_the_smallest_and_largest_count_are_accepted(database_session: Asy
 async def test_reading_across_a_clock_change_misses_nothing(database_session: AsyncSession, instrument: Instrument) -> None:
     """New York's clocks jump from 02:00 to 03:00 on this day, so 03:30 there is 07:30 UTC."""
     first_open_time = to_utc(datetime(2026, 3, 8, 6, 30, tzinfo=UTC))
-    await save_candles(database_session, instrument.id, [_minute(first_open_time + n * MINUTE_LENGTH) for n in range(60)])
+    await save_candles(database_session, instrument.id, [minute_candle(first_open_time + n * MINUTE_LENGTH) for n in range(60)])
 
     until = to_utc(datetime(2026, 3, 8, 3, 30, tzinfo=ZoneInfo("America/New_York")))
     candles = await _read(database_session, instrument, until=until, max_count=60)
@@ -247,15 +252,3 @@ async def _read(
     max_count: int = 10,
 ) -> list[TimeframeCandle]:
     return await read_candles(database_session, instrument.id, timeframe=timeframe, until=until, max_count=max_count)
-
-
-def _minute(open_time: UtcDateTime, *, price: int = 100, close: int | None = None, volume: int = 1) -> MinuteCandle:
-    """A minute that opens at `price`, moves 1 up and down, and closes at `close`, or where it opened."""
-    return MinuteCandle(
-        open_time=open_time,
-        open=Decimal(price),
-        high=Decimal(price + 1),
-        low=Decimal(price - 1),
-        close=Decimal(price if close is None else close),
-        volume=Decimal(volume),
-    )

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data.models import Candle, Instrument, Market
-from app.market_data.types import MINUTE_LENGTH, MinuteCandle, SavedRange, TimeframeCandle
+from app.market_data.types import MINUTE_LENGTH, InstrumentSummary, MinuteCandle, SavedRange, TimeframeCandle
 
 
 async def insert_instrument_unless_it_exists(database_session: AsyncSession, *, symbol: str, market: Market) -> Instrument | None:
@@ -30,6 +30,38 @@ async def select_existing_instrument(database_session: AsyncSession, *, symbol: 
     rows = await database_session.execute(statement)
 
     return rows.scalar_one()
+
+
+async def select_active_instrument(database_session: AsyncSession, instrument_id: int) -> Instrument | None:
+    statement = select(Instrument).where(Instrument.id == instrument_id, Instrument.is_active)
+    return await database_session.scalar(statement)
+
+
+async def select_active_instrument_summaries(database_session: AsyncSession) -> list[InstrumentSummary]:
+    """In the order they were added."""
+    own_candles = Candle.instrument_id == Instrument.id
+    oldest_open_time = select(func.min(Candle.open_time)).where(own_candles).correlate(Instrument).scalar_subquery()
+    newest_open_time = select(func.max(Candle.open_time)).where(own_candles).correlate(Instrument).scalar_subquery()
+
+    newest_close = select(Candle.close).where(own_candles).order_by(Candle.open_time.desc()).limit(1).correlate(Instrument)
+    close_24h_ago = newest_close.where(Candle.open_time <= newest_open_time - timedelta(hours=24))
+
+    statement = (
+        select(
+            Instrument.id,
+            Instrument.symbol,
+            Instrument.market,
+            oldest_open_time.label("oldest_open_time"),
+            newest_open_time.label("newest_open_time"),
+            newest_close.scalar_subquery().label("last_price"),
+            close_24h_ago.scalar_subquery().label("price_24h_ago"),
+        )
+        .where(Instrument.is_active)
+        .order_by(Instrument.id)
+    )
+    rows = await database_session.execute(statement)
+
+    return [InstrumentSummary(**row) for row in rows.mappings()]
 
 
 async def insert_candles_unless_they_exist(database_session: AsyncSession, instrument_id: int, candles: Sequence[MinuteCandle]) -> None:

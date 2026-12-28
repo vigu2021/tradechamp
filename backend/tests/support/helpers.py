@@ -130,3 +130,8 @@ def assert_error(response: httpx2.Response, http_status: int, code: str) -> dict
     assert error_object["request_id"] == response.headers["X-Request-ID"]
     assert error_object["correlation_id"] == response.headers["X-Correlation-ID"]
     return error_object
+
+
+async def sign_up(client: httpx2.AsyncClient, email: str, password: str) -> httpx2.Response:
+    """The client keeps the session cookie, so it is logged in afterwards."""
+    return await client.post("/auth/signup", json={"email": email, "password": password}, headers=ORIGIN_HEADERS)
