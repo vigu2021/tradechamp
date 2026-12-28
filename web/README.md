@@ -90,7 +90,8 @@ Shared pieces in `components/`, each in a folder named after its purpose:
 `features/market-data/` is the page `/chart`. The address says what it shows, so reload, Back and a sent link work.
 
 - `chart/chart-canvas.ts` is the only file that knows `lightweight-charts`, whose traps are explained there.
-- `chart/candle-chart.ts` decides what is loaded and shown. It lives outside React, because moving the chart changes it 60 times a second. A component reads one value of it with `useChartValue`.
+- `chart/candle-chart.ts` decides what is shown: the coin, timeframe and place, and the candle to read. It lives outside React, because moving the chart changes it 60 times a second. A component reads one value of it with `useChartValue`.
+- `chart/loaded-candles.ts` gets the candles: what to load next, what to drop, and what to do when it fails.
 - `chart/candle-blocks.ts` cuts the history into the blocks that are asked for.
 - `tests/features/market-data/fake-canvas.ts` stands in for `ChartCanvas` in most tests. `chart-canvas.test.ts` checks the real library, so a rule about how the chart moves or zooms belongs there too.
 
