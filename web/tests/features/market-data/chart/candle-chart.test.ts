@@ -254,6 +254,81 @@ describe("keeping the place", () => {
   });
 });
 
+describe("a place with few candles after it", () => {
+  const PLACE = NEWEST - 200 * MINUTE_MS;
+
+  it("fills the screen with older candles, and still knows the way back", async () => {
+    await open({ timeframe: "1m", leftEdgeTime: PLACE });
+    expect(canvas.edges.left).toBe(PLACE);
+
+    for (const timeframe of ["1d", "1h", "4h"] as const) {
+      await open({ timeframe, leftEdgeTime: chart.currentLeftEdgeTime });
+      expect(canvas.edges.right).toBe(startOfCandle(NEWEST, timeframe));
+      expect(canvas.visibleRange?.to).toBe(canvas.candles.length + 4);
+      expect(chart.currentLeftEdgeTime).toBe(PLACE);
+    }
+
+    await open({ timeframe: "1m", leftEdgeTime: chart.currentLeftEdgeTime });
+    expect(canvas.edges.left).toBe(PLACE);
+  });
+
+  it("stays at the left edge while it fills half of the screen", async () => {
+    await open({ leftEdgeTime: hourOf(NEWEST) - 50 * HOUR });
+    expect(canvas.edges.left).toBe(hourOf(NEWEST) - 50 * HOUR);
+
+    await open({ leftEdgeTime: hourOf(NEWEST) - 49 * HOUR });
+    expect(canvas.edges.left).toBeLessThan(hourOf(NEWEST) - 90 * HOUR);
+  });
+
+  it("is kept while new candles come in, zooming with the keys and resizing", async () => {
+    await open({ leftEdgeTime: PLACE });
+
+    await refreshWith(NEWEST + 3 * HOUR);
+    await press("-", "+", "+");
+    canvas.resize(500);
+    await settle();
+
+    expect(canvas.edges.right).toBe(hourOf(NEWEST + 3 * HOUR));
+    expect(chart.currentLeftEdgeTime).toBe(PLACE);
+  });
+
+  it("is forgotten once the chart is moved", async () => {
+    await open({ leftEdgeTime: PLACE });
+
+    canvas.drag(-200);
+    await settle();
+
+    expect(chart.currentLeftEdgeTime).toBe(canvas.edges.left);
+    expect(chart.currentLeftEdgeTime).toBeLessThan(PLACE);
+  });
+
+  it("goes to the left edge when Go to asks for it, also from the filled screen", async () => {
+    await open({ leftEdgeTime: PLACE });
+
+    await open({ leftEdgeTime: PLACE, canLeaveSpace: true });
+
+    expect(canvas.edges.left).toBe(hourOf(PLACE));
+  });
+
+  it("shows all of a young coin", async () => {
+    const oldestOpenTime = NEWEST - 5 * DAY;
+    const youngCoin = instrument({
+      id: 4,
+      history: { oldestOpenTime, newestOpenTime: NEWEST },
+    });
+    saved.missing = [0, oldestOpenTime];
+
+    await open({
+      instrument: youngCoin,
+      timeframe: "1d",
+      leftEdgeTime: NEWEST - DAY,
+    });
+
+    expect(canvas.visibleRange?.from).toBe(-0.5);
+    expect(chart.currentLeftEdgeTime).toBe(NEWEST - DAY);
+  });
+});
+
 describe("switching quickly", () => {
   it("shows the last of A, B, A, also when A answers last", async () => {
     const answers = holdAnswers();
@@ -527,9 +602,9 @@ describe("new candles", () => {
     expect(requests).toEqual([]);
   });
 
-  it("don't move a chart that shows an older time", async () => {
+  it("don't move a chart that Go to opened close to the newest", async () => {
     const left = hourOf(NEWEST) - 20 * HOUR;
-    await open({ leftEdgeTime: left });
+    await open({ leftEdgeTime: left, canLeaveSpace: true });
 
     await refreshWith(NEWEST + 5 * HOUR);
 

@@ -85,7 +85,7 @@ export function OpenChart({
   function goTo(days: ChosenDays) {
     const period = chart && goToPeriod(days, timeframe, chart.width);
     if (period) {
-      open({ instrument, ...period }, "new step for Back");
+      open({ instrument, ...period, canLeaveSpace: true }, "new step for Back");
     }
   }
 

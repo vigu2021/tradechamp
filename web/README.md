@@ -95,7 +95,7 @@ Shared pieces in `components/`, each in a folder named after its purpose:
 - `chart/candle-blocks.ts` cuts the history into the blocks that are asked for.
 - `tests/features/market-data/fake-canvas.ts` stands in for `ChartCanvas` in most tests. `chart-canvas.test.ts` checks the real library, so a rule about how the chart moves or zooms belongs there too.
 
-The chart remembers one thing: the time at its left edge, or nothing while it follows the newest candles. That is why switching timeframe or coin keeps your place. The address only follows it: a change the page made itself never moves the chart.
+The chart remembers one thing: the time at its left edge, or nothing while it follows the newest candles. That is why switching timeframe or coin keeps your place. If hardly any candles come after it, the screen fills with older ones instead, but the place is still remembered. The address only follows it: a change the page made itself never moves the chart.
 
 ## API types
 
