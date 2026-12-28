@@ -1,0 +1,113 @@
+/** History is asked for in fixed blocks counted from 1970, so scrolling and jumping share the same requests. */
+import { MINUTE_MS, TIMEFRAME_RULES } from "@/features/market-data/timeframes";
+import type { Candle, History } from "@/features/market-data/types";
+import type { Timeframe } from "@/lib/api/generated";
+
+/** Blocks `first` to `last`, both included. */
+export type BlockRange = { first: number; last: number };
+
+/** The blocks on the chart: an unbroken row of them, each with its candles, oldest first. */
+export type CandleRun = {
+  firstBlock: number;
+  /** A block can be empty, when Binance was down for all of it. */
+  blocks: Candle[][];
+  /** The newest saved minute when the last block was loaded. */
+  loadedUntil: number;
+};
+
+export function blockHolding(time: number, timeframe: Timeframe): number {
+  return Math.floor(time / blockLength(timeframe));
+}
+
+/** Where the next block starts. */
+export function blockEnd(block: number, timeframe: Timeframe): number {
+  return (block + 1) * blockLength(timeframe);
+}
+
+/** Its last minute is saved, or a later one: Binance can miss the last minute itself. */
+export function isBlockFinished(
+  block: number,
+  timeframe: Timeframe,
+  newestOpenTime: number,
+): boolean {
+  return newestOpenTime >= blockEnd(block, timeframe) - MINUTE_MS;
+}
+
+/** The blocks from the one holding `start` to the one holding `end`, without going past the history. */
+export function blocksBetween(
+  start: number,
+  end: number,
+  timeframe: Timeframe,
+  { oldestOpenTime, newestOpenTime }: History,
+): BlockRange {
+  const oldestBlock = blockHolding(oldestOpenTime, timeframe);
+  const newestBlock = blockHolding(newestOpenTime, timeframe);
+  return {
+    first: clamp(blockHolding(start, timeframe), oldestBlock, newestBlock),
+    last: clamp(blockHolding(end, timeframe), oldestBlock, newestBlock),
+  };
+}
+
+export function blockNumbers({ first, last }: BlockRange): number[] {
+  return Array.from(
+    { length: Math.max(0, last - first + 1) },
+    (_, n) => first + n,
+  );
+}
+
+export function lastBlockOf(run: CandleRun): number {
+  return run.firstBlock + run.blocks.length - 1;
+}
+
+/** Whether the run holds the newest candle we knew of when it was loaded. */
+export function reachesNewest(run: CandleRun, timeframe: Timeframe): boolean {
+  return lastBlockOf(run) === blockHolding(run.loadedUntil, timeframe);
+}
+
+/** The part of the run inside `kept`. */
+export function keepBlocks(run: CandleRun, kept: BlockRange): CandleRun {
+  const firstBlock = Math.max(run.firstBlock, kept.first);
+  return {
+    ...run,
+    firstBlock,
+    blocks: run.blocks.slice(
+      firstBlock - run.firstBlock,
+      kept.last - run.firstBlock + 1,
+    ),
+  };
+}
+
+/** Replaces everything from the first of `newestCandles` on, which can reach into blocks the run didn't have yet. */
+export function withNewestCandles(
+  run: CandleRun,
+  newestCandles: Candle[],
+  timeframe: Timeframe,
+  loadedUntil: number,
+): CandleRun {
+  const replacedFrom = newestCandles[0]?.openTime ?? Number.POSITIVE_INFINITY;
+  const lastBlock = Math.max(
+    lastBlockOf(run),
+    blockHolding(newestCandles.at(-1)?.openTime ?? 0, timeframe),
+  );
+  const blocks = blockNumbers({ first: run.firstBlock, last: lastBlock }).map(
+    (block) => {
+      const loadedCandles = run.blocks[block - run.firstBlock] ?? [];
+      return [
+        ...loadedCandles.filter(({ openTime }) => openTime < replacedFrom),
+        ...newestCandles.filter(
+          ({ openTime }) => blockHolding(openTime, timeframe) === block,
+        ),
+      ];
+    },
+  );
+  return { ...run, blocks, loadedUntil };
+}
+
+function blockLength(timeframe: Timeframe): number {
+  const { lengthMs, candlesPerBlock } = TIMEFRAME_RULES[timeframe];
+  return lengthMs * candlesPerBlock;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
