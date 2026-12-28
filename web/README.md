@@ -84,9 +84,19 @@ Shared pieces in `components/`, each in a folder named after its purpose:
 - `icons/`: small drawings that go next to text.
 - `example-signal/`: the example trade on the landing, login and signup pages. Its prices are made up; it isn't the start of the real charts. `useExampleClock` counts the seconds, `momentAt` (`timeline.ts`) says what to show at that moment, and `ExampleChart` and `ExampleCaption` show it. The animation plays once, and not at all for visitors who asked their device for less motion.
 
+## The chart
+
+`features/market-data/` is the page `/chart`. The address says what it shows, so reload, Back and a sent link work.
+
+- `chart/chart-canvas.ts` is the only file that knows `lightweight-charts`, whose traps are explained there.
+- `chart/candle-chart.ts` decides what is loaded and shown. It lives outside React, because moving the chart changes it 60 times a second. A component reads one value of it with `useChartValue`.
+- `chart/candle-blocks.ts` cuts the history into the blocks that are asked for.
+
+The chart remembers one thing: the time at its left edge, or nothing while it follows the newest candles. That is why switching timeframe or coin keeps your place.
+
 ## API types
 
-The API's types and Zod schemas (requests, responses and error codes) are generated from the backend's schema, `../backend/openapi.json`, into `lib/api/generated/` by [Orval](https://orval.dev) (`orval.config.ts`): one folder per backend router tag (`auth/`, `health/`), and the models every feature shares, such as `ErrorBody`, at the root. Each file holds a Zod schema and its type under the same name (`ErrorBody`). Import them from `@/lib/api/generated`, and never edit them by hand.
+The API's types and Zod schemas (requests, responses and error codes) are generated from the backend's schema, `../backend/openapi.json`, into `lib/api/generated/` by [Orval](https://orval.dev) (`orval.config.ts`): one folder per backend router tag (`auth/`, `health/`, `market-data/`), and the models every feature shares, such as `ErrorBody`, at the root. Each file holds a Zod schema and its type under the same name (`ErrorBody`). Import them from `@/lib/api/generated`, and never edit them by hand.
 
 `request.ts` checks every error answer against the generated `ErrorBody`. A successful answer isn't checked: its type comes from the backend's schema. A backend out of step with this build, such as one sending a code this build doesn't know, fails that check and comes back as `ApiUnavailableError`, with Zod's explanation as its `cause`. The fix is to regenerate and redeploy the web. After the backend's schema changes (`uv run tradechamp export-openapi` in `backend/`):
 
@@ -110,7 +120,7 @@ GitHub Actions runs the same checks, plus "are the generated API types current?"
 
 ## End-to-end tests
 
-Playwright opens a real browser and uses the app like a person would: sign up, log in, log out, press Back (`e2e/`). Keep them few, for the journeys that matter most; details belong in Vitest.
+Playwright opens a real browser and uses the app like a person would: sign up, log in, log out, press Back, read a chart (`e2e/`). Keep them few, for the journeys that matter most; details belong in Vitest.
 
 ```bash
 docker compose up -d --wait                           # from the repo root

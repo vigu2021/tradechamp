@@ -1,0 +1,129 @@
+"use client";
+
+import Link from "next/link";
+
+import { LogoMark } from "@/components/layout/logo-mark";
+import type { CandleChart } from "@/features/market-data/chart/candle-chart";
+import {
+  formatChange,
+  formatExactPrice,
+} from "@/features/market-data/chart/price-format";
+import { TimeframeButtons } from "@/features/market-data/components/timeframe-buttons";
+import { useChartValue } from "@/features/market-data/hooks";
+import {
+  MARKET_NAMES,
+  pairName,
+} from "@/features/market-data/instrument-names";
+import type { Instrument } from "@/features/market-data/types";
+import type { Timeframe } from "@/lib/api/generated";
+
+type ChartTopBarProps = {
+  chart: CandleChart | null;
+  instrument: Instrument;
+  timeframe: Timeframe;
+  onTimeframe: (timeframe: Timeframe) => void;
+  onOpenPicker: () => void;
+  onOpenGoTo: () => void;
+};
+
+export function ChartTopBar({
+  chart,
+  instrument,
+  timeframe,
+  onTimeframe,
+  onOpenPicker,
+  onOpenGoTo,
+}: ChartTopBarProps) {
+  return (
+    <header className="flex h-15 flex-none items-center gap-2 border-b border-line px-2.5 md:gap-4 md:px-4">
+      <Link
+        href="/home"
+        aria-label="Home"
+        className="hidden min-h-11 min-w-8 items-center rounded md:flex"
+      >
+        <LogoMark />
+      </Link>
+      <button
+        type="button"
+        onClick={onOpenPicker}
+        className="flex min-h-11 items-center gap-2 rounded-lg px-2.5 text-lg font-semibold whitespace-nowrap hover:bg-raised"
+      >
+        {pairName(instrument.symbol)}
+        <span className="text-[0.8125rem] font-medium text-soft">
+          {MARKET_NAMES[instrument.market]}
+        </span>
+        <svg
+          width="11"
+          height="7"
+          aria-hidden="true"
+          className="fill-none stroke-soft stroke-2"
+        >
+          <path d="M1 1l4.5 4.5L10 1" />
+        </svg>
+      </button>
+      <TimeframeButtons
+        selected={timeframe}
+        onSelect={onTimeframe}
+        className="hidden gap-0.5 md:flex"
+      />
+      <LastPrice chart={chart} instrument={instrument} />
+      {instrument.history && (
+        <button
+          type="button"
+          onClick={onOpenGoTo}
+          aria-label="Go to a date"
+          className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg px-2 text-soft hover:bg-raised md:ml-auto md:border md:border-line md:px-3"
+        >
+          <CalendarIcon />
+          <span className="hidden md:inline">Go to</span>
+        </button>
+      )}
+    </header>
+  );
+}
+
+function LastPrice({
+  chart,
+  instrument,
+}: {
+  chart: CandleChart | null;
+  instrument: Instrument;
+}) {
+  const decimals = useChartValue(chart, "priceDecimals");
+  const { lastPrice, price24hAgo } = instrument;
+  if (lastPrice === null) {
+    return null;
+  }
+
+  const isUp = Number(lastPrice) >= Number(price24hAgo);
+  return (
+    <p className="ml-auto flex flex-wrap items-baseline justify-end gap-x-2 text-right leading-tight tabular-nums md:ml-0">
+      <span className="font-semibold md:text-lg">
+        {formatExactPrice(lastPrice, decimals)}
+      </span>
+      {price24hAgo !== null && (
+        <span
+          className={`text-sm font-medium ${isUp ? "text-target" : "text-stop"}`}
+        >
+          {formatChange(Number(price24hAgo), Number(lastPrice))}{" "}
+          <span className="font-normal text-soft">24h</span>
+        </span>
+      )}
+    </p>
+  );
+}
+
+function CalendarIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      className="fill-none stroke-current stroke-[1.4]"
+    >
+      <rect x="1.5" y="2.5" width="13" height="12" rx="2" />
+      <path d="M1.5 6.5h13M5 1v3M11 1v3" />
+    </svg>
+  );
+}

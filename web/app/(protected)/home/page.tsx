@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 
 import { BackButtonGuard } from "@/components/layout/back-button-guard";
@@ -32,7 +33,15 @@ async function Account() {
         <BackButtonGuard>
           <p>{currentUser.user.email}</p>
           <p className="mb-4">Role: {currentUser.user.role}</p>
-          <LogoutButton />
+          <div className="flex items-start gap-3">
+            <Link
+              href="/chart"
+              className="flex min-h-11 items-center rounded-lg bg-accent px-4 font-bold text-accent-ink hover:bg-accent-hover"
+            >
+              Open chart
+            </Link>
+            <LogoutButton />
+          </div>
         </BackButtonGuard>
       );
     case "api-unavailable":

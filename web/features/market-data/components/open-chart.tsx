@@ -1,0 +1,206 @@
+"use client";
+
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+
+import type { ChartView } from "@/features/market-data/chart/candle-chart";
+import { goToPeriod } from "@/features/market-data/chart/go-to-period";
+import { formatExactPrice } from "@/features/market-data/chart/price-format";
+import {
+  type ChartTarget,
+  writeAddress,
+} from "@/features/market-data/chart-address";
+import { CandlePlot } from "@/features/market-data/components/candle-plot";
+import { CandleReadout } from "@/features/market-data/components/candle-readout";
+import { ChartStatus } from "@/features/market-data/components/chart-status";
+import { ChartTopBar } from "@/features/market-data/components/chart-top-bar";
+import {
+  type ChosenDays,
+  GoToDialog,
+} from "@/features/market-data/components/go-to-dialog";
+import { InstrumentPicker } from "@/features/market-data/components/instrument-picker";
+import { TimeframeButtons } from "@/features/market-data/components/timeframe-buttons";
+import { useCandleChart, useChartValue } from "@/features/market-data/hooks";
+import { fullName, pairName } from "@/features/market-data/instrument-names";
+import { TIMEFRAMES } from "@/features/market-data/timeframes";
+import type { Instrument } from "@/features/market-data/types";
+import type { Timeframe } from "@/lib/api/generated";
+
+type OpenChartProps = {
+  target: ChartTarget;
+  instruments: Instrument[];
+  /** When we last heard from the API. */
+  checkedAt: number;
+  isListFailing: boolean;
+  isRemoved: boolean;
+};
+
+export function OpenChart({
+  target,
+  instruments,
+  checkedAt,
+  isListFailing,
+  isRemoved,
+}: OpenChartProps) {
+  const { instrument, timeframe, leftEdgeTime } = target;
+  const plotRef = useRef<HTMLDivElement>(null);
+  const chart = useCandleChart(plotRef);
+  const [openDialog, setOpenDialog] = useState<"coins" | "go to" | null>(null);
+  const status = useChartValue(chart, "status");
+  const isNewestVisible = useChartValue(chart, "isNewestVisible");
+  const restingLeftEdgeTime = useChartValue(chart, "restingLeftEdgeTime");
+  const priceDecimals = useChartValue(chart, "priceDecimals");
+
+  /** Shows it at once. The address follows, and brings the chart back here on Back or a reload. */
+  function open(view: ChartView, step: "new step for Back" | "same step") {
+    writeAddress(view, step);
+    void chart?.show(view);
+  }
+
+  function openTimeframe(newTimeframe: Timeframe) {
+    if (chart) {
+      const leftEdgeNow = chart.currentLeftEdgeTime;
+      open(
+        { instrument, timeframe: newTimeframe, leftEdgeTime: leftEdgeNow },
+        "same step",
+      );
+    }
+  }
+
+  function openInstrument(newInstrument: Instrument) {
+    if (chart) {
+      const leftEdgeNow = chart.currentLeftEdgeTime;
+      open(
+        { instrument: newInstrument, timeframe, leftEdgeTime: leftEdgeNow },
+        "new step for Back",
+      );
+    }
+  }
+
+  function goTo(days: ChosenDays) {
+    const period = chart && goToPeriod(days, timeframe, chart.width);
+    if (period) {
+      open({ instrument, ...period }, "new step for Back");
+    }
+  }
+
+  // The address changed, or the coin got its first candles.
+  const hasCandles = instrument.history !== null;
+  const showTarget = useEffectEvent((view: Omit<ChartView, "instrument">) => {
+    writeAddress({ instrument, ...view }, "same step");
+    void chart?.show({ instrument, ...view });
+  });
+  useEffect(() => {
+    if (chart && hasCandles && instrument.id) {
+      showTarget({ timeframe, leftEdgeTime });
+    }
+  }, [chart, hasCandles, instrument.id, timeframe, leftEdgeTime]);
+
+  useEffect(() => void chart?.refresh(instrument), [chart, instrument]);
+
+  // The chart was moved, and now stands still.
+  const writeLeftEdge = useEffectEvent((newLeftEdgeTime: number | null) => {
+    if (status === "ready") {
+      writeAddress(
+        { instrument, timeframe, leftEdgeTime: newLeftEdgeTime },
+        "same step",
+      );
+    }
+  });
+  useEffect(() => writeLeftEdge(restingLeftEdgeTime), [restingLeftEdgeTime]);
+
+  const handleKey = useEffectEvent((event: KeyboardEvent) => {
+    const isForChart =
+      event.target === document.body || event.target === plotRef.current;
+    if (!isForChart || event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+
+    const timeframeOfKey = TIMEFRAMES[Number(event.key) - 1];
+    if (timeframeOfKey) {
+      openTimeframe(timeframeOfKey);
+    } else if (event.key === "/") {
+      setOpenDialog("coins");
+    } else if (!chart?.handleKey(event.key)) {
+      return;
+    }
+    event.preventDefault();
+  });
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => handleKey(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
+
+  const { lastPrice, symbol } = instrument;
+  useEffect(() => {
+    if (lastPrice !== null) {
+      const price = formatExactPrice(lastPrice, priceDecimals);
+      document.title = `${price} ${pairName(symbol)}`;
+    }
+  }, [lastPrice, priceDecimals, symbol]);
+
+  return (
+    <div className="flex h-dvh flex-col overflow-hidden">
+      <h1 className="sr-only">{fullName(instrument)} chart</h1>
+      <ChartTopBar
+        chart={chart}
+        instrument={instrument}
+        timeframe={timeframe}
+        onTimeframe={openTimeframe}
+        onOpenPicker={() => setOpenDialog("coins")}
+        onOpenGoTo={() => setOpenDialog("go to")}
+      />
+      <main className="relative min-h-0 flex-1">
+        <CandlePlot
+          plotRef={plotRef}
+          chart={chart}
+          name={fullName(instrument)}
+          timeframe={timeframe}
+          history={instrument.history}
+        />
+        <CandleReadout chart={chart} timeframe={timeframe} />
+        <ChartStatus
+          chart={chart}
+          instrument={instrument}
+          timeframe={timeframe}
+          checkedAt={checkedAt}
+          isListFailing={isListFailing}
+          isRemoved={isRemoved}
+        />
+        {status === "ready" && !isNewestVisible && (
+          <button
+            type="button"
+            onClick={() =>
+              open({ instrument, timeframe, leftEdgeTime: null }, "same step")
+            }
+            className="absolute right-20 bottom-11 z-10 min-h-11 rounded-full bg-raised px-4 font-medium shadow-lg hover:bg-edge"
+          >
+            Latest →
+          </button>
+        )}
+      </main>
+      <TimeframeButtons
+        selected={timeframe}
+        onSelect={openTimeframe}
+        className="flex flex-none border-t border-line px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden"
+      />
+      {openDialog === "coins" && (
+        <InstrumentPicker
+          instruments={instruments}
+          selected={instrument}
+          onSelect={openInstrument}
+          onClose={() => setOpenDialog(null)}
+        />
+      )}
+      {openDialog === "go to" && instrument.history && (
+        <GoToDialog
+          history={instrument.history}
+          timeframe={timeframe}
+          leftEdgeTime={chart?.currentLeftEdgeTime ?? null}
+          onGo={goTo}
+          onClose={() => setOpenDialog(null)}
+        />
+      )}
+    </div>
+  );
+}
