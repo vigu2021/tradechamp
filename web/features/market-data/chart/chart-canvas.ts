@@ -49,6 +49,8 @@ export type CanvasEvents = {
   /** The pointer is on the candle that opened then, or left the chart. */
   onPoint: (openTime: number | null) => void;
   onRelease: () => void;
+  /** The wheel, a drag or fingers on the chart, before the library acts on it. */
+  onInput: () => void;
 };
 
 type CanvasRules = {
@@ -145,6 +147,12 @@ export class ChartCanvas {
     return this.frame === null
       ? Promise.resolve()
       : new Promise((resolve) => this.afterFrame.push(resolve));
+  }
+
+  /** Resolves once a move that was under way is on screen and reported. */
+  async nextFrame(): Promise<void> {
+    await new Promise(requestAnimationFrame);
+    await this.settled();
   }
 
   applyRules(rules: CanvasRules): void {
@@ -361,6 +369,17 @@ export class ChartCanvas {
         release();
       }
     };
+    const { onInput } = this.events;
+    const dragged = () => {
+      if (this.isHeld) {
+        onInput();
+      }
+    };
+    const beforeLibrary = { capture: true, passive: true, signal };
+    container.addEventListener("wheel", onInput, beforeLibrary);
+    container.addEventListener("touchmove", onInput, beforeLibrary);
+    // A drag goes on outside the chart.
+    window.addEventListener("pointermove", dragged, beforeLibrary);
     container.addEventListener("pointerdown", hold, { capture: true, signal });
     // A touch that scrolls ends in `pointercancel`, with the finger still down, so touches have events of their own.
     container.addEventListener("touchstart", hold, {

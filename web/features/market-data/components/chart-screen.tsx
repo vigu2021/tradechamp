@@ -1,6 +1,5 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import {
@@ -16,7 +15,7 @@ import {
 } from "@/features/market-data/components/centered-message";
 import { InstrumentPicker } from "@/features/market-data/components/instrument-picker";
 import { OpenChart } from "@/features/market-data/components/open-chart";
-import { useInstruments } from "@/features/market-data/hooks";
+import { useChartSearch, useInstruments } from "@/features/market-data/hooks";
 import type { Instrument } from "@/features/market-data/types";
 import { generalErrorMessage } from "@/lib/api/error-messages";
 
@@ -54,11 +53,11 @@ type FoundCoinsProps = {
 };
 
 function FoundCoins({ instruments, isListFailing }: FoundCoinsProps) {
-  const searchParams = useSearchParams();
+  const search = useChartSearch();
   const [openInstrument, setOpenInstrument] = useState<Instrument | null>(null);
 
   const target = findChart(
-    readAddress(searchParams),
+    readAddress(new URLSearchParams(search)),
     instruments,
     lastChartAddress(),
     openInstrument,
@@ -71,6 +70,7 @@ function FoundCoins({ instruments, isListFailing }: FoundCoinsProps) {
     return (
       <OpenChart
         target={target}
+        search={search}
         instruments={instruments}
         isListFailing={isListFailing}
         isRemoved={!instruments.includes(target.instrument)}

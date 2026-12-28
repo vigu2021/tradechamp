@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   addressText,
@@ -15,6 +15,10 @@ const eth = instrument({ id: 3, symbol: "ETHUSDT" });
 const FROM = Date.parse("2024-08-05T00:00Z");
 
 const read = (text: string) => readAddress(new URLSearchParams(text));
+
+beforeEach(() => {
+  window.history.replaceState(null, "", "/chart");
+});
 
 afterEach(() => {
   localStorage.clear();
@@ -111,6 +115,17 @@ describe("writeAddress", () => {
       timeframe: "1d",
       leftEdgeTime: null,
     });
+  });
+
+  it("leaves the address of the page Back went to alone", () => {
+    window.history.replaceState(null, "", "/home");
+
+    writeAddress(
+      { instrument: instrument(), timeframe: "1h", leftEdgeTime: null },
+      "same step",
+    );
+
+    expect(window.location.search).toBe("");
   });
 
   it("adds a step for Back only when asked, and never for the same address", () => {

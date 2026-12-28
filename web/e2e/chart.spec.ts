@@ -12,74 +12,92 @@ const NETWORK_DELAY_MS = 300;
 const MINUTES_TO_DRAG_BACK = 2500;
 const MAX_DRAGS = 60;
 
-for (const { device, viewport } of [
-  { device: "a laptop", viewport: { width: 1280, height: 800 } },
-  { device: "a phone", viewport: { width: 390, height: 780 } },
+const PHONE = {
+  viewport: { width: 390, height: 780 },
+  hasTouch: true,
+  isMobile: true,
+};
+
+for (const { device, screen } of [
+  { device: "a laptop", screen: { viewport: { width: 1280, height: 800 } } },
+  { device: "a phone", screen: PHONE },
 ]) {
-  test(`reading a coin's history on ${device}`, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    await page.route("**/api/market-data/**", async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, NETWORK_DELAY_MS));
-      await route.continue();
-    });
-    await logIn(page);
-    await page.getByRole("link", { name: "Open chart" }).click();
-    await expect(chartOf(page)).toHaveAttribute("aria-valuetext", /close/);
-    await expect(page.getByRole("button", { name: COIN })).toBeVisible();
+  test.describe(() => {
+    test.use(screen);
+    test(`reading a coin's history on ${device}`, async ({ page }) => {
+      await page.route("**/api/market-data/**", async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, NETWORK_DELAY_MS));
+        await route.continue();
+      });
+      await logIn(page);
+      await page.getByRole("link", { name: "Open chart" }).click();
+      await expect(chartOf(page)).toHaveAttribute("aria-valuetext", /close/);
+      await expect(page.getByRole("button", { name: COIN })).toBeVisible();
 
-    await test.step("dragging back always shows older candles", async () => {
-      await switchTo(page, "1m");
-      await timeOnScreen(page);
-      await chartOf(page).focus();
-      for (let i = 0; i < 8; i++) {
-        // As slow as a person: the chart zooms once per frame.
-        await page.keyboard.press("-", { delay: 50 });
-      }
-      const startTime = await timeOnScreen(page);
-      const endTime = startTime - MINUTES_TO_DRAG_BACK * MINUTE_MS;
-      let lastTime = startTime;
-      for (let i = 0; i < MAX_DRAGS && lastTime > endTime; i++) {
-        await drag(page, "to older candles");
+      await test.step("dragging back always shows older candles", async () => {
+        await switchTo(page, "1m");
+        await timeOnScreen(page);
+        await chartOf(page).focus();
+        for (let i = 0; i < 8; i++) {
+          // As slow as a person: the chart zooms once per frame.
+          await page.keyboard.press("-", { delay: 50 });
+        }
+        const startTime = await timeOnScreen(page);
+        const endTime = startTime - MINUTES_TO_DRAG_BACK * MINUTE_MS;
+        let lastTime = startTime;
+        for (let i = 0; i < MAX_DRAGS && lastTime > endTime; i++) {
+          await drag(page, "to older candles");
+          const time = await timeOnScreen(page);
+          expect(time).toBeLessThan(lastTime);
+          lastTime = time;
+        }
+        expect(lastTime).toBeLessThanOrEqual(endTime);
+        await expect(
+          page.getByText("Couldn't load more candles."),
+        ).toBeHidden();
+      });
+
+      const day = new Date(Date.now() - 5 * DAY_MS).toISOString().slice(0, 10);
+      await test.step("Go to opens a date, and a switch keeps it", async () => {
+        await page.getByRole("button", { name: "Go to a date" }).click();
+        await page.getByLabel("From").fill(day);
+        await page.getByRole("button", { name: "Go", exact: true }).click();
+        const startOfDay = new Date(`${day}T00:00`).getTime();
+        await expect.poll(() => leftEdgeInAddress(page)).toBe(startOfDay);
+
+        await switchTo(page, "15m");
+
+        await expect(page).toHaveURL(/timeframe=15m/);
+        expect(leftEdgeInAddress(page)).toBe(startOfDay);
+        expect(await timeOnScreen(page)).toBeGreaterThan(startOfDay);
+      });
+
+      await test.step("dragging forwards shows newer candles", async () => {
+        await switchTo(page, "1m");
         const time = await timeOnScreen(page);
-        expect(time).toBeLessThan(lastTime);
-        lastTime = time;
-      }
-      expect(lastTime).toBeLessThanOrEqual(endTime);
-      await expect(page.getByText("Couldn't load more candles.")).toBeHidden();
-    });
+        await drag(page, "to newer candles");
+        expect(await timeOnScreen(page)).toBeGreaterThan(time);
+      });
 
-    const day = new Date(Date.now() - 5 * DAY_MS).toISOString().slice(0, 10);
-    await test.step("Go to opens a date, and a switch keeps it", async () => {
-      await page.getByRole("button", { name: "Go to a date" }).click();
-      await page.getByLabel("From").fill(day);
-      await page.getByRole("button", { name: "Go", exact: true }).click();
-      const startOfDay = new Date(`${day}T00:00`).getTime();
-      await expect.poll(() => leftEdgeInAddress(page)).toBe(startOfDay);
+      await test.step("goes back to the newest, and a switch stays there", async () => {
+        const oldTime = await timeOnScreen(page);
+        const newestButton = page.getByRole("button", {
+          name: "Newest candle",
+        });
+        if (screen === PHONE) {
+          await newestButton.tap();
+        } else {
+          await expect(newestButton).toBeHidden();
+          await chartOf(page).click({ button: "right" });
+          await page.getByRole("button", { name: "Reset chart" }).click();
+        }
+        await expect(page).not.toHaveURL(/from=/);
 
-      await switchTo(page, "15m");
+        await switchTo(page, "1h");
 
-      await expect(page).toHaveURL(/timeframe=15m/);
-      expect(leftEdgeInAddress(page)).toBe(startOfDay);
-      expect(await timeOnScreen(page)).toBeGreaterThan(startOfDay);
-    });
-
-    await test.step("dragging forwards shows newer candles", async () => {
-      await switchTo(page, "1m");
-      const time = await timeOnScreen(page);
-      await drag(page, "to newer candles");
-      expect(await timeOnScreen(page)).toBeGreaterThan(time);
-    });
-
-    await test.step("Reset goes back to the newest, and a switch stays there", async () => {
-      const oldTime = await timeOnScreen(page);
-      await chartOf(page).click({ button: "right" });
-      await page.getByRole("button", { name: "Reset chart" }).click();
-      await expect(page).not.toHaveURL(/from=/);
-
-      await switchTo(page, "1h");
-
-      expect(await timeOnScreen(page)).toBeGreaterThan(oldTime);
-      await expect(page).not.toHaveURL(/from=/);
+        expect(await timeOnScreen(page)).toBeGreaterThan(oldTime);
+        await expect(page).not.toHaveURL(/from=/);
+      });
     });
   });
 }

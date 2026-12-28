@@ -17,6 +17,7 @@ const events = {
   onResize: vi.fn(),
   onPoint: vi.fn(),
   onRelease: vi.fn(),
+  onInput: vi.fn(),
 };
 
 let container: HTMLElement;

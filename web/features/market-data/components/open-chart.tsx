@@ -7,6 +7,7 @@ import { goToPeriod } from "@/features/market-data/chart/go-to-period";
 import { formatExactPrice } from "@/features/market-data/chart/price-format";
 import {
   type ChartTarget,
+  currentSearch,
   writeAddress,
 } from "@/features/market-data/chart-address";
 import { CandlePlot } from "@/features/market-data/components/candle-plot";
@@ -31,6 +32,8 @@ import type { Timeframe } from "@/lib/api/generated";
 
 type OpenChartProps = {
   target: ChartTarget;
+  /** The address the target was read from. */
+  search: string;
   instruments: Instrument[];
   isListFailing: boolean;
   isRemoved: boolean;
@@ -38,11 +41,12 @@ type OpenChartProps = {
 
 export function OpenChart({
   target,
+  search,
   instruments,
   isListFailing,
   isRemoved,
 }: OpenChartProps) {
-  const { instrument, timeframe, leftEdgeTime } = target;
+  const { instrument, timeframe } = target;
   const plotRef = useRef<HTMLDivElement>(null);
   const chart = useCandleChart(plotRef);
   const writtenAddress = useRef<string | null>(null);
@@ -55,7 +59,7 @@ export function OpenChart({
 
   function write(view: ChartView, step: "new step for Back" | "same step") {
     writeAddress(view, step);
-    writtenAddress.current = window.location.search;
+    writtenAddress.current = currentSearch();
   }
 
   /** Shows it at once. The address follows, and brings the chart back here on Back or a reload. */
@@ -100,18 +104,18 @@ export function OpenChart({
   }
 
   // The address changed.
-  const showTarget = useEffectEvent((view: Omit<ChartView, "instrument">) => {
-    // Next.js can report our own change late, when the chart has already moved on.
-    const isOwnChange = window.location.search === writtenAddress.current;
-    if (!chart?.shownView || !isOwnChange) {
-      open({ instrument, ...view }, "same step");
+  const showTarget = useEffectEvent((newSearch: string) => {
+    const isOwnChange = newSearch === writtenAddress.current;
+    const isPageLeft = currentSearch() === null;
+    if (!isPageLeft && (!chart?.shownView || !isOwnChange)) {
+      open(target, "same step");
     }
   });
   useEffect(() => {
-    if (chart && instrument.id) {
-      showTarget({ timeframe, leftEdgeTime });
+    if (chart) {
+      showTarget(search);
     }
-  }, [chart, instrument.id, timeframe, leftEdgeTime]);
+  }, [chart, search]);
 
   // The coin got its first candles.
   const hasCandles = instrument.history !== null;
@@ -132,7 +136,7 @@ export function OpenChart({
   const writeShown = useEffectEvent((leftEdge: number | null) => {
     const shownView = chart?.shownView;
     // After Back, the address already belongs to another view, which the chart is about to show.
-    const isAddressOurs = window.location.search === writtenAddress.current;
+    const isAddressOurs = currentSearch() === writtenAddress.current;
     if (shownView && isAddressOurs) {
       write({ ...shownView, leftEdgeTime: leftEdge }, "same step");
     }

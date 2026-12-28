@@ -437,11 +437,16 @@ describe("using it", () => {
   it("opens no menu on a long press, which reads a candle", async () => {
     await openPage("/chart");
 
-    fireEvent(
+    const isBrowserMenuShown = fireEvent(
       screen.getByRole("slider"),
-      new PointerEvent("contextmenu", { bubbles: true, pointerType: "touch" }),
+      new PointerEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        pointerType: "touch",
+      }),
     );
 
+    expect(isBrowserMenuShown).toBe(false);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -455,6 +460,73 @@ describe("using it", () => {
     expect(window.location.search).not.toContain("from=");
     expect(readValues()).toContain("28 Dec 2026");
     expect(screen.queryByRole("button", { name: "Newest candle" })).toBeNull();
+  });
+
+  it("resets the zoom too", async () => {
+    await openPage("/chart");
+    await press("PageUp");
+    await wait(REST_MS);
+    const oneScreenBack = window.location.search;
+    await press("+");
+    await press("+");
+
+    await pressReset();
+    await press("PageUp");
+    await wait(REST_MS);
+
+    expect(oneScreenBack).toContain("from=");
+    expect(window.location.search).toBe(oneScreenBack);
+  });
+
+  describe("while Next.js still reports the address before", () => {
+    const btcAddress = "/chart?coin=BTCUSDT&market=spot&timeframe=1h";
+
+    beforeEach(async () => {
+      await openPage(btcAddress);
+      addressDelayMs = 200;
+    });
+
+    it("goes Back from a coin", async () => {
+      await chooseEth();
+
+      goToAddress(btcAddress);
+      await wait(3 * addressDelayMs);
+
+      expect(window.location.search).toContain("coin=BTCUSDT");
+      expect(screen.getByRole("heading", { name: /BTC/ })).toBeTruthy();
+      expect(screen.getByRole("slider").ariaLabel).toContain("BTC");
+    });
+
+    it("resets the timeframe just chosen", async () => {
+      await press("6");
+      await pressReset();
+      await wait(3 * addressDelayMs);
+
+      expect(window.location.search).toContain("timeframe=1d");
+    });
+
+    it("goes to the newest candle of the coin just chosen", async () => {
+      await goTo("2024-08-05");
+      await chooseEth();
+
+      await click("Newest candle");
+      await wait(3 * addressDelayMs);
+
+      expect(window.location.search).toBe(
+        "?coin=ETHUSDT&market=spot&timeframe=1h",
+      );
+    });
+  });
+
+  it("goes on writing the address after a link that says the same in another order", async () => {
+    await openPage("/chart?coin=BTCUSDT&market=spot&timeframe=1h");
+    goToAddress("/chart?timeframe=1h&market=spot&coin=BTCUSDT");
+    await wait(REST_MS);
+
+    await press("PageUp");
+    await wait(REST_MS);
+
+    expect(window.location.search).toContain("from=");
   });
 
   it("leaves the browser's own shortcuts alone", async () => {
@@ -517,6 +589,16 @@ async function click(name: string, inside = document.body): Promise<void> {
 async function press(key: string): Promise<void> {
   fireEvent.keyDown(document.body, { key });
   await wait(0);
+}
+
+async function pressReset(): Promise<void> {
+  fireEvent.keyDown(document.body, { code: "KeyR", altKey: true });
+  await wait(0);
+}
+
+async function chooseEth(): Promise<void> {
+  await press("/");
+  await click("ETH/USDT", screen.getByRole("dialog"));
 }
 
 async function goTo(day: string): Promise<void> {
@@ -582,6 +664,8 @@ function followAddress(onChange: () => void): () => void {
   return () => Object.assign(window.history, { pushState, replaceState });
 }
 
+/** What Back, Forward and a new address do: the browser goes there and says so at once. */
 function goToAddress(address: string): void {
   window.history.replaceState(null, "", address);
+  window.dispatchEvent(new PopStateEvent("popstate"));
 }

@@ -188,7 +188,7 @@ describe("keeping the place", () => {
 
   it("keeps the candle width, but never thinner than the timeframe allows", async () => {
     await open({ timeframe: "1d" });
-    canvas.moveTo({ from: 0, to: 1600 });
+    canvas.moveByHand({ from: 0, to: 1600 });
     await settle();
 
     await open({ timeframe: "1h", leftEdgeTime: AUGUST });
@@ -610,7 +610,7 @@ describe("dropping far-away candles", () => {
   it("draws nothing again when all of them are near", async () => {
     canvas.width = 4000;
     await open({ timeframe: "1m", leftEdgeTime: AUGUST });
-    canvas.moveTo({ from: 1000, to: 3000 });
+    canvas.moveByHand({ from: 1000, to: 3000 });
     await settle();
     expect(canvas.candles.length).toBeGreaterThan(12_000);
     canvas.changes.length = 0;

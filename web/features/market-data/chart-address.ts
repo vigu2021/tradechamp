@@ -3,6 +3,7 @@ import type { Instrument } from "@/features/market-data/types";
 import { Market, Timeframe } from "@/lib/api/generated";
 
 const DEFAULT_TIMEFRAME: Timeframe = "1h";
+const CHART_PATH = "/chart";
 const LAST_CHART_KEY = "tradechamp.last-chart";
 
 /** What the address says to show. Null where it says nothing, or something we can't read. */
@@ -72,14 +73,32 @@ export function findChart(
   return chartOf(instrument, { ...address, timeframe });
 }
 
-/** Changes the address without asking the server for the page again. */
+const addressListeners = new Set<() => void>();
+
+/** The page's part of the browser's address, or null once the browser went to another page. */
+export function currentSearch(): string | null {
+  const { pathname, search } = window.location;
+  return pathname === CHART_PATH ? search : null;
+}
+
+export function subscribeToAddress(listener: () => void): () => void {
+  addressListeners.add(listener);
+  window.addEventListener("popstate", listener);
+  return () => {
+    addressListeners.delete(listener);
+    window.removeEventListener("popstate", listener);
+  };
+}
+
+/** Changes the address without asking the server for the page again. Does nothing once the page was left. */
 export function writeAddress(
   { instrument, timeframe, leftEdgeTime }: ChartTarget,
   step: "new step for Back" | "same step",
 ): void {
   rememberChart(instrument, timeframe);
   const text = addressText(instrument, timeframe, leftEdgeTime);
-  if (text === window.location.search) {
+  const search = currentSearch();
+  if (search === null || search === text) {
     return;
   }
 
@@ -87,6 +106,9 @@ export function writeAddress(
     window.history.pushState(null, "", text);
   } else {
     window.history.replaceState(null, "", text);
+  }
+  for (const listener of addressListeners) {
+    listener();
   }
 }
 

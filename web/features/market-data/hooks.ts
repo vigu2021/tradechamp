@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
 import {
   type RefObject,
   useCallback,
@@ -14,6 +15,10 @@ import {
   EMPTY_SNAPSHOT,
 } from "@/features/market-data/chart/candle-chart";
 import { ChartCanvas } from "@/features/market-data/chart/chart-canvas";
+import {
+  currentSearch,
+  subscribeToAddress,
+} from "@/features/market-data/chart-address";
 import { marketDataKeys } from "@/features/market-data/query-keys";
 
 const REFRESH_MS = 5000;
@@ -71,5 +76,18 @@ export function useChartValue<Key extends keyof ChartSnapshot>(
     chart?.subscribe ?? subscribeToNothing,
     getValue,
     getValue,
+  );
+}
+
+/**
+ * The part of the address after "?". It is read from the browser: Next.js reports a change a little later, and by then
+ * the chart can already be somewhere else. Links and the server go through Next.js.
+ */
+export function useChartSearch(): string {
+  const reportedSearch = `?${useSearchParams().toString()}`;
+  return useSyncExternalStore(
+    subscribeToAddress,
+    () => currentSearch() ?? reportedSearch,
+    () => reportedSearch,
   );
 }

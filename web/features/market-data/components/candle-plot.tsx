@@ -43,8 +43,8 @@ export function CandlePlot({
     const isLongPress =
       nativeEvent instanceof PointerEvent &&
       nativeEvent.pointerType === "touch";
+    event.preventDefault();
     if (!isLongPress) {
-      event.preventDefault();
       onOpenMenu({ x: event.clientX, y: event.clientY });
     }
   }

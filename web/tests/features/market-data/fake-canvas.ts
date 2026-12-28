@@ -38,10 +38,16 @@ export class FakeCanvas implements CandleCanvas {
     const { from, to } = this.visibleRange ?? { from: 0, to: 0 };
     const newestTo = Math.max(to, this.candles.length + 4);
     const step = Math.min(Math.max(candleCount, -0.5 - from), newestTo - to);
-    this.moveTo({ from: from + step, to: to + step });
+    this.moveByHand({ from: from + step, to: to + step });
+  }
+
+  moveByHand(range: VisibleRange): void {
+    this.events.onInput();
+    this.moveTo(range);
   }
 
   settled = () => Promise.resolve();
+  nextFrame = () => Promise.resolve();
   destroy = () => {};
 
   applyRules(rules: Parameters<CandleCanvas["applyRules"]>[0]): void {
