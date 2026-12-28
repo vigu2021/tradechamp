@@ -34,6 +34,8 @@ const NEARLY_SMALLEST = 1.3;
 /** The library's development build refuses values above 90 trillion, and PEPE trades more in a day. Only the bars' height uses it. */
 const VOLUME_UNIT = 1_000_000;
 const VOLUME_HEIGHT = 0.18;
+/** Between the candles and the volume. The page puts "Latest" and its notes there, so they cover neither. */
+const FREE_STRIP_HEIGHT = 0.08;
 const FAINT = "38";
 
 /** Places on the chart, counted in candles from the oldest loaded one. Candle 3 reaches from 2.5 to 3.5. */
@@ -106,7 +108,7 @@ export class ChartCanvas {
       .priceScale("volume")
       .applyOptions({ scaleMargins: { top: 1 - VOLUME_HEIGHT, bottom: 0 } });
     this.chart.priceScale("right").applyOptions({
-      scaleMargins: { top: 0.08, bottom: VOLUME_HEIGHT + 0.06 },
+      scaleMargins: { top: 0.08, bottom: VOLUME_HEIGHT + FREE_STRIP_HEIGHT },
     });
     this.listen(container);
   }

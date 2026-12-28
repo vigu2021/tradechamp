@@ -193,7 +193,8 @@ export function OpenChart({
         onOpenPicker={() => setOpenDialog("coins")}
         onOpenGoTo={() => setOpenDialog("go to")}
       />
-      <main className="relative min-h-0 flex-1">
+      {/* The strip `ChartCanvas` leaves free starts above the time axis and the volume, which takes 18%. */}
+      <main className="relative min-h-0 flex-1 [--free-strip:calc(18%+1.6rem)]">
         <CandlePlot
           plotRef={plotRef}
           chart={chart}
@@ -217,9 +218,9 @@ export function OpenChart({
             onClick={() =>
               open({ instrument, timeframe, leftEdgeTime: null }, "same step")
             }
-            className="absolute right-20 bottom-11 z-10 min-h-11 rounded-full bg-raised px-4 font-medium shadow-lg hover:bg-edge"
+            className="absolute right-20 bottom-(--free-strip) z-10 min-h-11 min-w-11 rounded-full bg-raised font-medium md:px-4 shadow-lg hover:bg-edge"
           >
-            Latest →
+            <span className="max-md:sr-only">Latest</span> →
           </button>
         )}
       </main>
