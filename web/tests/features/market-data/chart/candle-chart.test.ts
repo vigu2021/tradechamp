@@ -842,6 +842,26 @@ describe("reading candles", () => {
     expect(canvas.candleWidth).toBeCloseTo(60);
   });
 
+  it("resets to the newest candles at the normal zoom", async () => {
+    await open({ leftEdgeTime: AUGUST });
+    await press("+", "+", "+");
+
+    await open({ hasNormalZoom: true });
+
+    expect(canvas.edges.right).toBe(hourOf(NEWEST));
+    expect(canvas.candleWidth).toBeCloseTo(8);
+    expect(chart.currentLeftEdgeTime).toBeNull();
+  });
+
+  it("resets the zoom while already at the newest candles", async () => {
+    await open();
+    await press("-", "-");
+
+    await open({ hasNormalZoom: true });
+
+    expect(canvas.candleWidth).toBeCloseTo(8);
+  });
+
   it("leaves every other key alone", async () => {
     await open();
 

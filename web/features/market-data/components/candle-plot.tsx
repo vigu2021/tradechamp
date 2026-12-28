@@ -1,6 +1,6 @@
 "use client";
 
-import type { RefObject } from "react";
+import type { MouseEvent, RefObject } from "react";
 
 import type { CandleChart } from "@/features/market-data/chart/candle-chart";
 import {
@@ -9,6 +9,7 @@ import {
   formatVolume,
 } from "@/features/market-data/chart/price-format";
 import { formatCandleTime } from "@/features/market-data/chart/time-format";
+import type { MenuPlace } from "@/features/market-data/components/chart-menu";
 import { useChartValue } from "@/features/market-data/hooks";
 import type { Candle, Instrument } from "@/features/market-data/types";
 import type { Timeframe } from "@/lib/api/generated";
@@ -20,6 +21,7 @@ type CandlePlotProps = {
   name: string;
   timeframe: Timeframe;
   history: Instrument["history"];
+  onOpenMenu: (place: MenuPlace) => void;
 };
 
 /** Where the chart is drawn. To a screen reader it is a slider: the arrow keys go from candle to candle. */
@@ -29,14 +31,28 @@ export function CandlePlot({
   name,
   timeframe,
   history,
+  onOpenMenu,
 }: CandlePlotProps) {
   const candle = useChartValue(chart, "candleToRead");
   const decimals = useChartValue(chart, "priceDecimals");
   const drawnTimeframe = useChartValue(chart, "drawnTimeframe") ?? timeframe;
 
+  function openMenu(event: MouseEvent<HTMLDivElement>) {
+    // A long press reads a candle's values.
+    const { nativeEvent } = event;
+    const isLongPress =
+      nativeEvent instanceof PointerEvent &&
+      nativeEvent.pointerType === "touch";
+    if (!isLongPress) {
+      event.preventDefault();
+      onOpenMenu({ x: event.clientX, y: event.clientY });
+    }
+  }
+
   return (
     <div
       ref={plotRef}
+      onContextMenu={openMenu}
       role="slider"
       tabIndex={0}
       aria-label={`${name} candles, ${drawnTimeframe}`}

@@ -32,6 +32,8 @@ export type ChartView = {
   rightEdgeTime?: number | null;
   /** For "Go to": the time goes at the left edge even if that leaves most of the screen empty. */
   canLeaveSpace?: boolean;
+  /** For "Reset chart": candles as wide as when the page opened, not as they are now. */
+  hasNormalZoom?: boolean;
 };
 
 export type ChartSnapshot = {
@@ -164,6 +166,7 @@ export class CandleChart {
         insideHistory(view.leftEdgeTime, this.view.history) &&
       !view.rightEdgeTime &&
       !(view.canLeaveSpace && this.isFilledWithOlder) &&
+      !view.hasNormalZoom &&
       this.failedView === null;
     if (!isShownAlready) {
       await this.start(view);
@@ -356,7 +359,7 @@ export class CandleChart {
 
   /** Candles as wide as they are now, or the chosen period. */
   private zoomFor(
-    { rightEdgeTime, timeframe }: ChartView,
+    { rightEdgeTime, timeframe, hasNormalZoom }: ChartView,
     leftEdgeTime: number | null,
   ): Zoom {
     if (leftEdgeTime !== null && rightEdgeTime) {
@@ -364,7 +367,7 @@ export class CandleChart {
       return { candleCount: (rightEdgeTime - leftEdgeTime) / lengthMs };
     }
     const isFirstView = this.candles.length === 0;
-    return isFirstView
+    return isFirstView || hasNormalZoom
       ? { candleWidth: NORMAL_CANDLE_WIDTH }
       : this.currentZoom;
   }

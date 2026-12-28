@@ -402,6 +402,61 @@ describe("using it", () => {
     expect(readValues()).toContain("28 Dec 2026");
   });
 
+  it("resets the chart from the right-click menu", async () => {
+    await openPage("/chart?from=2025-03-01T16:00Z");
+
+    const isBrowserMenuShown = fireEvent.contextMenu(
+      screen.getByRole("slider"),
+    );
+    await click("Reset chart");
+
+    expect(isBrowserMenuShown).toBe(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.location.search).not.toContain("from=");
+    expect(readValues()).toContain("28 Dec 2026");
+  });
+
+  it("resets the chart with Alt+R, whatever letter that types", async () => {
+    await openPage("/chart?from=2025-03-01T16:00Z");
+
+    fireEvent.keyDown(document.body, { key: "®", code: "KeyR", altKey: true });
+    await wait(0);
+
+    expect(window.location.search).not.toContain("from=");
+  });
+
+  it("resets the chart with Alt+R right after a click on a button", async () => {
+    await openPage("/chart?from=2025-03-01T16:00Z");
+
+    fireEvent.keyDown(
+      screen.getAllByRole("button", { name: "4h" })[0] ?? document.body,
+      { code: "KeyR", altKey: true },
+    );
+    await wait(0);
+
+    expect(window.location.search).not.toContain("from=");
+  });
+
+  it("closes the right-click menu with a click beside it", async () => {
+    await openPage("/chart");
+    fireEvent.contextMenu(screen.getByRole("slider"));
+
+    fireEvent.click(screen.getByRole("dialog"));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens no menu on a long press, which reads a candle", async () => {
+    await openPage("/chart");
+
+    fireEvent(
+      screen.getByRole("slider"),
+      new PointerEvent("contextmenu", { bubbles: true, pointerType: "touch" }),
+    );
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("leaves the browser's own shortcuts alone", async () => {
     await openPage("/chart");
 

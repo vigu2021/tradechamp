@@ -11,6 +11,10 @@ import {
 } from "@/features/market-data/chart-address";
 import { CandlePlot } from "@/features/market-data/components/candle-plot";
 import { CandleReadout } from "@/features/market-data/components/candle-readout";
+import {
+  ChartMenu,
+  type MenuPlace,
+} from "@/features/market-data/components/chart-menu";
 import { ChartStatus } from "@/features/market-data/components/chart-status";
 import { ChartTopBar } from "@/features/market-data/components/chart-top-bar";
 import {
@@ -46,6 +50,7 @@ export function OpenChart({
   const chart = useCandleChart(plotRef);
   const writtenAddress = useRef<string | null>(null);
   const [openDialog, setOpenDialog] = useState<"coins" | "go to" | null>(null);
+  const [menuPlace, setMenuPlace] = useState<MenuPlace | null>(null);
   const status = useChartValue(chart, "status");
   const isNewestVisible = useChartValue(chart, "isNewestVisible");
   const restingLeftEdgeTime = useChartValue(chart, "restingLeftEdgeTime");
@@ -87,6 +92,14 @@ export function OpenChart({
     if (period) {
       open({ instrument, ...period, canLeaveSpace: true }, "new step for Back");
     }
+  }
+
+  function resetChart() {
+    setMenuPlace(null);
+    open(
+      { instrument, timeframe, leftEdgeTime: null, hasNormalZoom: true },
+      "same step",
+    );
   }
 
   // The address changed.
@@ -134,6 +147,12 @@ export function OpenChart({
   }, [status, restingLeftEdgeTime]);
 
   const handleKey = useEffectEvent((event: KeyboardEvent) => {
+    if (isResetShortcut(event) && !openDialog) {
+      event.preventDefault();
+      resetChart();
+      return;
+    }
+
     const isForChart =
       event.target === document.body || event.target === plotRef.current;
     if (!isForChart || event.ctrlKey || event.metaKey || event.altKey) {
@@ -181,6 +200,7 @@ export function OpenChart({
           name={fullName(instrument)}
           timeframe={timeframe}
           history={instrument.history}
+          onOpenMenu={setMenuPlace}
         />
         <CandleReadout chart={chart} timeframe={timeframe} />
         <ChartStatus
@@ -208,6 +228,13 @@ export function OpenChart({
         onSelect={openTimeframe}
         className="flex flex-none border-t border-line px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden"
       />
+      {menuPlace && (
+        <ChartMenu
+          place={menuPlace}
+          onReset={resetChart}
+          onClose={() => setMenuPlace(null)}
+        />
+      )}
       {openDialog === "coins" && (
         <InstrumentPicker
           instruments={instruments}
@@ -226,5 +253,16 @@ export function OpenChart({
         />
       )}
     </div>
+  );
+}
+
+/** By its place on the keyboard: on a Mac, Alt changes the letter. */
+function isResetShortcut(event: KeyboardEvent): boolean {
+  return (
+    event.code === "KeyR" &&
+    event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey
   );
 }
