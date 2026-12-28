@@ -49,6 +49,7 @@ export function OpenChart({
   const [openDialog, setOpenDialog] = useState<"coins" | "go to" | null>(null);
   const [menuPlace, setMenuPlace] = useState<MenuPlace | null>(null);
   const status = useChartValue(chart, "status");
+  const isNewestVisible = useChartValue(chart, "isNewestVisible");
   const restingLeftEdgeTime = useChartValue(chart, "restingLeftEdgeTime");
   const priceDecimals = useChartValue(chart, "priceDecimals");
 
@@ -207,6 +208,19 @@ export function OpenChart({
           isListFailing={isListFailing}
           isRemoved={isRemoved}
         />
+        {/* Touch screens only: they have no right click for "Reset chart". */}
+        {status === "ready" && !isNewestVisible && (
+          <button
+            type="button"
+            aria-label="Newest candle"
+            onClick={() =>
+              open({ instrument, timeframe, leftEdgeTime: null }, "same step")
+            }
+            className="absolute right-20 bottom-(--free-strip) z-10 hidden size-11 place-items-center rounded-full bg-raised text-2xl leading-none shadow-lg pointer-coarse:grid"
+          >
+            »
+          </button>
+        )}
       </main>
       <TimeframeButtons
         selected={timeframe}

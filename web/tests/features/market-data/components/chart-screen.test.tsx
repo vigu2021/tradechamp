@@ -445,6 +445,18 @@ describe("using it", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("goes back to the newest candle with a button that is only there when needed", async () => {
+    await openPage("/chart?coin=BTCUSDT&market=spot");
+    expect(screen.queryByRole("button", { name: "Newest candle" })).toBeNull();
+    await goTo("2024-08-05");
+
+    await click("Newest candle");
+
+    expect(window.location.search).not.toContain("from=");
+    expect(readValues()).toContain("28 Dec 2026");
+    expect(screen.queryByRole("button", { name: "Newest candle" })).toBeNull();
+  });
+
   it("leaves the browser's own shortcuts alone", async () => {
     await openPage("/chart");
 
