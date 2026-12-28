@@ -29,9 +29,11 @@ for (const { device, viewport } of [
 
     await test.step("dragging back always shows older candles", async () => {
       await switchTo(page, "1m");
+      await timeOnScreen(page);
       await chartOf(page).focus();
       for (let i = 0; i < 8; i++) {
-        await page.keyboard.press("-");
+        // As slow as a person: the chart zooms once per frame.
+        await page.keyboard.press("-", { delay: 50 });
       }
       const startTime = await timeOnScreen(page);
       const endTime = startTime - MINUTES_TO_DRAG_BACK * MINUTE_MS;
