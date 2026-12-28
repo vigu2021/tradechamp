@@ -102,7 +102,10 @@ async function switchTo(page: Page, timeframe: string) {
     .getByRole("button", { name: timeframe, exact: true })
     .filter({ visible: true })
     .click();
-  await expect(page.getByText("Loading...")).toBeHidden();
+  // The name changes once the new candles are on screen.
+  await expect(chartOf(page)).toHaveAccessibleName(
+    new RegExp(`, ${timeframe}$`),
+  );
 }
 
 /** The open time of the last candle on screen, once the pointer is off the chart and two readings agree. */

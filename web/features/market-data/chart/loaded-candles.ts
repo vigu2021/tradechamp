@@ -9,6 +9,7 @@ import {
   blockRequest,
   blocksBetween,
   type CandleRun,
+  candlesFrom,
   isBlockFinished,
   keepCandles,
   lastBlockOf,
@@ -113,24 +114,39 @@ export class LoadedCandles {
     leftEdgeTime: number | null,
     candleCount: number,
   ): Promise<CandleRun> {
+    const { loadNumber } = this;
     const { timeframe, history } = view;
     const screenMs = candleCount * TIMEFRAME_RULES[timeframe].lengthMs;
     const start = leftEdgeTime ?? history.newestOpenTime - screenMs;
     const range = blocksBetween(start, start + screenMs, timeframe, history);
-    const blocks = await this.loadBlocks(view, range);
-
-    // While a coin isn't traded for weeks, whole blocks are empty: go on to the first candle after that.
-    const newestBlock = blockHolding(history.newestOpenTime, timeframe);
-    let last = range.last;
-    while (blocks.flat().length === 0 && last < newestBlock) {
-      last += 1;
-      blocks.push(...(await this.loadBlocks(view, { first: last, last })));
-    }
-    return {
+    const run: CandleRun = {
       firstBlock: range.first,
-      blocks,
+      blocks: await this.loadBlocks(view, range),
       loadedUntil: history.newestOpenTime,
     };
+
+    // A coin can go untraded for weeks, so the blocks of one screen can hold too few candles, or none.
+    const oldestBlock = blockHolding(history.oldestOpenTime, timeframe);
+    const newestBlock = blockHolding(history.newestOpenTime, timeframe);
+    while (
+      loadNumber === this.loadNumber &&
+      candlesFrom(run, leftEdgeTime ?? 0, timeframe) < candleCount
+    ) {
+      const nextBlock =
+        leftEdgeTime === null ? run.firstBlock - 1 : lastBlockOf(run) + 1;
+      if (nextBlock < oldestBlock || nextBlock > newestBlock) {
+        break;
+      }
+      const nextRange = { first: nextBlock, last: nextBlock };
+      const nextBlocks = await this.loadBlocks(view, nextRange);
+      if (leftEdgeTime === null) {
+        run.firstBlock = nextBlock;
+        run.blocks.unshift(...nextBlocks);
+      } else {
+        run.blocks.push(...nextBlocks);
+      }
+    }
+    return run;
   }
 
   replace(run: CandleRun): void {

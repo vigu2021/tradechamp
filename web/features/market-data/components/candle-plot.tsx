@@ -32,18 +32,19 @@ export function CandlePlot({
 }: CandlePlotProps) {
   const candle = useChartValue(chart, "candleToRead");
   const decimals = useChartValue(chart, "priceDecimals");
+  const drawnTimeframe = useChartValue(chart, "drawnTimeframe") ?? timeframe;
 
   return (
     <div
       ref={plotRef}
       role="slider"
       tabIndex={0}
-      aria-label={`${name} candles, ${timeframe}`}
+      aria-label={`${name} candles, ${drawnTimeframe}`}
       aria-valuemin={history?.oldestOpenTime ?? 0}
       aria-valuemax={history?.newestOpenTime ?? 0}
       aria-valuenow={candle?.openTime ?? 0}
       aria-valuetext={
-        candle ? spokenText(candle, timeframe, decimals) : "No candles"
+        candle ? spokenText(candle, drawnTimeframe, decimals) : "No candles"
       }
       className="absolute inset-0 focus-visible:-outline-offset-2"
     />

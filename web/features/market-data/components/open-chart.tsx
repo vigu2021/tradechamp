@@ -89,8 +89,7 @@ export function OpenChart({
     }
   }
 
-  // The address changed, or the coin got its first candles.
-  const hasCandles = instrument.history !== null;
+  // The address changed.
   const showTarget = useEffectEvent((view: Omit<ChartView, "instrument">) => {
     // Next.js can report our own change late, when the chart has already moved on.
     const isOwnChange = window.location.search === writtenAddress.current;
@@ -99,17 +98,32 @@ export function OpenChart({
     }
   });
   useEffect(() => {
-    if (chart && hasCandles && instrument.id) {
+    if (chart && instrument.id) {
       showTarget({ timeframe, leftEdgeTime });
     }
-  }, [chart, hasCandles, instrument.id, timeframe, leftEdgeTime]);
+  }, [chart, instrument.id, timeframe, leftEdgeTime]);
+
+  // The coin got its first candles.
+  const hasCandles = instrument.history !== null;
+  const showFirstCandles = useEffectEvent(() => {
+    if (!chart?.shownView) {
+      open(target, "same step");
+    }
+  });
+  useEffect(() => {
+    if (chart && hasCandles) {
+      showFirstCandles();
+    }
+  }, [chart, hasCandles]);
 
   useEffect(() => void chart?.refresh(instrument), [chart, instrument]);
 
   // The chart shows something else, or was moved and now stands still.
   const writeShown = useEffectEvent((leftEdge: number | null) => {
     const shownView = chart?.shownView;
-    if (shownView) {
+    // After Back, the address already belongs to another view, which the chart is about to show.
+    const isAddressOurs = window.location.search === writtenAddress.current;
+    if (shownView && isAddressOurs) {
       write({ ...shownView, leftEdgeTime: leftEdge }, "same step");
     }
   });

@@ -371,6 +371,37 @@ describe("using it", () => {
     expect(readValues()).toBe(values);
   });
 
+  it("shows nothing of the last coin after Back and Forward to one without candles", async () => {
+    const newCoin = instrument({ id: 4, symbol: "NEWUSDT", history: null });
+    await openPage("/chart?coin=BTCUSDT&market=spot", [btc, newCoin]);
+    await press("/");
+    await click("NEW/USDT", screen.getByRole("dialog"));
+    const newCoinAddress = window.location.search;
+    goToAddress("/chart?coin=BTCUSDT&market=spot&timeframe=1h");
+    await wait(REST_MS);
+    expect(readValues()).toContain("close");
+
+    goToAddress(newCoinAddress);
+    await wait(REST_MS);
+    await press("Home");
+    await wait(REST_MS);
+
+    expect(readValues()).toBe("No candles");
+    expect(window.location.search).toBe(newCoinAddress);
+  });
+
+  it("doesn't write over the address Back has just gone to", async () => {
+    await openPage("/chart?coin=BTCUSDT&market=spot&from=2025-03-10T00:00Z");
+    await press("PageUp");
+    addressDelayMs = 300;
+
+    goToAddress("/chart?coin=BTCUSDT&market=spot&timeframe=1h");
+    await wait(4 * REST_MS);
+
+    expect(window.location.search).not.toContain("from=");
+    expect(readValues()).toContain("28 Dec 2026");
+  });
+
   it("leaves the browser's own shortcuts alone", async () => {
     await openPage("/chart");
 

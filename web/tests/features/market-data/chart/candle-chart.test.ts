@@ -154,6 +154,19 @@ describe("opening", () => {
   });
 });
 
+describe("opening in a gap", () => {
+  it("starts at the first candle after it, not before it", async () => {
+    // Its block still has candles from before the gap, and the next two have none.
+    const nextCandle = AUGUST + 25 * DAY;
+    saved.missing = [AUGUST - HOUR, nextCandle];
+
+    await open({ timeframe: "15m", leftEdgeTime: AUGUST });
+
+    expect(canvas.edges.left).toBe(nextCandle);
+    expect(canvas.candleWidth).toBeCloseTo(8);
+  });
+});
+
 describe("keeping the place", () => {
   it.each(
     TIMEFRAMES.flatMap((first) => TIMEFRAMES.map((second) => [first, second])),
@@ -273,11 +286,23 @@ describe("a place with few candles after it", () => {
   });
 
   it("stays at the left edge while it fills half of the screen", async () => {
-    await open({ leftEdgeTime: hourOf(NEWEST) - 50 * HOUR });
-    expect(canvas.edges.left).toBe(hourOf(NEWEST) - 50 * HOUR);
-
+    // With the newest one, that is 50 of the 100 candles that fit.
     await open({ leftEdgeTime: hourOf(NEWEST) - 49 * HOUR });
+    expect(canvas.edges.left).toBe(hourOf(NEWEST) - 49 * HOUR);
+
+    await open({ leftEdgeTime: hourOf(NEWEST) - 48 * HOUR });
     expect(canvas.edges.left).toBeLessThan(hourOf(NEWEST) - 90 * HOUR);
+  });
+
+  it("counts the candles that exist, not the time", async () => {
+    const place = NEWEST - 99 * MINUTE_MS;
+    saved.missing = [place + 10 * MINUTE_MS, NEWEST - 10 * MINUTE_MS];
+
+    await open({ timeframe: "1m", leftEdgeTime: place });
+
+    expect(canvas.edges.left).toBeLessThan(place);
+    expect(canvas.edges.right).toBe(NEWEST);
+    expect(chart.currentLeftEdgeTime).toBe(place);
   });
 
   it("is kept while new candles come in, zooming with the keys and resizing", async () => {
@@ -330,6 +355,41 @@ describe("a place with few candles after it", () => {
 });
 
 describe("switching quickly", () => {
+  it("reads the old candles as what they are until the new ones are there", async () => {
+    await open({ leftEdgeTime: AUGUST });
+    const { candleToRead } = chart.getSnapshot();
+    const answers = holdAnswers();
+
+    const shown = chart.show(viewOf({ timeframe: "1d", leftEdgeTime: AUGUST }));
+    await press("ArrowLeft");
+    expect(chart.getSnapshot()).toMatchObject({
+      candleToRead,
+      drawnTimeframe: "1h",
+    });
+
+    answers.release("1d");
+    await shown;
+    await settle();
+    expect(chart.getSnapshot().drawnTimeframe).toBe("1d");
+  });
+
+  it("stops looking for candles in a gap for a view that was left", async () => {
+    saved.missing = [AUGUST - DAY, AUGUST + 60 * DAY];
+    const answers = holdAnswers();
+    void chart.show(viewOf({ timeframe: "1m", leftEdgeTime: AUGUST }));
+    await settle();
+    await Promise.all([
+      chart.show(viewOf({ timeframe: "1h" })),
+      answers.release("1h"),
+    ]);
+    requests = [];
+
+    answers.release("1m");
+    await settle();
+
+    expect(requests.filter(({ timeframe }) => timeframe === "1m")).toEqual([]);
+  });
+
   it("shows the last of A, B, A, also when A answers last", async () => {
     const answers = holdAnswers();
     const views = [

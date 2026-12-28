@@ -1,10 +1,5 @@
 import type { Timeframe } from "@/lib/api/generated";
 
-/** Daily candles are UTC days, so only their dates are shown, in UTC. Everything else is in the viewer's own time. */
-function timeZoneOf(timeframe: Timeframe): "UTC" | undefined {
-  return timeframe === "1d" ? "UTC" : undefined;
-}
-
 /** "Mon 5 Aug 2024 13:15", or without the time for 1d. */
 export function formatCandleTime(time: number, timeframe: Timeframe): string {
   const day = formatDay(time, timeframe);
@@ -66,4 +61,9 @@ function format(
     ...options,
     timeZone: timeZoneOf(timeframe),
   }).format(time);
+}
+
+/** Daily candles are UTC days, so only their dates are shown, in UTC. Everything else is in the viewer's own time. */
+function timeZoneOf(timeframe: Timeframe): "UTC" | undefined {
+  return timeframe === "1d" ? "UTC" : undefined;
 }

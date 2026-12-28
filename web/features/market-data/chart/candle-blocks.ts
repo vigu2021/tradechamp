@@ -79,6 +79,17 @@ export function reachesNewest(run: CandleRun, timeframe: Timeframe): boolean {
   return lastBlockOf(run) === blockHolding(run.loadedUntil, timeframe);
 }
 
+/** How many candles the run has from the one holding this time on. */
+export function candlesFrom(
+  run: CandleRun,
+  time: number,
+  timeframe: Timeframe,
+): number {
+  const { lengthMs } = TIMEFRAME_RULES[timeframe];
+  return run.blocks.flat().filter(({ openTime }) => openTime + lengthMs > time)
+    .length;
+}
+
 /** The part of the run that holds candles `first` to `last`, counted from the run's oldest one. */
 export function keepCandles(
   run: CandleRun,

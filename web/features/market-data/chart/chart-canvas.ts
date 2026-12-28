@@ -347,6 +347,12 @@ export class ChartCanvas {
       this.isHeld = false;
       this.events.onRelease();
     };
+    const releasePointer = ({ pointerType }: PointerEvent) => {
+      // Each finger has a pointer of its own, so for touches the last finger counts, below.
+      if (pointerType !== "touch") {
+        release();
+      }
+    };
     const releaseTouch = ({ touches }: TouchEvent) => {
       // After a pinch, one finger can still be down.
       if (touches.length === 0) {
@@ -360,7 +366,7 @@ export class ChartCanvas {
       passive: true,
       signal,
     });
-    window.addEventListener("pointerup", release, { signal });
+    window.addEventListener("pointerup", releasePointer, { signal });
     window.addEventListener("touchend", releaseTouch, { signal });
     window.addEventListener("touchcancel", releaseTouch, { signal });
 

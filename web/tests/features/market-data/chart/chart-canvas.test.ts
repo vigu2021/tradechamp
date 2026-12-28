@@ -3,10 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChartCanvas } from "@/features/market-data/chart/chart-canvas";
 import { MINUTE_MS } from "@/features/market-data/timeframes";
 import { candle, openTimes } from "@/tests/features/market-data/builders";
+import {
+  closeScreen,
+  nextFrames,
+  openScreen,
+  type Screen,
+} from "@/tests/features/market-data/real-screen";
 
-/** These run the real `lightweight-charts`, which only needs somewhere to draw and a size. */
 const HOUR = 60 * MINUTE_MS;
-const FRAMES_MS = 50;
 const candles = openTimes("1h", 0, 2000 * HOUR).map((time) => candle(time));
 const events = {
   onView: vi.fn(),
@@ -17,70 +21,19 @@ const events = {
 
 let container: HTMLElement;
 let canvas: ChartCanvas;
-let resizeTo: (width: number) => Promise<void>;
+let screen: Screen;
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  vi.useFakeTimers({
-    toFake: [
-      "requestAnimationFrame",
-      "cancelAnimationFrame",
-      "setTimeout",
-      "clearTimeout",
-      "performance",
-    ],
-  });
-  vi.stubGlobal("matchMedia", () => ({
-    matches: false,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    addListener: () => {},
-    removeListener: () => {},
-  }));
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
-    drawingNothing(),
-  );
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      constructor(private readonly report: (entries: unknown[]) => void) {}
-      observe(target: Element) {
-        if (target === container) {
-          resizeTo = async (width) => {
-            this.report([{ contentRect: { width, height: 600 }, target }]);
-            await nextFrames();
-          };
-        }
-      }
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-
-  container = document.createElement("div");
-  document.body.append(container);
-  for (const name of [
-    "page",
-    "soft",
-    "target",
-    "stop",
-    "edge",
-    "raised",
-    "panel",
-    "line",
-  ]) {
-    container.style.setProperty(`--color-${name}`, "#112233");
-  }
+  screen = openScreen();
+  container = screen.container;
   canvas = new ChartCanvas(container, events);
-  await resizeTo(900);
+  await screen.resizeTo(900);
 });
 
 afterEach(() => {
   canvas.destroy();
-  container.remove();
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
+  closeScreen(screen);
 });
 
 describe("the range on screen", () => {
@@ -143,7 +96,7 @@ describe("telling about changes", () => {
     await show({ from: 499.5, to: 599.5 });
     events.onView.mockClear();
 
-    await resizeTo(600);
+    await screen.resizeTo(600);
 
     expect(events.onResize).toHaveBeenCalledTimes(1);
     expect(events.onView).not.toHaveBeenCalled();
@@ -152,6 +105,9 @@ describe("telling about changes", () => {
   it("is released only when the last finger is lifted", () => {
     container.dispatchEvent(new Event("touchstart"));
 
+    window.dispatchEvent(
+      new PointerEvent("pointerup", { pointerType: "touch" }),
+    );
     window.dispatchEvent(touchEnd(1));
     expect(canvas.isPointerDown).toBe(true);
 
@@ -183,10 +139,6 @@ async function show(
   await nextFrames();
 }
 
-async function nextFrames(): Promise<void> {
-  await vi.advanceTimersByTimeAsync(FRAMES_MS);
-}
-
 function turnWheel(deltaY: number): void {
   const chart = container.firstElementChild;
   chart?.dispatchEvent(
@@ -198,23 +150,4 @@ function touchEnd(fingersLeft: number): Event {
   return Object.assign(new Event("touchend"), {
     touches: Array(fingersLeft).fill({}),
   });
-}
-
-/** Accepts every drawing call and does nothing. */
-function drawingNothing() {
-  const context: CanvasRenderingContext2D = new Proxy(
-    {} as CanvasRenderingContext2D,
-    {
-      get: (_context, name) =>
-        name === "measureText"
-          ? () => ({
-              width: 40,
-              actualBoundingBoxAscent: 5,
-              actualBoundingBoxDescent: 5,
-            })
-          : () => context,
-      set: () => true,
-    },
-  );
-  return context;
 }
