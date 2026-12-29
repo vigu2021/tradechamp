@@ -40,11 +40,16 @@ async def select_active_instrument(database_session: AsyncSession, instrument_id
 async def select_active_instrument_summaries(database_session: AsyncSession) -> list[InstrumentSummary]:
     """In the order they were added."""
     own_candles = Candle.instrument_id == Instrument.id
-    oldest_open_time = select(func.min(Candle.open_time)).select_from(Candle).where(own_candles)
-    newest_open_time = select(func.max(Candle.open_time)).select_from(Candle).where(own_candles)
-    last_price = select(Candle.close).select_from(Candle).where(own_candles).order_by(Candle.open_time.desc()).limit(1)
 
-    a_day_before_newest = newest_open_time.correlate(Instrument).scalar_subquery() - timedelta(hours=24)
+    oldest_open_time = select(func.min(Candle.open_time)).select_from(Candle).where(own_candles).correlate(Instrument)
+
+    newest_open_time = select(func.max(Candle.open_time)).select_from(Candle).where(own_candles).correlate(Instrument)
+
+    last_price = (
+        select(Candle.close).select_from(Candle).where(own_candles).order_by(Candle.open_time.desc()).limit(1).correlate(Instrument)
+    )
+
+    a_day_before_newest = newest_open_time.scalar_subquery() - timedelta(hours=24)
     price_24h_ago = last_price.where(Candle.open_time <= a_day_before_newest)
 
     statement = (
@@ -52,15 +57,16 @@ async def select_active_instrument_summaries(database_session: AsyncSession) -> 
             Instrument.id,
             Instrument.symbol,
             Instrument.market,
-            oldest_open_time.correlate(Instrument).scalar_subquery().label("oldest_open_time"),
-            newest_open_time.correlate(Instrument).scalar_subquery().label("newest_open_time"),
-            last_price.correlate(Instrument).scalar_subquery().label("last_price"),
-            price_24h_ago.correlate(Instrument).scalar_subquery().label("price_24h_ago"),
+            oldest_open_time.scalar_subquery().label("oldest_open_time"),
+            newest_open_time.scalar_subquery().label("newest_open_time"),
+            last_price.scalar_subquery().label("last_price"),
+            price_24h_ago.scalar_subquery().label("price_24h_ago"),
         )
         .select_from(Instrument)
         .where(Instrument.is_active)
         .order_by(Instrument.id)
     )
+
     rows = await database_session.execute(statement)
 
     return [InstrumentSummary(**row) for row in rows.mappings()]
