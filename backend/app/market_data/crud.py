@@ -40,11 +40,8 @@ async def select_active_instrument(database_session: AsyncSession, instrument_id
 async def select_active_instrument_summaries(database_session: AsyncSession) -> list[InstrumentSummary]:
     """In the order they were added."""
     own_candles = Candle.instrument_id == Instrument.id
-
     oldest_open_time = select(func.min(Candle.open_time)).select_from(Candle).where(own_candles).correlate(Instrument)
-
     newest_open_time = select(func.max(Candle.open_time)).select_from(Candle).where(own_candles).correlate(Instrument)
-
     last_price = (
         select(Candle.close).select_from(Candle).where(own_candles).order_by(Candle.open_time.desc()).limit(1).correlate(Instrument)
     )
@@ -66,7 +63,6 @@ async def select_active_instrument_summaries(database_session: AsyncSession) -> 
         .where(Instrument.is_active)
         .order_by(Instrument.id)
     )
-
     rows = await database_session.execute(statement)
 
     return [InstrumentSummary(**row) for row in rows.mappings()]
