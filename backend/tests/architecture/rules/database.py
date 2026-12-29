@@ -12,6 +12,7 @@ SESSION_FACTORY_NAME: Final = re.compile(r"session_factory(\(.*\))?$")
 SESSION_FACTORY_TYPE: Final = re.compile(r"\b(DatabaseSessionFactory|async_sessionmaker)\b")
 HANDLE_USE_OUTSIDE_CRUD: Final = {"commit", "rollback", "close", "dispose"}
 QUERY_BUILDERS: Final = {"sqlalchemy.select", "sqlalchemy.insert", "sqlalchemy.update", "sqlalchemy.delete"}
+SELECT_FUNCTIONS: Final = {"select", "sqlalchemy.select", "sa.select"}
 TRANSACTION_ENDINGS: Final = {"commit", "rollback", "close", "begin"}
 
 
@@ -20,6 +21,7 @@ def database_problems(path: str, tree: ast.Module) -> Iterator[str]:
 
     if path.endswith("/crud.py"):
         yield from _transaction_problems(tree)
+        yield from _missing_from_problems(tree)
     elif path.endswith("/models.py"):
         yield from _model_query_problems(tree)
         yield from _handle_problems(tree)
@@ -89,6 +91,16 @@ def _transaction_problems(tree: ast.Module) -> Iterator[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and node.attr in TRANSACTION_ENDINGS and ast.unparse(node.value) in handles:
             yield f"line {node.lineno}: crud.py never calls {node.attr}, its caller does"
+
+
+def _missing_from_problems(tree: ast.Module) -> Iterator[str]:
+    selects_with_from = {node.value for node in ast.walk(tree) if isinstance(node, ast.Attribute) and node.attr == "select_from"}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or ast.unparse(node.func) not in SELECT_FUNCTIONS:
+            continue
+        reads_no_table = all(isinstance(argument, ast.Constant) for argument in node.args)
+        if node not in selects_with_from and not reads_no_table:
+            yield f"line {node.lineno}: every select names its table right after it: select(...).select_from(User)"
 
 
 def _model_query_problems(tree: ast.Module) -> Iterator[str]:

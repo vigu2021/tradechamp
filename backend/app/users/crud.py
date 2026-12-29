@@ -26,4 +26,4 @@ async def select_user_by_id(database_session: AsyncSession, user_id: int) -> Use
 
 
 async def select_user_by_email(database_session: AsyncSession, email: str) -> User | None:
-    return await database_session.scalar(select(User).where(User.email == email))
+    return await database_session.scalar(select(User).select_from(User).where(User.email == email))
