@@ -8,6 +8,7 @@ from app.core.time import UtcDateTime
 from app.market_data.models import Market
 
 MINUTE_LENGTH: Final = timedelta(minutes=1)
+MAX_CANDLES_PER_READ: Final = 1000
 
 
 class Timeframe(StrEnum):

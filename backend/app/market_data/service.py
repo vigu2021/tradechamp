@@ -2,7 +2,6 @@
 
 from collections.abc import Sequence
 from datetime import timedelta
-from typing import Final
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,9 +10,15 @@ from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data import crud
 from app.market_data.errors import MarketDataError
 from app.market_data.models import Instrument, Market
-from app.market_data.types import MINUTE_LENGTH, TIMEFRAME_LENGTHS, InstrumentSummary, MinuteCandle, Timeframe, TimeframeCandle
-
-MAX_CANDLES_PER_READ: Final = 1000
+from app.market_data.types import (
+    MAX_CANDLES_PER_READ,
+    MINUTE_LENGTH,
+    TIMEFRAME_LENGTHS,
+    InstrumentSummary,
+    MinuteCandle,
+    Timeframe,
+    TimeframeCandle,
+)
 
 
 async def find_or_create_instrument(database_session: AsyncSession, *, symbol: str, market: Market) -> Instrument:
