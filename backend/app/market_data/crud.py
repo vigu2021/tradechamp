@@ -44,7 +44,8 @@ async def select_active_instrument_summaries(database_session: AsyncSession) -> 
     newest_open_time = select(func.max(Candle.open_time)).where(own_candles).correlate(Instrument).scalar_subquery()
 
     newest_close = select(Candle.close).where(own_candles).order_by(Candle.open_time.desc()).limit(1).correlate(Instrument)
-    close_24h_ago = newest_close.where(Candle.open_time <= newest_open_time - timedelta(hours=24))
+    last_price = newest_close.scalar_subquery()
+    price_24h_ago = newest_close.where(Candle.open_time <= newest_open_time - timedelta(hours=24)).scalar_subquery()
 
     statement = (
         select(
@@ -53,8 +54,8 @@ async def select_active_instrument_summaries(database_session: AsyncSession) -> 
             Instrument.market,
             oldest_open_time.label("oldest_open_time"),
             newest_open_time.label("newest_open_time"),
-            newest_close.scalar_subquery().label("last_price"),
-            close_24h_ago.scalar_subquery().label("price_24h_ago"),
+            last_price.label("last_price"),
+            price_24h_ago.label("price_24h_ago"),
         )
         .where(Instrument.is_active)
         .order_by(Instrument.id)
