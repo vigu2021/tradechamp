@@ -31,6 +31,15 @@ TIMEFRAME_LENGTHS: Final[dict[Timeframe, timedelta]] = {
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class TradingPair:
+    """What is traded and what it is priced in: BTCUSDT is BTC priced in USDT."""
+
+    symbol: str
+    base_asset: str
+    quote_asset: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class MinuteCandle:
     """A finished 1-minute candle, ready to save. `volume` is in the coin, not in USDT."""
 
@@ -72,6 +81,8 @@ class InstrumentSummary:
 
     id: int
     symbol: str
+    base_asset: str
+    quote_asset: str
     market: Market
     oldest_open_time: UtcDateTime | None
     newest_open_time: UtcDateTime | None

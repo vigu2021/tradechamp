@@ -26,6 +26,8 @@ class Instrument(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
     symbol: Mapped[str] = mapped_column(Text)
+    base_asset: Mapped[str] = mapped_column(Text)
+    quote_asset: Mapped[str] = mapped_column(Text)
     market: Mapped[Market]
     is_active: Mapped[bool] = mapped_column(server_default=true())
     created_at: Mapped[UtcDateTime] = mapped_column(DateTime(timezone=True), server_default=func.now())

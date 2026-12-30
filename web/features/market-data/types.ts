@@ -6,6 +6,8 @@ export type History = { oldestOpenTime: number; newestOpenTime: number };
 export type Instrument = {
   id: number;
   symbol: string;
+  baseAsset: string;
+  quoteAsset: string;
   market: Market;
   history: History | null;
   lastPrice: string | null;

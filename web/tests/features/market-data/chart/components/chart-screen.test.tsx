@@ -50,7 +50,12 @@ const HOUR = 60 * MINUTE_MS;
 const REFRESH_MS = 5000;
 const REST_MS = 200;
 const btc = instrument();
-const eth = instrument({ id: 2, symbol: "ETHUSDT", lastPrice: "2500.1" });
+const eth = instrument({
+  id: 2,
+  symbol: "ETHUSDT",
+  baseAsset: "ETH",
+  lastPrice: "2500.1",
+});
 const btcPerp = instrument({ id: 3, market: "perp" });
 
 /** Next.js can take a while to report a changed address. */
@@ -363,7 +368,12 @@ describe("using it", () => {
   });
 
   it("shows nothing of the last coin after Back and Forward to one without candles", async () => {
-    const newCoin = instrument({ id: 4, symbol: "NEWUSDT", history: null });
+    const newCoin = instrument({
+      id: 4,
+      symbol: "NEWUSDT",
+      baseAsset: "NEW",
+      history: null,
+    });
     await openPage("/chart?coin=BTCUSDT&market=spot", [btc, newCoin]);
     await press("/");
     await click("NEW/USDT", screen.getByRole("dialog"));

@@ -10,14 +10,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data.models import Candle, Instrument, Market
-from app.market_data.types import MINUTE_LENGTH, InstrumentSummary, MinuteCandle, SavedRange, TimeframeCandle
+from app.market_data.types import MINUTE_LENGTH, InstrumentSummary, MinuteCandle, SavedRange, TimeframeCandle, TradingPair
 
 
-async def insert_instrument_unless_it_exists(database_session: AsyncSession, *, symbol: str, market: Market) -> Instrument | None:
+async def insert_instrument_unless_it_exists(
+    database_session: AsyncSession, trading_pair: TradingPair, market: Market
+) -> Instrument | None:
     """Insert an instrument, or nothing if it is already there. Returns the new one, or None."""
     statement = (
         insert(Instrument)
-        .values(symbol=symbol, market=market)
+        .values(market=market, **asdict(trading_pair))
         .on_conflict_do_nothing(index_elements=[Instrument.symbol, Instrument.market])
         .returning(Instrument)
     )
@@ -53,6 +55,8 @@ async def select_active_instrument_summaries(database_session: AsyncSession) -> 
         select(
             Instrument.id,
             Instrument.symbol,
+            Instrument.base_asset,
+            Instrument.quote_asset,
             Instrument.market,
             oldest_open_time.scalar_subquery().label("oldest_open_time"),
             newest_open_time.scalar_subquery().label("newest_open_time"),

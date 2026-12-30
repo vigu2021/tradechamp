@@ -49,6 +49,8 @@ function instrumentFrom(response: InstrumentResponse): Instrument {
   return {
     id,
     symbol,
+    baseAsset: response.base_asset,
+    quoteAsset: response.quote_asset,
     market,
     history: hasCandles
       ? {

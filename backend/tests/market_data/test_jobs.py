@@ -191,7 +191,8 @@ async def test_a_coin_that_stopped_trading_keeps_its_candles_and_gets_no_new_one
     saved_before = await _saved_open_times(database_session)
 
     fake_binance.now = to_utc(datetime(2023, 3, 24, 14, 21, tzinfo=UTC))
-    fake_binance.failures = [httpx2.Response(200, json={"symbols": [{"symbol": "BTCUSDT", "status": "BREAK"}]})]
+    stopped_symbol = {"symbol": "BTCUSDT", "baseAsset": "BTC", "quoteAsset": "USDT", "status": "BREAK"}
+    fake_binance.failures = [httpx2.Response(200, json={"symbols": [stopped_symbol]})]
     with pytest.raises(AppError) as raised:
         await _backfill(database_session_factory, fake_binance)
 

@@ -38,7 +38,7 @@ export function ChartStatus({
   if (!instrument.history) {
     return (
       <CenteredMessage>
-        No candles yet for {formatTradingPair(instrument.symbol)}.
+        No candles yet for {formatTradingPair(instrument)}.
       </CenteredMessage>
     );
   }

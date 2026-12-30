@@ -7,12 +7,14 @@
 import * as zod from 'zod';
 
 export const InstrumentResponse = zod.object({
+  "base_asset": zod.string(),
   "id": zod.int(),
   "last_price": zod.union([zod.string(),zod.null()]),
   "market": zod.enum(['spot', 'perp']),
   "newest_open_time": zod.union([zod.iso.datetime({"offset":true}),zod.null()]),
   "oldest_open_time": zod.union([zod.iso.datetime({"offset":true}),zod.null()]),
   "price_24h_ago": zod.union([zod.string(),zod.null()]),
+  "quote_asset": zod.string(),
   "symbol": zod.string()
 })
 

@@ -6,6 +6,8 @@ export function instrument(changes: Partial<Instrument> = {}): Instrument {
   return {
     id: 1,
     symbol: "BTCUSDT",
+    baseAsset: "BTC",
+    quoteAsset: "USDT",
     market: "spot",
     history: {
       oldestOpenTime: Date.parse("2022-01-01T00:00Z"),

@@ -81,7 +81,7 @@ export function InstrumentPicker({
                 onClick={() => select(instrument)}
                 className="min-h-11 w-full rounded-lg px-3 text-left font-semibold hover:bg-raised/60 aria-[current=true]:bg-raised"
               >
-                {formatTradingPair(instrument.symbol)}
+                {formatTradingPair(instrument)}
               </button>
             </li>
           ))}

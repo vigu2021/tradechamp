@@ -11,7 +11,7 @@ import { instrument } from "@/tests/features/market-data/builders";
 
 const btc = instrument();
 const btcPerp = instrument({ id: 2, market: "perp" });
-const eth = instrument({ id: 3, symbol: "ETHUSDT" });
+const eth = instrument({ id: 3, symbol: "ETHUSDT", baseAsset: "ETH" });
 const FROM = Date.parse("2024-08-05T00:00Z");
 
 const read = (text: string) => readAddress(new URLSearchParams(text));

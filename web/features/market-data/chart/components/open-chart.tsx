@@ -182,12 +182,13 @@ export function OpenChart({
     return () => window.removeEventListener("keydown", listener);
   }, []);
 
-  const { lastPrice, symbol } = instrument;
+  const { lastPrice } = instrument;
+  const tradingPair = formatTradingPair(instrument);
   useEffect(() => {
     const price =
       lastPrice === null ? "" : formatExactPrice(lastPrice, priceDecimals);
-    document.title = `${price} ${formatTradingPair(symbol)}`.trim();
-  }, [lastPrice, priceDecimals, symbol]);
+    document.title = `${price} ${tradingPair}`.trim();
+  }, [lastPrice, priceDecimals, tradingPair]);
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden">

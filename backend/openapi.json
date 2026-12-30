@@ -173,6 +173,10 @@
       },
       "InstrumentResponse": {
         "properties": {
+          "base_asset": {
+            "title": "Base Asset",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -226,6 +230,10 @@
             ],
             "title": "Price 24H Ago"
           },
+          "quote_asset": {
+            "title": "Quote Asset",
+            "type": "string"
+          },
           "symbol": {
             "title": "Symbol",
             "type": "string"
@@ -234,6 +242,8 @@
         "required": [
           "id",
           "symbol",
+          "base_asset",
+          "quote_asset",
           "market",
           "oldest_open_time",
           "newest_open_time",

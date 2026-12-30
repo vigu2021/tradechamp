@@ -48,7 +48,7 @@ export function ChartTopBar({
         onClick={onOpenPicker}
         className="flex min-h-11 items-center gap-2 rounded-lg px-2.5 text-lg font-semibold whitespace-nowrap hover:bg-raised"
       >
-        {formatTradingPair(instrument.symbol)}
+        {formatTradingPair(instrument)}
         <span className="text-[0.8125rem] font-medium text-soft">
           {MARKET_NAMES[instrument.market]}
         </span>

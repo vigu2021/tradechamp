@@ -26,6 +26,8 @@ class InstrumentResponse(BaseModel):
 
     id: int
     symbol: str
+    base_asset: str
+    quote_asset: str
     market: Market
     oldest_open_time: UtcDateTime | None
     newest_open_time: UtcDateTime | None
