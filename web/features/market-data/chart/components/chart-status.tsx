@@ -35,15 +35,15 @@ export function ChartStatus({
   const isOldestVisible = useChartValue(chart, "isOldestVisible");
   const tryAgain = () => void chart?.tryAgain();
 
+  if (isRemoved && (status === "failed" || !instrument.history)) {
+    return <CenteredMessage>We no longer have this coin.</CenteredMessage>;
+  }
   if (!instrument.history) {
     return (
       <CenteredMessage>
         No candles yet for {formatTradingPair(instrument)}.
       </CenteredMessage>
     );
-  }
-  if (status === "failed" && isRemoved) {
-    return <CenteredMessage>We no longer have this coin.</CenteredMessage>;
   }
   if (status === "failed") {
     return (
@@ -72,7 +72,7 @@ export function ChartStatus({
         {isLoadingMoreFailed && (
           <Note>
             Couldn't load more candles.
-            <TryAgainButton onClick={tryAgain} />
+            {!isRemoved && <TryAgainButton onClick={tryAgain} />}
           </Note>
         )}
       </output>

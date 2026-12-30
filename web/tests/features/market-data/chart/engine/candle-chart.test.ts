@@ -451,6 +451,21 @@ describe("switching quickly", () => {
     expect(canvas.edges.left).toBe(AUGUST + 2 * HOUR);
   });
 
+  it("asks again for the newest block when a minute was saved in the meantime", async () => {
+    await open({ timeframe: "1h" });
+    await open({ timeframe: "4h" });
+    const newestOpenTime = NEWEST + MINUTE_MS;
+    saved.newestOpenTime = newestOpenTime;
+    requests = [];
+
+    const history = { oldestOpenTime: OLDEST, newestOpenTime };
+    await open({ timeframe: "1h", instrument: { ...btc, history } });
+
+    expect(requests.map(({ until }) => until)).toContain(
+      newestOpenTime + MINUTE_MS,
+    );
+  });
+
   it("ignores the failure of a view that was left", async () => {
     answerWith((request) =>
       request.timeframe === "4h" ? failing() : savedLater(request),

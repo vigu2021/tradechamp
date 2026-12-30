@@ -235,6 +235,28 @@ describe("what it says", () => {
     expect(screen.getByText("We no longer have this coin.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
+
+  it("when older candles are asked for of a coin that was removed", async () => {
+    candlesAreSaved({ failBefore: NOW - 400 * HOUR });
+    await openPage("/chart?coin=BTCUSDT&market=spot");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+
+    vi.mocked(listInstruments).mockImplementation(async () => [eth]);
+    await wait(REFRESH_MS);
+
+    expect(screen.getByText("Couldn't load more candles.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("when a coin is removed before it has candles", async () => {
+    await openPage("/chart", [{ ...btc, history: null, lastPrice: null }]);
+    vi.mocked(listInstruments).mockImplementation(async () => [eth]);
+
+    await wait(REFRESH_MS);
+
+    expect(screen.getByText("We no longer have this coin.")).toBeTruthy();
+    expect(screen.queryByText(/No candles yet/)).toBeNull();
+  });
 });
 
 describe("using it", () => {
@@ -271,6 +293,34 @@ describe("using it", () => {
 
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("heading", { name: /ETH\/USDT/ })).toBeTruthy();
+  });
+
+  it("finds a coin that is only in the other market", async () => {
+    await openPage("/chart?coin=BTCUSDT&market=perp", [btcPerp, eth]);
+    await press("/");
+    const list = within(screen.getByRole("dialog"));
+
+    fireEvent.change(list.getByRole("searchbox"), { target: { value: "eth" } });
+    expect(list.getByRole("button", { name: "ETH/USDT Spot" })).toBeTruthy();
+    fireEvent.submit(list.getByRole("searchbox"));
+    await wait(0);
+
+    expect(window.location.search).toContain("coin=ETHUSDT&market=spot");
+  });
+
+  it("finds a coin in both markets, the open one first", async () => {
+    await openPage("/chart?coin=BTCUSDT&market=perp", [btc, btcPerp]);
+    await press("/");
+    const list = within(screen.getByRole("dialog"));
+    const coins = () =>
+      list
+        .getAllByRole("button", { name: /BTC/ })
+        .map((coin) => coin.textContent);
+    expect(coins()).toEqual(["BTC/USDT"]);
+
+    fireEvent.change(list.getByRole("searchbox"), { target: { value: "btc" } });
+
+    expect(coins()).toEqual(["BTC/USDT Futures", "BTC/USDT Spot"]);
   });
 
   it("shows the notice and link TradingView's licence asks for", async () => {
