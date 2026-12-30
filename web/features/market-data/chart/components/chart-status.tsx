@@ -29,7 +29,7 @@ export function ChartStatus({
   isRemoved,
 }: ChartStatusProps) {
   const status = useChartValue(chart, "status");
-  const error = useChartValue(chart, "error");
+  const chartError = useChartValue(chart, "chartError");
   const isLoadingMoreFailed = useChartValue(chart, "isLoadingMoreFailed");
   const isUpdatingFailed = useChartValue(chart, "isUpdatingFailed");
   const isOldestVisible = useChartValue(chart, "isOldestVisible");
@@ -45,7 +45,7 @@ export function ChartStatus({
   if (status === "failed") {
     return (
       <CenteredMessage>
-        <span role="alert">{generalErrorMessage(error)}</span>
+        <span role="alert">{generalErrorMessage(chartError)}</span>
         <TryAgainButton onClick={tryAgain} />
       </CenteredMessage>
     );

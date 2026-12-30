@@ -41,7 +41,7 @@ export type ChartView = {
 
 export type ChartSnapshot = {
   status: "loading" | "ready" | "failed";
-  error: unknown;
+  chartError: unknown;
   /** The one pointed at or chosen with the arrow keys, or else the last one on screen. */
   candleToRead: Candle | null;
   /** The timeframe of the candles on screen: while another one loads, still the old one. Null before the first ones. */
@@ -64,7 +64,7 @@ const ZOOM_STEP = 1.25;
 
 export const EMPTY_SNAPSHOT: ChartSnapshot = {
   status: "loading",
-  error: null,
+  chartError: null,
   candleToRead: null,
   drawnTimeframe: null,
   isLoadingMoreFailed: false,
@@ -258,7 +258,7 @@ export class CandleChart {
     } catch (error) {
       if (showNumber === this.latestShowNumber) {
         this.failedView = chartView;
-        this.publish({ status: "failed", error });
+        this.publish({ status: "failed", chartError: error });
       }
       return;
     }
@@ -271,7 +271,7 @@ export class CandleChart {
     // Not before the new candles are on screen, or the old values would show as the new chart's.
     await this.place.settled();
     if (showNumber === this.latestShowNumber) {
-      this.publish({ status: "ready", error: null });
+      this.publish({ status: "ready", chartError: null });
     }
   }
 
