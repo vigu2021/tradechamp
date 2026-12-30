@@ -94,7 +94,9 @@ async def test_the_trading_pairs_leave_out_stopped_symbols_and_dated_futures(
     """The recorded lists also have BTTUSDT, FTTUSDT (both stopped) and BTCUSDT_270326."""
     trading_pairs = await BinanceClient(binance_http_client, market).fetch_trading_pairs()
 
-    assert trading_pairs == [TradingPair(symbol=symbol, base_asset=symbol.removesuffix("USDT"), quote_asset="USDT") for symbol in symbols]
+    assert trading_pairs == [
+        TradingPair(symbol=symbol, base_asset=symbol.removesuffix("USDT"), quote_asset="USDT", market=market) for symbol in symbols
+    ]
 
 
 @pytest.mark.parametrize(

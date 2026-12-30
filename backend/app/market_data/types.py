@@ -37,6 +37,7 @@ class TradingPair:
     symbol: str
     base_asset: str
     quote_asset: str
+    market: Market
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -82,3 +83,33 @@ class InstrumentSummary:
     newest_open_time: UtcDateTime | None
     last_price: Decimal | None
     price_24h_ago: Decimal | None
+
+
+class WatchStatus(StrEnum):
+    NOT_UPDATING = "not_updating"
+    NOT_TRADING = "not_trading"
+    FAILED = "failed"
+    UP_TO_DATE = "up_to_date"
+    BEHIND = "behind"
+    WAITING = "waiting"
+    LOADING = "loading"
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class WatchedInstrument:
+    """An instrument on the watchlist, and how its updates are going.
+
+    `loaded_percent` is how much of the time from its first candle to now has candles. It is 0 without candles, and never
+    100, since the newest minutes are always missing.
+    """
+
+    id: int
+    symbol: str
+    base_asset: str
+    quote_asset: str
+    market: Market
+    is_ready: bool
+    oldest_open_time: UtcDateTime | None
+    newest_open_time: UtcDateTime | None
+    status: WatchStatus
+    loaded_percent: int

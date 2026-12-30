@@ -5,8 +5,13 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './add-to-watchlist-request.zod';
 export * from './candle-response.zod';
 export * from './instrument-response.zod';
+export * from './market-data-add-to-watchlist-body.zod';
 export * from './market-data-list-candles-params.zod';
 export * from './market.zod';
 export * from './timeframe.zod';
+export * from './trading-pair-response.zod';
+export * from './watch-status.zod';
+export * from './watched-instrument-response.zod';

@@ -129,6 +129,7 @@ uv run tradechamp worker
 - Run one worker, and in only one folder at a time: two save nothing wrong, but share Binance's request limit without knowing it.
 - In production it needs a host that keeps it running and starts it again after a crash. In a container, it needs an init process (Docker's `init: true`) to notice the signal to stop.
 - Two routes read the candles, both only for logged-in users: `GET /market-data/instruments` lists the ready coins with their latest price, and `GET /market-data/instruments/{instrument_id}/candles` gives up to 1000 candles in any timeframe.
+- An admin decides which coins it follows, with the four routes under `/market-data/watchlist`. Removing a coin only stops its updates: its candles stay, and adding it again continues from them.
 
 The saved candles of an instrument are always one unbroken stretch, except for minutes Binance itself is missing. The worker relies on that: it only looks at the newest one to know what is left. So any other code that saves candles must keep it.
 

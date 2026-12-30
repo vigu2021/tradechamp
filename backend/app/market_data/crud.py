@@ -30,6 +30,11 @@ async def insert_or_reactivate_instrument_unless_active(
     return await database_session.scalar(statement)
 
 
+async def update_instrument_to_inactive(database_session: AsyncSession, instrument_id: int) -> None:
+    statement = update(Instrument).where(Instrument.id == instrument_id).values(is_active=False)
+    await database_session.execute(statement)
+
+
 async def update_load_problem(database_session: AsyncSession, instrument_id: int, load_problem: LoadProblem | None) -> None:
     """Only while the instrument is active."""
     statement = (

@@ -46,6 +46,13 @@ PERPETUAL_CONTRACT_TYPES: Final = frozenset({"PERPETUAL", "TRADIFI_PERPETUAL"})
 
 log = structlog.get_logger()
 
+type BinanceClients = Mapping[Market, BinanceClient]
+
+
+def create_binance_clients(http_client: httpx2.AsyncClient) -> BinanceClients:
+    """One for every market."""
+    return {market: BinanceClient(http_client, market) for market in Market}
+
 
 class BinanceClient:
     """Asks about one market, since each has a request limit of its own. It spaces out its requests, so everything in a
@@ -67,7 +74,9 @@ class BinanceClient:
         symbol_list = _read_answer(response, SymbolList)
 
         return [
-            TradingPair(symbol=listed_symbol.symbol, base_asset=listed_symbol.base_asset, quote_asset=listed_symbol.quote_asset)
+            TradingPair(
+                symbol=listed_symbol.symbol, base_asset=listed_symbol.base_asset, quote_asset=listed_symbol.quote_asset, market=self._market
+            )
             for listed_symbol in symbol_list.symbols
             if self._is_trading(listed_symbol)
         ]

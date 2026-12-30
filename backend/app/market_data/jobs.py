@@ -15,7 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.db import DatabaseSessionFactory
 from app.core.time import UtcDateTime, to_utc
 from app.market_data import crud, worker_signals
-from app.market_data.binance.client import MAX_CANDLES_PER_PAGE, BinanceClient
+from app.market_data.binance.client import MAX_CANDLES_PER_PAGE, create_binance_clients
 from app.market_data.models import Instrument, LoadProblem, Market
 from app.market_data.service import save_candles
 from app.market_data.types import MINUTE_LENGTH, MinuteCandle
@@ -48,7 +48,7 @@ class CandleWorker:
         self._database_session_factory = database_session_factory
         self._valkey_client = valkey_client
         self._waiting_valkey_client = waiting_valkey_client
-        self._binance_clients = {market: BinanceClient(http_client, market) for market in Market}
+        self._binance_clients = create_binance_clients(http_client)
         # Instruments that aren't ready load one after another, so the first can be used long before the last.
         self._first_load_locks = {market: Lock() for market in Market}
         self._updating_instrument_ids: set[int] = set()

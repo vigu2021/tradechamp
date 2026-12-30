@@ -1,6 +1,25 @@
 {
   "components": {
     "schemas": {
+      "AddToWatchlistRequest": {
+        "properties": {
+          "market": {
+            "$ref": "#/components/schemas/Market"
+          },
+          "symbol": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "market"
+        ],
+        "title": "AddToWatchlistRequest",
+        "type": "object"
+      },
       "CandleResponse": {
         "properties": {
           "close": {
@@ -330,6 +349,33 @@
         "title": "Timeframe",
         "type": "string"
       },
+      "TradingPairResponse": {
+        "properties": {
+          "base_asset": {
+            "title": "Base Asset",
+            "type": "string"
+          },
+          "market": {
+            "$ref": "#/components/schemas/Market"
+          },
+          "quote_asset": {
+            "title": "Quote Asset",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "base_asset",
+          "quote_asset",
+          "market"
+        ],
+        "title": "TradingPairResponse",
+        "type": "object"
+      },
       "UserResponse": {
         "properties": {
           "email": {
@@ -350,6 +396,91 @@
           "role"
         ],
         "title": "UserResponse",
+        "type": "object"
+      },
+      "WatchStatus": {
+        "enum": [
+          "not_updating",
+          "not_trading",
+          "failed",
+          "up_to_date",
+          "behind",
+          "waiting",
+          "loading"
+        ],
+        "title": "WatchStatus",
+        "type": "string"
+      },
+      "WatchedInstrumentResponse": {
+        "properties": {
+          "base_asset": {
+            "title": "Base Asset",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_ready": {
+            "title": "Is Ready",
+            "type": "boolean"
+          },
+          "loaded_percent": {
+            "title": "Loaded Percent",
+            "type": "integer"
+          },
+          "market": {
+            "$ref": "#/components/schemas/Market"
+          },
+          "newest_open_time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest Open Time"
+          },
+          "oldest_open_time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Open Time"
+          },
+          "quote_asset": {
+            "title": "Quote Asset",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/WatchStatus"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "symbol",
+          "base_asset",
+          "quote_asset",
+          "market",
+          "is_ready",
+          "oldest_open_time",
+          "newest_open_time",
+          "status",
+          "loaded_percent"
+        ],
+        "title": "WatchedInstrumentResponse",
         "type": "object"
       }
     }
@@ -992,6 +1123,379 @@
           }
         },
         "summary": "List Candles",
+        "tags": [
+          "market-data"
+        ]
+      }
+    },
+    "/market-data/watchlist": {
+      "get": {
+        "description": "The instruments we follow, in the order they were first added, and how their updates are going.",
+        "operationId": "market-data-list_watchlist",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WatchedInstrumentResponse"
+                  },
+                  "title": "Response Market-Data-List Watchlist",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`bad_request`: The request couldn't be read."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`not_authenticated`: Please log in."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`forbidden`: You don't have access to this."
+          },
+          "413": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The body is over the size limit. Plain text, sent before the app reads the body."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`service_unavailable`: A service we depend on is unavailable. Try again shortly."
+          }
+        },
+        "summary": "List Watchlist",
+        "tags": [
+          "market-data"
+        ]
+      },
+      "post": {
+        "description": "Follow an instrument. The worker starts loading its candles at once. Succeeds if we already follow it.",
+        "operationId": "market-data-add_to_watchlist",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddToWatchlistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`bad_request`: The request couldn't be read."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`not_authenticated`: Please log in."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`origin_not_allowed`: Request origin not allowed. `forbidden`: You don't have access to this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`symbol_not_trading`: This coin isn't available on Binance right now."
+          },
+          "413": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The body is over the size limit. Plain text, sent before the app reads the body."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`validation_error`: Some fields are invalid."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`service_unavailable`: A service we depend on is unavailable. Try again shortly. `exchange_unavailable`: Couldn't get an answer from Binance. Try again later."
+          }
+        },
+        "summary": "Add To Watchlist",
+        "tags": [
+          "market-data"
+        ]
+      }
+    },
+    "/market-data/watchlist/available": {
+      "get": {
+        "description": "Every USDT pair and perpetual that trades on Binance now, so can be added.",
+        "operationId": "market-data-list_available_pairs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TradingPairResponse"
+                  },
+                  "title": "Response Market-Data-List Available Pairs",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`bad_request`: The request couldn't be read."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`not_authenticated`: Please log in."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`forbidden`: You don't have access to this."
+          },
+          "413": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The body is over the size limit. Plain text, sent before the app reads the body."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`service_unavailable`: A service we depend on is unavailable. Try again shortly. `exchange_unavailable`: Couldn't get an answer from Binance. Try again later."
+          }
+        },
+        "summary": "List Available Pairs",
+        "tags": [
+          "market-data"
+        ]
+      }
+    },
+    "/market-data/watchlist/{instrument_id}": {
+      "delete": {
+        "description": "Stop following an instrument. Its candles stay. Succeeds if it is already gone.",
+        "operationId": "market-data-remove_from_watchlist",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "instrument_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Instrument Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`bad_request`: The request couldn't be read."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`not_authenticated`: Please log in."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`origin_not_allowed`: Request origin not allowed. `forbidden`: You don't have access to this."
+          },
+          "413": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The body is over the size limit. Plain text, sent before the app reads the body."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`validation_error`: Some fields are invalid."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`internal_error`: Something went wrong."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`service_unavailable`: A service we depend on is unavailable. Try again shortly."
+          }
+        },
+        "summary": "Remove From Watchlist",
         "tags": [
           "market-data"
         ]
