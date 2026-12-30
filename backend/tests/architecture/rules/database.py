@@ -94,12 +94,14 @@ def _transaction_problems(tree: ast.Module) -> Iterator[str]:
 
 
 def _missing_from_problems(tree: ast.Module) -> Iterator[str]:
-    selects_with_from = {node.value for node in ast.walk(tree) if isinstance(node, ast.Attribute) and node.attr == "select_from"}
+    next_call_names = {node.value: node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call) or ast.unparse(node.func) not in SELECT_FUNCTIONS:
             continue
-        reads_no_table = all(isinstance(argument, ast.Constant) for argument in node.args)
-        if node not in selects_with_from and not reads_no_table:
+        next_call_name = next_call_names.get(node)
+        # `select(1)` only asks whether Postgres answers, but `select(1).where(User.is_active)` reads a table.
+        reads_no_table = next_call_name != "where" and all(isinstance(argument, ast.Constant) for argument in node.args)
+        if next_call_name != "select_from" and not reads_no_table:
             yield f"line {node.lineno}: every select names its table right after it: select(...).select_from(User)"
 
 

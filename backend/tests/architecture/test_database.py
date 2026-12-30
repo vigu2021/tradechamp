@@ -70,6 +70,11 @@ from tests.architecture.rules.database import shared_commits
         ),
         (
             "app/signals/crud.py",
+            "from sqlalchemy import select\nselect(1).where(User.email == email).exists()",
+            "every select names its table",
+        ),
+        (
+            "app/signals/crud.py",
             "from sqlalchemy import select\nselect(User.id, select(Signal.close).scalar_subquery()).select_from(User)",
             "line 2: every select names its table",
         ),

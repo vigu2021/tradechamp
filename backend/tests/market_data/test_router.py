@@ -89,12 +89,17 @@ async def test_the_list_keeps_the_order_and_leaves_out_inactive_instruments(
     logged_in_client: httpx2.AsyncClient, database_session: AsyncSession
 ) -> None:
     """The first and last have no candles yet, and must not take the prices of the one that has."""
-    await add_usdt_instrument(database_session, "BTC", Market.SPOT)
+    first = await add_usdt_instrument(database_session, "BTC", Market.SPOT)
     perp = await add_usdt_instrument(database_session, "BTC", Market.PERP)
     inactive = await add_usdt_instrument(database_session, "DOGE", Market.SPOT)
     await add_usdt_instrument(database_session, "AAVE", Market.SPOT)
     inactive.is_active = False
     await save_candles(database_session, perp.id, [minute_candle(MIDNIGHT, price=100)])
+    await database_session.commit()
+    # Without an order, Postgres reads a changed row last.
+    first.is_active = False
+    await database_session.commit()
+    first.is_active = True
     await database_session.commit()
 
     listed_instruments = (await logged_in_client.get("/market-data/instruments")).json()
