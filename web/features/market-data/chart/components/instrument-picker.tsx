@@ -8,7 +8,6 @@ import {
   MARKET_NAMES,
 } from "@/features/market-data/instrument-names";
 import type { Instrument } from "@/features/market-data/types";
-import { Market } from "@/lib/api/generated";
 
 type InstrumentPickerProps = {
   instruments: Instrument[];
@@ -17,7 +16,6 @@ type InstrumentPickerProps = {
   onClose: () => void;
 };
 
-/** Lists the open market's coins. A search looks in both, the open one first. */
 export function InstrumentPicker({
   instruments,
   selected,
@@ -25,15 +23,8 @@ export function InstrumentPicker({
   onClose,
 }: InstrumentPickerProps) {
   const [search, setSearch] = useState("");
-  const [market, setMarket] = useState<Market>(selected?.market ?? "spot");
 
-  const isSearching = search.trim() !== "";
-  const inOpenMarket = instruments.filter((coin) => coin.market === market);
-  const inOtherMarket = instruments.filter((coin) => coin.market !== market);
-  const listedInstruments = isSearching
-    ? [...inOpenMarket, ...inOtherMarket]
-    : inOpenMarket;
-  const foundInstruments = listedInstruments.filter(({ symbol }) =>
+  const foundInstruments = instruments.filter(({ symbol }) =>
     matches(symbol, search),
   );
   const [firstFound] = foundInstruments;
@@ -64,21 +55,7 @@ export function InstrumentPicker({
             className="min-h-11 w-full rounded-lg border border-edge bg-page px-3 text-base placeholder:text-soft"
           />
         </form>
-        <fieldset className="my-2 flex gap-1.5">
-          <legend className="sr-only">Market</legend>
-          {Market.options.map((option) => (
-            <button
-              key={option}
-              type="button"
-              aria-pressed={option === market}
-              onClick={() => setMarket(option)}
-              className="min-h-11 flex-1 rounded-lg font-medium text-soft hover:bg-raised/60 aria-pressed:bg-raised aria-pressed:text-ink"
-            >
-              {MARKET_NAMES[option]}
-            </button>
-          ))}
-        </fieldset>
-        <ul className="min-h-50 flex-1 overflow-y-auto">
+        <ul className="mt-2 min-h-50 flex-1 overflow-y-auto">
           {foundInstruments.map((instrument) => (
             <li key={instrument.id}>
               <button
@@ -87,15 +64,10 @@ export function InstrumentPicker({
                 onClick={() => select(instrument)}
                 className="min-h-11 w-full rounded-lg px-3 text-left font-semibold hover:bg-raised/60 aria-[current=true]:bg-raised"
               >
-                {formatTradingPair(instrument)}
-                {isSearching && (
-                  <>
-                    {" "}
-                    <span className="text-sm font-normal text-soft">
-                      {MARKET_NAMES[instrument.market]}
-                    </span>
-                  </>
-                )}
+                {formatTradingPair(instrument)}{" "}
+                <span className="text-sm font-normal text-soft">
+                  {MARKET_NAMES[instrument.market]}
+                </span>
               </button>
             </li>
           ))}
