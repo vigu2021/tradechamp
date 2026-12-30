@@ -58,10 +58,10 @@ All three share `lib/api/request.ts`: a correlation ID, a 10 s timeout, and ever
 Every page is protected unless it's listed as public. Three checks, each stricter than the last:
 
 1. `proxy.ts` sends a visitor with no session cookie to `/login`. It's quick, but a made-up cookie passes it.
-2. The page calls `getCurrentUser()` (`features/auth/current-user.ts`), which asks the backend whose cookie it is.
+2. `ProtectedPage` (`features/auth/components/protected-page.tsx`), which wraps the page, asks the backend whose cookie it is, with `getCurrentUser()`.
 3. The backend checks the cookie again on every call.
 
-**A new protected page** goes in `app/(protected)/` and calls `getCurrentUser()` itself, in a component inside `<Suspense>` (see the home page). The folder doesn't protect anything, and a layout can't either: Next.js doesn't run it again when moving between its pages. Wrap private content in `BackButtonGuard`, so the Back button can't bring it back after a logout.
+**A new protected page** goes in `app/(protected)/` and is wrapped in `ProtectedPage`, which hands it the user (see the home page). It also shows "Loading..." and what went wrong, and keeps the Back button from bringing private content back after a logout. The folder doesn't protect anything, and a layout can't either: Next.js doesn't run it again when moving between its pages.
 
 **A new public page** goes in `app/(public)/`, and its path is added to the `matcher` in `proxy.ts`.
 
@@ -80,6 +80,7 @@ Every page is dark. The colours have names in `app/globals.css`, which Tailwind 
 Shared pieces in `components/`, each in a folder named after its purpose:
 
 - `forms/`: `FormField` is a label, an input and one line under it for a hint, which an error replaces; `PasswordField` adds a Show button. `FormError` is the box for an error about the whole form, and `SubmitButton` shows that the form is being sent.
+- `buttons/`: `TryAgainButton`, and `ReloadButton` for a failure on the server, which only a new page can try again.
 - `layout/`: `SiteHeader` is the logo, plus the page's own links if it has any. `BackButtonGuard` hides private content after a logout.
 - `dialogs/`: `Sheet` is a dialog that slides up from the bottom on a phone and hangs under the top bar on a laptop.
 - `icons/`: small drawings that go next to text.
@@ -143,7 +144,7 @@ bun run e2e                                           # add --headed to watch (n
 web/
 ├── app/                # routes only: layout.tsx, providers.tsx, pages; pages stay thin
 │   ├── (public)/       #   pages anyone can open: landing (`/`), login, signup
-│   └── (protected)/    #   pages that need a login: home (`/home`)
+│   └── (protected)/    #   pages that need a login: home (`/home`), chart (`/chart`)
 ├── e2e/                # end-to-end tests (Playwright)
 ├── proxy.ts            # sends visitors without a session cookie to /login
 ├── features/<name>/    # one folder per feature, like the backend's app/<feature>/

@@ -2,12 +2,10 @@
 
 import type { ReactNode } from "react";
 
+import { TryAgainButton } from "@/components/buttons/try-again-button";
 import type { CandleChart } from "@/features/market-data/chart/candle-chart";
 import { formatDay } from "@/features/market-data/chart/time-format";
-import {
-  CenteredMessage,
-  TryAgainButton,
-} from "@/features/market-data/components/centered-message";
+import { CenteredMessage } from "@/features/market-data/components/centered-message";
 import { useChartValue } from "@/features/market-data/hooks";
 import { pairName } from "@/features/market-data/instrument-names";
 import type { Instrument } from "@/features/market-data/types";

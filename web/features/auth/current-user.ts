@@ -14,9 +14,8 @@ export type CurrentUser =
   | { status: "failed"; requestId: string | null };
 
 /**
- * Who is logged in, according to the API. Every protected page calls this itself: a layout can't check for it,
- * because Next.js doesn't run layouts again when moving between pages. Asks the API once per page load, however
- * many components call it.
+ * Who is logged in, according to the API. `ProtectedPage` calls this for every page that needs a login. Asks the
+ * API once per page load, however many components call it.
  *
  * Redirects to `/login` when nobody is logged in. An API that is down is never treated as logged out.
  *

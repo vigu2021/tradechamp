@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { TryAgainButton } from "@/components/buttons/try-again-button";
 import {
   type ChartTarget,
   findChart,
@@ -9,10 +10,7 @@ import {
   readAddress,
   writeAddress,
 } from "@/features/market-data/chart-address";
-import {
-  CenteredMessage,
-  TryAgainButton,
-} from "@/features/market-data/components/centered-message";
+import { CenteredMessage } from "@/features/market-data/components/centered-message";
 import { InstrumentPicker } from "@/features/market-data/components/instrument-picker";
 import { OpenChart } from "@/features/market-data/components/open-chart";
 import { useChartSearch, useInstruments } from "@/features/market-data/hooks";
