@@ -7,6 +7,13 @@ import type {
   Timeframe,
 } from "@/lib/api/generated";
 
+export type CandlesRequest = {
+  instrumentId: number;
+  timeframe: Timeframe;
+  until: number;
+  count: number;
+};
+
 /** The coins we follow, in the order they were added. Throws what `apiFetch` throws. */
 export async function listInstruments(
   signal: AbortSignal,
@@ -17,13 +24,6 @@ export async function listInstruments(
   );
   return instruments.map(instrumentFrom);
 }
-
-export type CandlesRequest = {
-  instrumentId: number;
-  timeframe: Timeframe;
-  until: number;
-  count: number;
-};
 
 /** The last `count` candles before `until`, oldest first. Throws what `apiFetch` throws. */
 export async function listCandles(
