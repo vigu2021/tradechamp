@@ -4,6 +4,7 @@ For the session that creates issues, hands out tasks or makes worktrees. A sessi
 
 - The owner chooses the tasks. At most three run at once, each with its own session, issue, branch, worktree and pull request.
 - The task's own session does all of its planning: the questions, the spec and the code. The lead session only settles the order and decisions that affect several tasks, and passes them on in the start prompt.
+- Once the pull request is open, the owner's questions and changes go to a fresh session in the same worktree, which starts from the pull request and the spec. By then the task's own session is long, and answers from summaries.
 - Don't start a new task while two pull requests are waiting for the owner's review.
 - Tasks run together only if neither needs the other and they don't change the same files; shared interfaces merge first. Adding a line to a shared list (`app/main.py`, `app/models.py`), a dependency or regenerated files don't count as the same file: the root `CLAUDE.md` says how the second one merges.
 - The owner decides which task may add a database migration: the root `CLAUDE.md` allows one at a time, counting work in progress as well as open pull requests.

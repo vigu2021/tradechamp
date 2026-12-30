@@ -11,7 +11,7 @@
 - Check that each test fails when the behaviour it names breaks, then break the code in other ways and see what no test notices. Do this in a copy. Backend tests that need Postgres or Valkey refuse to run in one: for those, break the code in the worktree, one change at a time, and put it back. If two reviewers work at once, only the Claude reviewer does this in the worktree.
 - Look at what the change should have touched and didn't.
 - Ask whether a much simpler design gives the same result. If so, build enough of it to show it.
-- If the change can be seen in the app, the Claude reviewer also uses it in the browser, at laptop and phone size: compare it with the spec, and try to break it as an impatient user would. If the browser isn't available, say so in the report and use the builder's screenshots.
+- If the change can be seen in the app, both reviewers also use it, each in a browser of their own, at laptop and phone size: compare it with the spec, and try to break it as an impatient user would. (`/duel` gives Codex its browser.) If the browser isn't available, say so in the report and use the builder's screenshots.
 
 **Cover at least these.** They are where to start, not where to stop:
 

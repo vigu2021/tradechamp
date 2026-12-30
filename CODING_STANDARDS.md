@@ -58,6 +58,27 @@ oldest_candle_open_time = newest_candle_open_time - (max_count - 1) * timeframe_
 return await crud.select_timeframe_candles(..., start=oldest_candle_open_time, end=end)
 ```
 
+Names that say what comes back, also where they are used:
+
+```tsx
+<h1>{fullName(instrument)} chart</h1>
+```
+
+```tsx
+<h1>{formatTradingPairAndMarket(instrument)} chart</h1>
+```
+
+No comment for what the name and type already say:
+
+```ts
+/** Null while it has no candles. */
+history: History | null;
+```
+
+```ts
+history: History | null;
+```
+
 A loop that shows how often it runs:
 
 ```python
