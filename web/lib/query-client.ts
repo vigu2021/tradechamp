@@ -28,7 +28,8 @@ export function makeQueryClient(): QueryClient {
   return new QueryClient({
     queryCache: new QueryCache({ onError: leaveIfLoggedOut }),
     defaultOptions: {
-      // When offline, fail at once. By default TanStack Query would wait without a word, and send a login later.
+      // When offline, try anyway, and fail within seconds. By default TanStack Query would wait without a word, and
+      // send a login later.
       queries: { retry: shouldRetry, networkMode: "always" },
       mutations: { networkMode: "always" },
     },

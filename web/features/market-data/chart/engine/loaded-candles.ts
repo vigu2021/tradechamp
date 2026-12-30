@@ -10,7 +10,6 @@ import {
   blocksBetween,
   type CandleRun,
   candlesFrom,
-  isBlockFinished,
   keepCandles,
   lastBlockOf,
   reachesNewest,
@@ -238,9 +237,7 @@ export class LoadedCandles {
       until: newestToLoad + MINUTE_MS,
       count,
     };
-    const newestCandles = await this.asNewerSide(
-      this.load(request, newestToLoad),
-    );
+    const newestCandles = await this.asNewerSide(this.load(request));
     if (newestCandles === "failed") {
       return "failed";
     }
@@ -377,27 +374,20 @@ export class LoadedCandles {
   private loadBlocks(view: LoadedView, range: BlockRange): Promise<Candle[][]> {
     const { instrument, timeframe, history } = view;
     const { newestOpenTime } = history;
-    const requests = blockNumbers(range).map((block) => {
-      const isFinished = isBlockFinished(block, timeframe, newestOpenTime);
-      return this.load(
-        {
-          instrumentId: instrument.id,
-          timeframe,
-          ...blockRequest(block, timeframe, newestOpenTime),
-        },
-        isFinished ? "finished" : newestOpenTime,
-      );
-    });
+    const requests = blockNumbers(range).map((block) =>
+      this.load({
+        instrumentId: instrument.id,
+        timeframe,
+        ...blockRequest(block, timeframe, newestOpenTime),
+      }),
+    );
     return Promise.all(requests);
   }
 
   /** Views share requests, so one is never cancelled here: that would also fail the view that needs it next. */
-  private async load(
-    request: CandlesRequest,
-    version: "finished" | number,
-  ): Promise<Candle[]> {
+  private async load(request: CandlesRequest): Promise<Candle[]> {
     const candles = await this.queryClient.fetchQuery({
-      queryKey: marketDataKeys.candles(request, version),
+      queryKey: marketDataKeys.candles(request),
       queryFn: ({ signal }) => listCandles(request, signal),
       staleTime: Number.POSITIVE_INFINITY,
     });

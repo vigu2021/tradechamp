@@ -5,7 +5,6 @@ import {
   blockHolding,
   blockRequest,
   blocksBetween,
-  isBlockFinished,
   keepCandles,
   reachesNewest,
   withNewestCandles,
@@ -43,13 +42,6 @@ describe.each(TIMEFRAMES)("the blocks of %s", (timeframe) => {
       first: blockHolding(oldestOpenTime, timeframe),
       last: blockHolding(newestOpenTime, timeframe),
     });
-  });
-
-  it("are finished once their last minute is saved", () => {
-    const lastMinute = blockEnd(5, timeframe) - MINUTE_MS;
-
-    expect(isBlockFinished(5, timeframe, lastMinute - MINUTE_MS)).toBe(false);
-    expect(isBlockFinished(5, timeframe, lastMinute)).toBe(true);
   });
 });
 

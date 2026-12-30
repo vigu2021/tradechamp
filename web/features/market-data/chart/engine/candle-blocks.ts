@@ -28,15 +28,6 @@ export function blockEnd(block: number, timeframe: Timeframe): number {
   return (block + 1) * blockLength(timeframe);
 }
 
-/** Its last minute is saved, or a later one: Binance can miss the last minute itself. */
-export function isBlockFinished(
-  block: number,
-  timeframe: Timeframe,
-  newestOpenTime: number,
-): boolean {
-  return newestOpenTime >= blockEnd(block, timeframe) - MINUTE_MS;
-}
-
 /** What to ask for to get exactly this block, up to the newest minute we know of and not one saved since. */
 export function blockRequest(
   block: number,
