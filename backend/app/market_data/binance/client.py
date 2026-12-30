@@ -19,7 +19,7 @@ from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data.binance.answers import CandlePage, CandleRow, Clock, Refusal, SymbolList
 from app.market_data.errors import MarketDataError
 from app.market_data.models import Market
-from app.market_data.types import MINUTE_LENGTH, MinuteCandle
+from app.market_data.types import MINUTE_LENGTH, MinuteCandle, TradingPair
 
 BASE_URLS: Final[dict[Market, str]] = {Market.SPOT: "https://api.binance.com/api/v3", Market.PERP: "https://fapi.binance.com/fapi/v1"}
 MAX_CANDLES_PER_PAGE: Final = 1000
@@ -58,7 +58,7 @@ class BinanceClient:
         self._next_request_time = 0.0
         self._request_lock = Lock()
 
-    async def check_symbol_is_trading(self, symbol: str, market: Market) -> None:
+    async def fetch_trading_pair(self, symbol: str, market: Market) -> TradingPair:
         """Raises `AppError(MarketDataError.SYMBOL_NOT_FOUND)` for an unknown symbol or a dated future, and
         `AppError(MarketDataError.SYMBOL_NOT_TRADING)` for a symbol Binance has stopped or not started yet."""
         # Spot answers for one symbol only. Futures ignores the filter and always sends its whole list.
@@ -77,6 +77,8 @@ class BinanceClient:
         if found_symbol.status != TRADING_STATUS:
             log.warning("symbol_not_trading", symbol=symbol, status=found_symbol.status)
             raise AppError(MarketDataError.SYMBOL_NOT_TRADING)
+
+        return TradingPair(symbol=found_symbol.symbol, base_asset=found_symbol.base_asset, quote_asset=found_symbol.quote_asset)
 
     async def fetch_last_finished_open_time(self, market: Market) -> UtcDateTime:
         """When the newest candle opened that is finished, by Binance's clock, and won't change any more.

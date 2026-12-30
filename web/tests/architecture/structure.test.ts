@@ -14,6 +14,9 @@ const IMPORTED_PATH =
 const LINE_THAT_IS_A_COMMENT = /^\s*(?:\/\/|\/?\*).*$/gm;
 const FETCH_ON_THE_GLOBAL_OBJECT =
   /\b(?:window|globalThis|global|self)\s*(?:\??\.\s*fetch\b|(?:\?\.)?\[\s*["'`]fetch)|\bfetch\b[^{}]*\}\s*=\s*(?:window|globalThis|global|self)\b/;
+const PROTECTED_PAGE = /^app\/\(protected\)\/(?:.*\/)?page\.[jt]sx?$/;
+const CHECKS_LOGIN_FIRST =
+  /export default async function \w*\([^)]*\)\s*\{\s*(?:const \w+ = )?await requireUser\(\);/;
 const SWITCHED_OFF_CHECK =
   /biome-ignore|@ts-(?:ignore|expect-error|nocheck)|eslint-disable/;
 
@@ -31,6 +34,16 @@ const sourceFiles = everyFile.filter((path) => !TEST_CODE.test(path));
 describe("the code follows the structure rules", () => {
   it.each(sourceFiles)("%s", (path) => {
     expect(brokenRules(path, read(path))).toEqual([]);
+  });
+
+  it("has a loading.tsx beside each protected page, or the dev server warns that the page may load slowly", () => {
+    expect(
+      everyFile.filter(
+        (path) =>
+          PROTECTED_PAGE.test(path) &&
+          !everyFile.includes(posix.join(posix.dirname(path), "loading.tsx")),
+      ),
+    ).toEqual([]);
   });
 
   it("switches no check off", () => {
@@ -99,6 +112,26 @@ describe("each rule catches a break", () => {
     ],
     ["features/signals/api.ts", 'import { Providers } from "@/app/providers";'],
     ["utils/money.ts", 'import { logIn } from "@/features/auth/api";'],
+    [
+      "app/(protected)/signals/page.tsx",
+      "export default function SignalsPage() {\n  return <SignalList />;\n}",
+    ],
+    [
+      "app/(protected)/signals/page.tsx",
+      "export default async function SignalsPage() {\n  // await requireUser();\n  return <SignalList />;\n}",
+    ],
+    [
+      "app/(protected)/signals/page.tsx",
+      "export default async function SignalsPage() {\n  requireUser();\n  return <SignalList />;\n}",
+    ],
+    [
+      "app/(protected)/signals/page.tsx",
+      "export default async function SignalsPage() {\n  const signals = await listSignals();\n  await requireUser();\n  return <SignalList signals={signals} />;\n}",
+    ],
+    [
+      "app/(protected)/signals/page.tsx",
+      "export default function SignalsPage() {\n  return <Signals />;\n}\n\nasync function Signals() {\n  await requireUser();\n}",
+    ],
   ])("%s: %s", (path, source) => {
     expect(brokenRules(path, source)).toHaveLength(1);
   });
@@ -125,6 +158,18 @@ it.each([
   ["proxy.ts", 'import { isLoggedIn } from "@/features/auth/session";'],
   ["features/signals/api.ts", 'import { newId } from "@/lib/api/request-id";'],
   ["features/signals/api.ts", "// Unlike window.fetch, this one times out."],
+  [
+    "app/(protected)/signals/page.tsx",
+    "export default async function SignalsPage() {\n  await requireUser();\n  return <SignalList />;\n}",
+  ],
+  [
+    "app/(protected)/signals/[id]/page.tsx",
+    'export default async function SignalPage({ params }: PageProps<"/signals/[id]">) {\n  const user = await requireUser();\n  return <Signal user={user} />;\n}',
+  ],
+  [
+    "app/(public)/prices/page.tsx",
+    "export default function PricesPage() {\n  return <Prices />;\n}",
+  ],
 ])("allows %s: %s", (path, source) => {
   expect(brokenRules(path, source)).toEqual([]);
 });
@@ -134,9 +179,14 @@ function brokenRules(path: string, sourceWithComments: string): string[] {
   const importProblems = importedFiles(path, source)
     .filter((imported) => !mayImport(path, imported))
     .map((imported) => `may not import ${imported}`);
-  return FETCH_ON_THE_GLOBAL_OBJECT.test(source)
-    ? [...importProblems, "calls fetch directly"]
-    : importProblems;
+  const fetchProblems = FETCH_ON_THE_GLOBAL_OBJECT.test(source)
+    ? ["calls fetch directly"]
+    : [];
+  const loginProblems =
+    PROTECTED_PAGE.test(path) && !CHECKS_LOGIN_FIRST.test(source)
+      ? ["must start with `await requireUser()`"]
+      : [];
+  return [...importProblems, ...fetchProblems, ...loginProblems];
 }
 
 function mayImport(path: string, imported: string): boolean {

@@ -1,21 +1,28 @@
-"""Empty the end-to-end tests' own stores and add one account: `uv run python -m tests.e2e.reset`.
+"""Empty the end-to-end tests' own stores and add one account and one coin with candles: `uv run python -m tests.e2e.reset`.
 
 Playwright runs it before each run, with `DATABASE_URL` and `VALKEY_URL` set (`web/playwright.config.ts`). It lives
 with the tests, not in `app/`, so the deployed app never has a command that wipes data.
 """
 
+from datetime import UTC, datetime, timedelta
 from typing import Final
 
 import anyio
 from alembic import command
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.passwords import hash_password
 from app.core.config import Settings
 from app.core.db import create_database_engine, create_database_session_factory
+from app.core.time import to_utc
 from app.core.valkey import create_valkey_client
+from app.market_data.crud import insert_candles_unless_they_exist, insert_instrument_unless_it_exists
+from app.market_data.models import Market
+from app.market_data.types import MinuteCandle
 from app.models import Base
 from app.users.models import Role
 from app.users.service import create_user
+from tests.market_data.minute_candles import minute_candle
 from tests.support.helpers import (
     MAIN_FOLDER_SLOT,
     REPO_FOLDER,
@@ -25,9 +32,14 @@ from tests.support.helpers import (
     worktree_slot,
 )
 
-# Also in web/e2e/auth.spec.ts, which logs in with them.
+# Also in web/e2e/auth.spec.ts and chart.spec.ts, which log in with them.
 ACCOUNT_EMAIL: Final = "bob@example.com"
 ACCOUNT_PASSWORD: Final = "correct horse battery"
+
+# Enough 1-minute candles to drag back through many of the web's blocks of 1000.
+COIN_SYMBOL: Final = "BTCUSDT"
+COIN_MINUTES: Final = 14 * 24 * 60
+MINUTES_PER_INSERT: Final = 5000
 
 
 def main() -> None:
@@ -58,7 +70,7 @@ async def _empty_valkey(settings: Settings) -> None:
 
 
 async def _leave_one_account(settings: Settings) -> None:
-    """Empty every table, then add the account directly: a signup would use up one of the few allowed per IP."""
+    """Empty every table, then add the account and a coin directly: a signup would use up one of the few allowed per IP."""
     password_hash = await hash_password(ACCOUNT_PASSWORD)
     database_engine = create_database_engine(settings.database_url)
     try:
@@ -66,9 +78,33 @@ async def _leave_one_account(settings: Settings) -> None:
             for table in reversed(Base.metadata.sorted_tables):
                 await database_session.execute(table.delete())
             await create_user(database_session, email=ACCOUNT_EMAIL, password_hash=password_hash, role=Role.VIEWER)
+            await _add_coin(database_session)
             await database_session.commit()
     finally:
         await database_engine.dispose()
+
+
+async def _add_coin(database_session: AsyncSession) -> None:
+    instrument = await insert_instrument_unless_it_exists(
+        database_session, symbol=COIN_SYMBOL, base_asset="BTC", quote_asset="USDT", market=Market.SPOT
+    )
+    if instrument is None:
+        message = f"{COIN_SYMBOL} is still there: the tables weren't emptied"
+        raise RuntimeError(message)
+
+    candles = _candles_until_now()
+    for start in range(0, COIN_MINUTES, MINUTES_PER_INSERT):
+        await insert_candles_unless_they_exist(database_session, instrument.id, candles[start : start + MINUTES_PER_INSERT])
+
+
+def _candles_until_now() -> list[MinuteCandle]:
+    """A price that climbs and falls in waves of 200 minutes."""
+    this_minute = datetime.now(UTC).replace(second=0, microsecond=0)
+    first_open_time = this_minute - timedelta(minutes=COIN_MINUTES)
+    return [
+        minute_candle(to_utc(first_open_time + timedelta(minutes=minute)), price=1000 + abs(minute % 200 - 100))
+        for minute in range(COIN_MINUTES)
+    ]
 
 
 if __name__ == "__main__":

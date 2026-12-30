@@ -18,6 +18,8 @@ erDiagram
     instruments {
         bigint id PK
         text symbol "BTCUSDT, trimmed and uppercase, unique with market"
+        text base_asset "BTC, as Binance splits the symbol"
+        text quote_asset "USDT, what the price is in"
         varchar market "spot | perp"
         boolean is_active "false once removed from the watchlist"
         timestamptz created_at

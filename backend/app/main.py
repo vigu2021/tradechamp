@@ -19,6 +19,7 @@ from app.core.logging import configure_logging
 from app.core.middleware import OriginCheckMiddleware, TracingMiddleware
 from app.core.valkey import create_valkey_client
 from app.health.router import router as health_router
+from app.market_data.router import router as market_data_router
 
 MAX_REQUEST_BODY_BYTES: Final = 64 * 1024
 BODY_TOO_LARGE_RESPONSE: Final[dict[str, Any]] = {
@@ -60,6 +61,7 @@ def build_api(settings: Settings) -> FastAPI:
     register_error_handlers(api)
     api.include_router(health_router)
     api.include_router(auth_router)
+    api.include_router(market_data_router)
     return api
 
 

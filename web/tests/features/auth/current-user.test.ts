@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { getCurrentUser } from "@/features/auth/current-user";
+import { requireUser } from "@/features/auth/current-user";
 import {
   ApiError,
   type ApiErrorCode,
@@ -18,21 +18,18 @@ afterEach(() => {
   serverFetchMock.mockReset();
 });
 
-describe("getCurrentUser", () => {
+describe("requireUser", () => {
   it("returns the logged-in user", async () => {
     serverFetchMock.mockResolvedValue(USER);
 
-    await expect(getCurrentUser()).resolves.toEqual({
-      status: "signed-in",
-      user: USER,
-    });
+    await expect(requireUser()).resolves.toEqual(USER);
     expect(serverFetchMock).toHaveBeenCalledWith("/auth/me");
   });
 
   it("redirects to /login when nobody is logged in", async () => {
     serverFetchMock.mockRejectedValue(apiError(401, "not_authenticated"));
 
-    await expect(getCurrentUser()).rejects.toMatchObject({
+    await expect(requireUser()).rejects.toMatchObject({
       digest: expect.stringMatching(/^NEXT_REDIRECT;.*;\/login;/),
     });
   });
@@ -41,28 +38,12 @@ describe("getCurrentUser", () => {
     ["the API can't be reached", new ApiUnavailableError("down", null)],
     ["the API's answer isn't usable", new ApiUnavailableError("odd", 502)],
     ["Postgres or Valkey is down", apiError(503, "service_unavailable")],
-  ])("says the API is unavailable, never logged out, when %s", async (_case, failure) => {
+    ["the API has a bug", apiError(500, "internal_error")],
+    ["it isn't an API failure", new Error("from Next.js itself")],
+  ])("throws the failure, never logged out, when %s", async (_case, failure) => {
     serverFetchMock.mockRejectedValue(failure);
 
-    await expect(getCurrentUser()).resolves.toEqual({
-      status: "api-unavailable",
-    });
-  });
-
-  it("gives the request ID of any other error answer", async () => {
-    serverFetchMock.mockRejectedValue(apiError(500, "internal_error"));
-
-    await expect(getCurrentUser()).resolves.toEqual({
-      status: "failed",
-      requestId: "req-1",
-    });
-  });
-
-  it("lets anything that isn't an API failure through", async () => {
-    const nextSignal = new Error("from Next.js itself");
-    serverFetchMock.mockRejectedValue(nextSignal);
-
-    await expect(getCurrentUser()).rejects.toBe(nextSignal);
+    await expect(requireUser()).rejects.toBe(failure);
   });
 });
 

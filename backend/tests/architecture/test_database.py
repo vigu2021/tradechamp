@@ -60,6 +60,29 @@ from tests.architecture.rules.database import shared_commits
             "async def insert_signal(database_session):\n    async with database_session.begin(): ...",
             "crud.py never calls",
         ),
+        ("app/signals/crud.py", "from sqlalchemy import select\nselect(Signal)", "every select names its table"),
+        ("app/signals/crud.py", "import sqlalchemy\nsqlalchemy.select(Signal)", "every select names its table"),
+        ("app/signals/crud.py", "import sqlalchemy as sa\nsa.select(Signal)", "every select names its table"),
+        (
+            "app/signals/crud.py",
+            "from sqlalchemy import func, select\nselect(func.count()).where(Signal.is_open)",
+            "every select names its table",
+        ),
+        (
+            "app/signals/crud.py",
+            "from sqlalchemy import select\nselect(1).where(User.email == email).exists()",
+            "every select names its table",
+        ),
+        (
+            "app/signals/crud.py",
+            "from sqlalchemy import select\nselect(1).filter(User.email == email).exists()",
+            "every select names its table",
+        ),
+        (
+            "app/signals/crud.py",
+            "from sqlalchemy import select\nselect(User.id, select(Signal.close).scalar_subquery()).select_from(User)",
+            "line 2: every select names its table",
+        ),
     ],
 )
 def test_each_rule_catches_a_break(path: str, source: str, expected_problem: str) -> None:
@@ -81,7 +104,8 @@ def test_each_rule_catches_a_break(path: str, source: str, expected_problem: str
         ("app/signals/engine.py", "def run(engine: SignalEngine, signal_engine):\n    engine.evaluate(rows)\n    signal_engine.start()"),
         ("app/signals/feed.py", "async def read(connection: WebSocket): await connection.receive_text()"),
         ("app/signals/feed.py", "async def read(http_session): await http_session.get('/klines')"),
-        ("app/signals/crud.py", "from sqlalchemy import select\nselect(Signal.close)"),
+        ("app/signals/crud.py", "from sqlalchemy import select\nselect(Signal.close).select_from(Signal)"),
+        ("app/signals/crud.py", "from sqlalchemy import select\nselect(Signal.close).select_from(Signal).join(User).where(User.is_active)"),
         ("app/signals/crud.py", "async def select_signals(found_rows): await found_rows.close()"),
         ("app/signals/models.py", "from sqlalchemy import BigInteger, func, text"),
         ("app/signals/service.py", "async def save(pipeline): await pipeline.execute()"),

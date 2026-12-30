@@ -17,7 +17,9 @@ Only what is built or in a GitHub issue goes here, because this repo is public. 
 - **A candle is saved at least 60 seconds after it ends** (PR #53), by Binance's clock. Binance can still change one just after its end, and a saved candle is never overwritten. #45 may shorten the wait.
 - **Only coins with the status `TRADING` load** (PR #53). Other coins keep the candles they have.
 - **Live candles will run in their own process**, separate from the API (#40; not built yet, planned in #45).
-- **The chart will ask the API for new candles** every few seconds (#40; not built yet, planned in #43).
+- **The chart asks the API for news every 5 seconds** (#43): the coin list carries each coin's newest saved minute, and only a newer one makes the chart load candles. #45 can save candles without telling the web.
+- **The web loads history in fixed blocks counted from 1970** (#43): 1000 candles, 300 for 1d. A block is final once its last minute, or a later one, is saved, and never changes after that, so the web uses it again for as long as it remembers it: until a reload, or 5 minutes after it was loaded. This leans on the two rules above: no gaps of our own, and a saved candle never changes. A live price may be drawn, but must never count as saved.
+- **Times show in the viewer's local time, candles stay on UTC** (#43). Daily candles are UTC days and show only their date.
 
 ## Web
 

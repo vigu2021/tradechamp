@@ -1,4 +1,8 @@
-import { environmentManager, QueryClient } from "@tanstack/react-query";
+import {
+  environmentManager,
+  QueryCache,
+  QueryClient,
+} from "@tanstack/react-query";
 
 import { ApiError, ApiUnavailableError } from "@/lib/api/errors";
 
@@ -22,7 +26,13 @@ export function getQueryClient(): QueryClient {
 /** A new QueryClient with the app's defaults. Use `getQueryClient()` in app code; tests make their own. */
 export function makeQueryClient(): QueryClient {
   return new QueryClient({
-    defaultOptions: { queries: { retry: shouldRetry } },
+    queryCache: new QueryCache({ onError: leaveIfLoggedOut }),
+    defaultOptions: {
+      // When offline, try anyway, and fail within seconds. By default TanStack Query would wait without a word, and
+      // send a login later.
+      queries: { retry: shouldRetry, networkMode: "always" },
+      mutations: { networkMode: "always" },
+    },
   });
 }
 
@@ -32,6 +42,13 @@ export function makeQueryClient(): QueryClient {
  */
 export function shouldRetry(failureCount: number, error: unknown): boolean {
   return failureCount < MAX_RETRIES && isTemporaryFailure(error);
+}
+
+/** The login ran out while a page was open. Loading `/login` from scratch keeps none of the user's data in memory. */
+function leaveIfLoggedOut(error: unknown) {
+  if (error instanceof ApiError && error.code === "not_authenticated") {
+    window.location.replace("/login");
+  }
 }
 
 function isTemporaryFailure(error: unknown): boolean {

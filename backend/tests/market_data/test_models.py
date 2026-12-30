@@ -80,7 +80,8 @@ async def test_postgres_refuses_a_malformed_instrument(
 ) -> None:
     with pytest.raises(DBAPIError) as raised:
         await database_session.execute(
-            text("INSERT INTO instruments (symbol, market) VALUES (:symbol, :market)"), {"symbol": symbol, "market": market}
+            text("INSERT INTO instruments (symbol, base_asset, quote_asset, market) VALUES (:symbol, 'BTC', 'USDT', :market)"),
+            {"symbol": symbol, "market": market},
         )
 
     assert isinstance(raised.value.orig, psycopg.errors.CheckViolation)
@@ -90,7 +91,9 @@ async def test_postgres_refuses_a_malformed_instrument(
 @pytest.mark.usefixtures("instrument")
 async def test_postgres_refuses_a_duplicate_instrument(database_session: AsyncSession) -> None:
     with pytest.raises(DBAPIError) as raised:
-        await database_session.execute(text("INSERT INTO instruments (symbol, market) VALUES ('BTCUSDT', 'spot')"))
+        await database_session.execute(
+            text("INSERT INTO instruments (symbol, base_asset, quote_asset, market) VALUES ('BTCUSDT', 'BTC', 'USDT', 'spot')")
+        )
 
     assert isinstance(raised.value.orig, psycopg.errors.UniqueViolation)
 

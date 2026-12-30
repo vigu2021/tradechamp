@@ -93,7 +93,7 @@ Read from environment variables or `backend/.env` (gitignored); see `.env.exampl
 | `GET /auth/me` | The logged-in user, or 401 `not_authenticated` |
 
 - The session travels in the `__Host-tradechamp_session` cookie (`Secure`, `HttpOnly`, `SameSite=Lax`, 7 days from login); the `__Host-` prefix stops other subdomains from planting one. With `SESSION_COOKIE_SECURE=false` (local plain HTTP, where browsers refuse that prefix) it is `tradechamp_session`. A user keeps at most 20 sessions: a new login logs out the oldest. Logging in or signing up again ends the browser's previous session. Valkey stores only the token's SHA-256, so a leaked Valkey copy can't be used to log in. Keys: `docs/database.md`.
-- Routes that need a login take `CurrentUser`; admin-only routes take `AdminUser` (403 `forbidden` for viewers). Both are in `app/auth/dependencies.py`. Both give the route an `AuthenticatedUser` (`id`, `email`, `role`): a plain value, not the database row, looked up in a short session of its own. Both mark the response `Cache-Control: no-store`, so it is never cached; a route that returns its own `Response` sets that itself.
+- A router whose routes all need a login has `dependencies=[Depends(get_current_user)]`, and a route that uses the user takes `CurrentUser`. In a router that also has public routes, each route that needs a login takes `CurrentUser`. Admin-only routes take `AdminUser` (403 `forbidden` for viewers). All three are in `app/auth/dependencies.py`. `CurrentUser` and `AdminUser` give the route an `AuthenticatedUser` (`id`, `email`, `role`): a plain value, not the database row, looked up in a short session of its own. All three mark the response `Cache-Control: no-store`, so it is never cached; a route that returns its own `Response` sets that itself.
 - A 429 has a `Retry-After` header: the seconds until trying again can work. If several counters are full, it's the longest wait. The answer never says which one; the `login_blocked` log line does, in `full_counter`.
 - If Valkey is down, auth answers 503 `service_unavailable`, never "logged out": the cookie is kept, so the session works again when Valkey is back.
 - Passwords are hashed with argon2 in worker threads, at most 5 at once (each takes 64 MiB), so hashing never slows other requests. A request waits at most 5 s for a free slot, then gets 503 `service_unavailable`.
@@ -123,6 +123,7 @@ uv run tradechamp backfill BTCUSDT spot
 - Stop it whenever you like (Ctrl+C) and run the same command again: it continues after the newest saved candle. A finished load only catches up.
 - It goes from 5 years ago towards now, so a new coin has no recent candles until its first load is done. It loads up to the last candle that was finished when it started; run it again for the minutes since.
 - Only symbols with the status `TRADING` on Binance load. If one stops trading, its saved candles stay.
+- Two routes read it, both only for logged-in users: `GET /market-data/instruments` lists the active coins with their latest price, and `GET /market-data/instruments/{instrument_id}/candles` gives up to 1000 candles in any timeframe.
 - A candle is saved once it ended 60 seconds ago by Binance's clock, since Binance can still change it just after its end.
 - Told to slow down, or if Binance fails, it waits and retries up to 5 times. If it still stops, run it again later.
 - Run one load at a time per market: two on `perp` use up Binance's whole request limit.
@@ -186,7 +187,7 @@ backend/
 ├── tests/              # pytest tests, mirroring app/
 │   ├── conftest.py     # fixtures: `client` (async HTTP client), the test database and Valkey
 │   ├── architecture/   # rules about the code itself, such as imports, database use and logins
-│   ├── e2e/            # reset.py: empties the browser tests' stores and adds their account
+│   ├── e2e/            # reset.py: empties the browser tests' stores and adds their account and a coin with candles
 │   ├── migrations/     # migrations run up and down, and match the models
 │   └── support/        # shared test values and assertions, and routes only the tests have
 ├── pyproject.toml      # dependencies and tool settings

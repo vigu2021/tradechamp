@@ -22,6 +22,8 @@ class Clock(BaseModel):
 
 class ListedSymbol(BaseModel):
     symbol: str
+    base_asset: str = Field(alias="baseAsset")
+    quote_asset: str = Field(alias="quoteAsset")
     status: str
     # Only futures have one.
     contract_type: str | None = Field(alias="contractType", default=None)

@@ -58,10 +58,10 @@ All three share `lib/api/request.ts`: a correlation ID, a 10 s timeout, and ever
 Every page is protected unless it's listed as public. Three checks, each stricter than the last:
 
 1. `proxy.ts` sends a visitor with no session cookie to `/login`. It's quick, but a made-up cookie passes it.
-2. The page calls `getCurrentUser()` (`features/auth/current-user.ts`), which asks the backend whose cookie it is.
+2. The page calls `requireUser()` (`features/auth/current-user.ts`), which asks the backend whose cookie it is.
 3. The backend checks the cookie again on every call.
 
-**A new protected page** goes in `app/(protected)/` and calls `getCurrentUser()` itself, in a component inside `<Suspense>` (see the home page). The folder doesn't protect anything, and a layout can't either: Next.js doesn't run it again when moving between its pages. Wrap private content in `BackButtonGuard`, so the Back button can't bring it back after a logout.
+**A new protected page** goes in `app/(protected)/` and starts with `await requireUser()`, which also returns the user (see the home page). A test refuses a page in this folder that doesn't. Beside it goes a `loading.tsx` (copy the home page's), which a test checks too: with one shared file, the dev server warns on every page that it may load slowly. The folder doesn't protect anything, and its `layout.tsx` can't either: Next.js doesn't run a layout again when moving between its pages. What the folder does give every page: a message with "Try again" when something fails (`error.tsx`), and private content that doesn't come back with the Back button after a logout (`layout.tsx`). The message can't say what failed on the server, because Next.js hides that in production: look in the web server's log.
 
 **A new public page** goes in `app/(public)/`, and its path is added to the `matcher` in `proxy.ts`.
 
@@ -80,13 +80,30 @@ Every page is dark. The colours have names in `app/globals.css`, which Tailwind 
 Shared pieces in `components/`, each in a folder named after its purpose:
 
 - `forms/`: `FormField` is a label, an input and one line under it for a hint, which an error replaces; `PasswordField` adds a Show button. `FormError` is the box for an error about the whole form, and `SubmitButton` shows that the form is being sent.
-- `layout/`: `SiteHeader` is the logo, plus the page's own links if it has any. `BackButtonGuard` hides private content after a logout.
+- `buttons/`: `TryAgainButton`, next to an error message.
+- `layout/`: `SiteHeader` is the logo, plus the page's own links if it has any. `BackButtonGuard` hides private content after a logout. `MessagePage` is a page with only a short message.
+- `dialogs/`: `Sheet` is a dialog that slides up from the bottom on a phone and hangs under the top bar on a laptop.
 - `icons/`: small drawings that go next to text.
 - `example-signal/`: the example trade on the landing, login and signup pages. Its prices are made up; it isn't the start of the real charts. `useExampleClock` counts the seconds, `momentAt` (`timeline.ts`) says what to show at that moment, and `ExampleChart` and `ExampleCaption` show it. The animation plays once, and not at all for visitors who asked their device for less motion.
 
+## The chart
+
+`features/market-data/chart/` is the page `/chart`. What sits above that folder is for every page about coins, so it never imports from `chart/`: that would make those pages download the chart library too. The address says what it shows, so reload, Back and a sent link work.
+
+`chart/engine/` is the chart itself. It lives outside React, because moving the chart changes it 60 times a second. `chart/hooks.ts` connects the two: a component reads one value of the chart with `useChartValue`.
+
+- `chart-canvas.ts` is the only file that knows `lightweight-charts`, whose traps are explained there.
+- `candle-chart.ts` decides what is shown: the coin, the timeframe and the candle to read.
+- `chart-place.ts` knows where the chart belongs, and tells a move by hand from a shift the library made, which it corrects.
+- `loaded-candles.ts` gets the candles: what to load next, what to drop, and what to do when it fails.
+- `candle-blocks.ts` cuts the history into the blocks that are asked for.
+- `tests/features/market-data/fake-canvas.ts` stands in for `ChartCanvas` in most tests. `chart-canvas.test.ts` checks the real library, so a rule about how the chart moves or zooms belongs there too.
+
+The chart remembers one thing: the time at its left edge, or nothing while it follows the newest candles. That is why switching timeframe or coin keeps your place. If hardly any candles come after it, the screen fills with older ones instead, but the place is still remembered. The address only follows it: a change the page made itself never moves the chart.
+
 ## API types
 
-The API's types and Zod schemas (requests, responses and error codes) are generated from the backend's schema, `../backend/openapi.json`, into `lib/api/generated/` by [Orval](https://orval.dev) (`orval.config.ts`): one folder per backend router tag (`auth/`, `health/`), and the models every feature shares, such as `ErrorBody`, at the root. Each file holds a Zod schema and its type under the same name (`ErrorBody`). Import them from `@/lib/api/generated`, and never edit them by hand.
+The API's types and Zod schemas (requests, responses and error codes) are generated from the backend's schema, `../backend/openapi.json`, into `lib/api/generated/` by [Orval](https://orval.dev) (`orval.config.ts`): one folder per backend router tag (`auth/`, `health/`, `market-data/`), and the models every feature shares, such as `ErrorBody`, at the root. Each file holds a Zod schema and its type under the same name (`ErrorBody`). Import them from `@/lib/api/generated`, and never edit them by hand.
 
 `request.ts` checks every error answer against the generated `ErrorBody`. A successful answer isn't checked: its type comes from the backend's schema. A backend out of step with this build, such as one sending a code this build doesn't know, fails that check and comes back as `ApiUnavailableError`, with Zod's explanation as its `cause`. The fix is to regenerate and redeploy the web. After the backend's schema changes (`uv run tradechamp export-openapi` in `backend/`):
 
@@ -110,7 +127,7 @@ GitHub Actions runs the same checks, plus "are the generated API types current?"
 
 ## End-to-end tests
 
-Playwright opens a real browser and uses the app like a person would: sign up, log in, log out, press Back (`e2e/`). Keep them few, for the journeys that matter most; details belong in Vitest.
+Playwright opens a real browser and uses the app like a person would: sign up, log in, log out, press Back, read a chart (`e2e/`). Keep them few, for the journeys that matter most; details belong in Vitest.
 
 ```bash
 docker compose up -d --wait                           # from the repo root
@@ -130,20 +147,21 @@ bun run e2e                                           # add --headed to watch (n
 web/
 ├── app/                # routes only: layout.tsx, providers.tsx, pages; pages stay thin
 │   ├── (public)/       #   pages anyone can open: landing (`/`), login, signup
-│   └── (protected)/    #   pages that need a login: home (`/home`)
+│   └── (protected)/    #   pages that need a login: home (`/home`), chart (`/chart`)
 ├── e2e/                # end-to-end tests (Playwright)
 ├── proxy.ts            # sends visitors without a session cookie to /login
 ├── features/<name>/    # one folder per feature, like the backend's app/<feature>/
 │   ├── api.ts          #   its calls, through apiFetch, typed with the generated types
 │   ├── query-keys.ts   #   its TanStack Query keys
 │   ├── hooks.ts        #   its hooks; a long one can move to its own file
-│   └── components/     #   its components (login-form.tsx)
+│   ├── components/     #   its components (login-form.tsx)
+│   └── <page>/         #   only in a big feature: what belongs to one page (market-data/chart/)
 ├── components/         # shared UI, not tied to one feature, in folders by purpose (forms/, layout/, icons/, example-signal/)
 ├── hooks/              # shared hooks that more than one feature uses (none yet)
 ├── lib/                # plumbing with no business rules, like the backend's app/core/
 │   ├── api/            #   apiFetch, apiSend, serverFetch, their errors, and the generated API types and schemas (generated/)
 │   ├── backend-url.ts  #   reads BACKEND_URL, and stops without it
-│   ├── query-client.ts #   the TanStack Query client and its retry rule
+│   ├── query-client.ts #   the TanStack Query client, its retry rule and what it does when offline
 │   └── session-cookie.ts # whether a visitor has a session cookie
 ├── tests/              # every Vitest test, mirroring the folders above
 │   ├── architecture/   #   rules about the code itself
@@ -162,7 +180,7 @@ Where things go:
 
 - **What goes in which folder**, and when code becomes shared: "By feature" in `CLAUDE.md`.
 - **Imports go one way.** `app/` may import everything; features import `lib/`, `components/` and `hooks/`, which never import `features/` or `app/`.
-- **Server data goes through TanStack Query.** A feature's hook calls its `api.ts` with the query's `signal`, so leaving a page cancels the call. Failed queries retry only when the failure may be temporary: no answer, a 500 or above without the error schema, or `service_unavailable`.
+- **Server data goes through TanStack Query.** A feature's hook calls its `api.ts` with the query's `signal`, so leaving a page cancels the call. Failed queries retry only when the failure may be temporary: no answer, a 500 or above without the error schema, or `service_unavailable`. When offline, everything fails at once instead of waiting for a connection. Both are set in `lib/query-client.ts`.
 - **Files:** kebab-case names, tests in `tests/` at the same path as the code (`tests/features/auth/components/logout-button.test.tsx`), newspaper order inside each file.
 
 ## Adding dependencies

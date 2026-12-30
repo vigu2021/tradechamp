@@ -10,3 +10,4 @@ export * from './error-detail.zod';
 export * from './field-error.zod';
 export * from './auth';
 export * from './health';
+export * from './market-data';

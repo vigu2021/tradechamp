@@ -191,7 +191,8 @@ async def test_a_coin_that_stopped_trading_keeps_its_candles_and_gets_no_new_one
     saved_before = await _saved_open_times(database_session)
 
     fake_binance.now = to_utc(datetime(2023, 3, 24, 14, 21, tzinfo=UTC))
-    fake_binance.failures = [httpx2.Response(200, json={"symbols": [{"symbol": "BTCUSDT", "status": "BREAK"}]})]
+    stopped_symbol = {"symbol": "BTCUSDT", "baseAsset": "BTC", "quoteAsset": "USDT", "status": "BREAK"}
+    fake_binance.failures = [httpx2.Response(200, json={"symbols": [stopped_symbol]})]
     with pytest.raises(AppError) as raised:
         await _backfill(database_session_factory, fake_binance)
 
@@ -240,6 +241,15 @@ async def test_each_instrument_is_loaded_on_its_own(
 
     candle_counts = await database_session.scalars(select(func.count(Candle.open_time)).group_by(Candle.instrument_id))
     assert list(candle_counts) == [len(fake_binance.rows)] * 2
+
+
+async def test_a_load_saves_both_halves_of_the_pair(
+    database_session: AsyncSession, fake_binance: FakeBinance, database_session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await _backfill(database_session_factory, fake_binance, BTCUSDT_SPOT)
+
+    instrument = (await database_session.scalars(select(Instrument))).one()
+    assert (instrument.base_asset, instrument.quote_asset) == ("BTC", "USDT")
 
 
 async def test_a_load_takes_a_symbol_as_typed(

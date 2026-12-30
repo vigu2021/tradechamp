@@ -2,26 +2,51 @@
 
 from collections.abc import Sequence
 from datetime import timedelta
-from typing import Final
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors.codes import AppError
 from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data import crud
+from app.market_data.errors import MarketDataError
 from app.market_data.models import Instrument, Market
-from app.market_data.types import MINUTE_LENGTH, TIMEFRAME_LENGTHS, MinuteCandle, Timeframe, TimeframeCandle
+from app.market_data.types import (
+    MAX_CANDLES_PER_READ,
+    MINUTE_LENGTH,
+    TIMEFRAME_LENGTHS,
+    InstrumentSummary,
+    MinuteCandle,
+    Timeframe,
+    TimeframeCandle,
+)
 
-MAX_CANDLES_PER_READ: Final = 1000
 
-
-async def find_or_create_instrument(database_session: AsyncSession, *, symbol: str, market: Market) -> Instrument:
+async def find_or_create_instrument(
+    database_session: AsyncSession, *, symbol: str, base_asset: str, quote_asset: str, market: Market
+) -> Instrument:
     normalized_symbol = normalize_symbol(symbol)
-    created_instrument = await crud.insert_instrument_unless_it_exists(database_session, symbol=normalized_symbol, market=market)
+    created_instrument = await crud.insert_instrument_unless_it_exists(
+        database_session, symbol=normalized_symbol, base_asset=base_asset, quote_asset=quote_asset, market=market
+    )
     if created_instrument is not None:
         return created_instrument
 
     # Postgres 18 has no `ON CONFLICT DO SELECT` (new in 19), so an existing instrument needs a second query.
     return await crud.select_existing_instrument(database_session, symbol=normalized_symbol, market=market)
+
+
+async def list_active_instruments(database_session: AsyncSession) -> list[InstrumentSummary]:
+    """In the order they were added."""
+    return await crud.select_active_instrument_summaries(database_session)
+
+
+async def find_active_instrument(database_session: AsyncSession, instrument_id: int) -> Instrument:
+    """Raises `AppError(INSTRUMENT_NOT_FOUND)` if there is none, or it is inactive."""
+    instrument = await crud.select_active_instrument(database_session, instrument_id)
+    if instrument is None:
+        raise AppError(MarketDataError.INSTRUMENT_NOT_FOUND)
+
+    return instrument
 
 
 async def save_candles(database_session: AsyncSession, instrument_id: int, candles: Sequence[MinuteCandle]) -> None:
@@ -34,6 +59,14 @@ async def save_candles(database_session: AsyncSession, instrument_id: int, candl
         return
 
     await crud.insert_candles_unless_they_exist(database_session, instrument_id, candles)
+
+
+async def read_active_instrument_candles(
+    database_session: AsyncSession, instrument_id: int, *, timeframe: Timeframe, until: UtcDateTime, max_count: int
+) -> list[TimeframeCandle]:
+    """`read_candles` for an instrument we follow. Raises `AppError(INSTRUMENT_NOT_FOUND)` for any other."""
+    instrument = await find_active_instrument(database_session, instrument_id)
+    return await read_candles(database_session, instrument.id, timeframe=timeframe, until=until, max_count=max_count)
 
 
 async def read_candles(

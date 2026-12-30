@@ -11,7 +11,7 @@ from app.core.time import UNIX_EPOCH, to_utc
 from app.market_data.binance.client import BinanceClient
 from app.market_data.errors import MarketDataError
 from app.market_data.models import Market
-from app.market_data.types import MinuteCandle
+from app.market_data.types import MinuteCandle, TradingPair
 from tests.market_data.fake_clock import FakeClock
 from tests.support.fake_binance import FakeBinance, milliseconds, recorded_rows
 
@@ -86,7 +86,9 @@ async def test_a_page_with_a_candle_outside_its_range_is_refused(
 
 @pytest.mark.parametrize(("symbol", "market"), [("BTCUSDT", Market.SPOT), ("BTCUSDT", Market.PERP), ("TSLAUSDT", Market.PERP)])
 async def test_a_trading_symbol_is_accepted(binance_client: BinanceClient, symbol: str, market: Market) -> None:
-    await binance_client.check_symbol_is_trading(symbol, market)
+    trading_pair = await binance_client.fetch_trading_pair(symbol, market)
+
+    assert trading_pair == TradingPair(symbol=symbol, base_asset=symbol.removesuffix("USDT"), quote_asset="USDT")
 
 
 @pytest.mark.parametrize(
@@ -96,7 +98,7 @@ async def test_a_trading_symbol_is_accepted(binance_client: BinanceClient, symbo
 )
 async def test_an_unknown_symbol_or_a_dated_future_is_not_found(binance_client: BinanceClient, symbol: str, market: Market) -> None:
     with pytest.raises(AppError) as raised:
-        await binance_client.check_symbol_is_trading(symbol, market)
+        await binance_client.fetch_trading_pair(symbol, market)
 
     assert raised.value.error_code is MarketDataError.SYMBOL_NOT_FOUND
 
@@ -108,7 +110,7 @@ async def test_a_symbol_spot_cannot_read_is_not_found(
     fake_binance.failures = [httpx2.Response(400, json={"code": refusal_code, "msg": "Recorded without its text"})]
 
     with pytest.raises(AppError) as raised:
-        await binance_client.check_symbol_is_trading(symbol, Market.SPOT)
+        await binance_client.fetch_trading_pair(symbol, Market.SPOT)
 
     assert raised.value.error_code is MarketDataError.SYMBOL_NOT_FOUND
 
@@ -118,7 +120,7 @@ async def test_a_symbol_that_is_not_trading_is_refused_and_its_status_logged(
     binance_client: BinanceClient, caplog: pytest.LogCaptureFixture, symbol: str, market: Market, status: str
 ) -> None:
     with pytest.raises(AppError) as raised:
-        await binance_client.check_symbol_is_trading(symbol, market)
+        await binance_client.fetch_trading_pair(symbol, market)
 
     assert raised.value.error_code is MarketDataError.SYMBOL_NOT_TRADING
     assert symbol in caplog.text
@@ -292,4 +294,4 @@ async def test_an_answer_that_makes_no_sense_stops_at_once_and_is_logged(
 
 async def _send_one_request(binance_client: BinanceClient) -> None:
     """Any call does: they all wait and try again in the same way."""
-    await binance_client.check_symbol_is_trading("BTCUSDT", Market.SPOT)
+    await binance_client.fetch_trading_pair("BTCUSDT", Market.SPOT)

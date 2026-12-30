@@ -16,7 +16,15 @@ from app.core.logging import configure_logging
 from app.core.valkey import create_valkey_client
 from app.main import build_api, wrap_with_tracing
 from tests.support.api_test_routes import add_test_routes
-from tests.support.helpers import OpenClient, alembic_config_for_test_database, make_test_settings, refuse_a_valkey_that_saves_to_disk
+from tests.support.helpers import (
+    FAKE_EMAIL,
+    FAKE_PASSWORD,
+    OpenClient,
+    alembic_config_for_test_database,
+    make_test_settings,
+    refuse_a_valkey_that_saves_to_disk,
+    sign_up,
+)
 
 
 @pytest.fixture
@@ -100,6 +108,14 @@ async def client(api: FastAPI, database_connection: AsyncConnection, valkey_clie
     transaction, and it talks to the test Valkey."""
     async with _client_for(api, _TestStores(database_connection, valkey_client)) as test_client:
         yield test_client
+
+
+@pytest.fixture
+async def logged_in_client(client: httpx2.AsyncClient) -> httpx2.AsyncClient:
+    """`client`, logged in as a viewer."""
+    response = await sign_up(client, FAKE_EMAIL, FAKE_PASSWORD)
+    response.raise_for_status()
+    return client
 
 
 @pytest.fixture
