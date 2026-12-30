@@ -18,7 +18,7 @@ from app.core.time import to_utc
 from app.core.valkey import create_valkey_client
 from app.market_data.crud import insert_candles_unless_they_exist, insert_instrument_unless_it_exists
 from app.market_data.models import Market
-from app.market_data.types import MinuteCandle, TradingPair
+from app.market_data.types import MinuteCandle
 from app.models import Base
 from app.users.models import Role
 from app.users.service import create_user
@@ -37,7 +37,7 @@ ACCOUNT_EMAIL: Final = "bob@example.com"
 ACCOUNT_PASSWORD: Final = "correct horse battery"
 
 # Enough 1-minute candles to drag back through many of the web's blocks of 1000.
-COIN: Final = TradingPair(symbol="BTCUSDT", base_asset="BTC", quote_asset="USDT")
+COIN_SYMBOL: Final = "BTCUSDT"
 COIN_MINUTES: Final = 14 * 24 * 60
 MINUTES_PER_INSERT: Final = 5000
 
@@ -85,9 +85,11 @@ async def _leave_one_account(settings: Settings) -> None:
 
 
 async def _add_coin(database_session: AsyncSession) -> None:
-    instrument = await insert_instrument_unless_it_exists(database_session, COIN, Market.SPOT)
+    instrument = await insert_instrument_unless_it_exists(
+        database_session, symbol=COIN_SYMBOL, base_asset="BTC", quote_asset="USDT", market=Market.SPOT
+    )
     if instrument is None:
-        message = f"{COIN.symbol} is still there: the tables weren't emptied"
+        message = f"{COIN_SYMBOL} is still there: the tables weren't emptied"
         raise RuntimeError(message)
 
     candles = _candles_until_now()

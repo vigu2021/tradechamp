@@ -7,15 +7,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.time import to_utc
 from app.market_data.binance.client import BinanceClient
 from app.market_data.models import Instrument, Market
-from app.market_data.service import find_or_create_instrument
 from tests.market_data.fake_clock import FakeClock
-from tests.market_data.trading_pairs import usdt_pair
+from tests.market_data.instruments import add_usdt_instrument
 from tests.support.fake_binance import FakeBinance, recorded_rows
 
 
 @pytest.fixture
 async def instrument(database_session: AsyncSession) -> Instrument:
-    return await find_or_create_instrument(database_session, usdt_pair("BTC"), Market.SPOT)
+    return await add_usdt_instrument(database_session, "BTC", Market.SPOT)
 
 
 @pytest.fixture(autouse=True)

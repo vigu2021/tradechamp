@@ -11,9 +11,8 @@ from app.core.time import UNIX_EPOCH, to_utc
 from app.market_data.binance.client import BinanceClient
 from app.market_data.errors import MarketDataError
 from app.market_data.models import Market
-from app.market_data.types import MinuteCandle
+from app.market_data.types import MinuteCandle, TradingPair
 from tests.market_data.fake_clock import FakeClock
-from tests.market_data.trading_pairs import usdt_pair
 from tests.support.fake_binance import FakeBinance, milliseconds, recorded_rows
 
 pytestmark = pytest.mark.anyio
@@ -89,7 +88,7 @@ async def test_a_page_with_a_candle_outside_its_range_is_refused(
 async def test_a_trading_symbol_is_accepted(binance_client: BinanceClient, symbol: str, market: Market) -> None:
     trading_pair = await binance_client.fetch_trading_pair(symbol, market)
 
-    assert trading_pair == usdt_pair(symbol.removesuffix("USDT"))
+    assert trading_pair == TradingPair(symbol=symbol, base_asset=symbol.removesuffix("USDT"), quote_asset="USDT")
 
 
 @pytest.mark.parametrize(

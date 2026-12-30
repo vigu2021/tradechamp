@@ -1,4 +1,3 @@
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Final
@@ -11,8 +10,8 @@ from app.core.time import UtcDateTime, to_utc
 from app.market_data.models import Instrument, Market
 from app.market_data.service import find_or_create_instrument, read_candles, save_candles
 from app.market_data.types import MINUTE_LENGTH, MinuteCandle, Timeframe, TimeframeCandle
+from tests.market_data.instruments import add_usdt_instrument
 from tests.market_data.minute_candles import minute_candle
-from tests.market_data.trading_pairs import usdt_pair
 
 pytestmark = pytest.mark.anyio
 
@@ -22,7 +21,7 @@ MIDNIGHT: Final = to_utc(datetime(2026, 12, 1, tzinfo=UTC))
 @pytest.mark.parametrize("market", list(Market))
 async def test_a_new_instrument_is_active_with_a_trimmed_uppercase_symbol(database_session: AsyncSession, market: Market) -> None:
     """Also fails if a market is added to `Market` without a migration updating the database's CHECK."""
-    instrument = await find_or_create_instrument(database_session, replace(usdt_pair("BTC"), symbol=" btcusdt "), market)
+    instrument = await find_or_create_instrument(database_session, symbol=" btcusdt ", base_asset="BTC", quote_asset="USDT", market=market)
 
     assert instrument.symbol == "BTCUSDT"
     assert instrument.market is market
@@ -31,21 +30,23 @@ async def test_a_new_instrument_is_active_with_a_trimmed_uppercase_symbol(databa
 
 async def test_a_symbol_can_have_letters_outside_a_to_z(database_session: AsyncSession) -> None:
     """Binance trades some."""
-    instrument = await find_or_create_instrument(database_session, usdt_pair("币安人生"), Market.SPOT)
+    instrument = await add_usdt_instrument(database_session, "币安人生", Market.SPOT)
 
     assert instrument.symbol == "币安人生USDT"
 
 
 async def test_an_existing_instrument_is_found_again(database_session: AsyncSession, instrument: Instrument) -> None:
-    await find_or_create_instrument(database_session, usdt_pair("BTC"), Market.PERP)
+    await add_usdt_instrument(database_session, "BTC", Market.PERP)
 
-    found_instrument = await find_or_create_instrument(database_session, replace(usdt_pair("BTC"), symbol="btcusdt"), Market.SPOT)
+    found_instrument = await find_or_create_instrument(
+        database_session, symbol="btcusdt", base_asset="BTC", quote_asset="USDT", market=Market.SPOT
+    )
 
     assert found_instrument.id == instrument.id
 
 
 async def test_spot_and_perp_are_different_instruments(database_session: AsyncSession, instrument: Instrument) -> None:
-    perp = await find_or_create_instrument(database_session, usdt_pair("BTC"), Market.PERP)
+    perp = await add_usdt_instrument(database_session, "BTC", Market.PERP)
 
     assert perp.id != instrument.id
 
@@ -208,7 +209,7 @@ async def test_the_newest_candles_are_read_oldest_first(
 
 
 async def test_one_instrument_never_shows_anothers_candles(database_session: AsyncSession, instrument: Instrument) -> None:
-    perp = await find_or_create_instrument(database_session, usdt_pair("BTC"), Market.PERP)
+    perp = await add_usdt_instrument(database_session, "BTC", Market.PERP)
     await save_candles(database_session, instrument.id, [minute_candle(MIDNIGHT, price=100)])
     await save_candles(database_session, instrument.id, [minute_candle(MIDNIGHT + MINUTE_LENGTH, price=100)])
     await save_candles(database_session, perp.id, [minute_candle(MIDNIGHT, price=200)])

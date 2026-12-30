@@ -243,6 +243,15 @@ async def test_each_instrument_is_loaded_on_its_own(
     assert list(candle_counts) == [len(fake_binance.rows)] * 2
 
 
+async def test_a_load_saves_both_halves_of_the_pair(
+    database_session: AsyncSession, fake_binance: FakeBinance, database_session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await _backfill(database_session_factory, fake_binance, BTCUSDT_SPOT)
+
+    instrument = (await database_session.scalars(select(Instrument))).one()
+    assert (instrument.base_asset, instrument.quote_asset) == ("BTC", "USDT")
+
+
 async def test_a_load_takes_a_symbol_as_typed(
     database_session: AsyncSession, fake_binance: FakeBinance, database_session_factory: async_sessionmaker[AsyncSession]
 ) -> None:

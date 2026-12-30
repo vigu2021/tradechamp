@@ -9,10 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import to_utc
 from app.market_data.models import Instrument, Market
-from app.market_data.service import find_or_create_instrument, save_candles
+from app.market_data.service import save_candles
 from app.market_data.types import MINUTE_LENGTH, MinuteCandle
+from tests.market_data.instruments import add_usdt_instrument
 from tests.market_data.minute_candles import minute_candle
-from tests.market_data.trading_pairs import usdt_pair
 from tests.support.helpers import assert_error
 
 pytestmark = pytest.mark.anyio
@@ -89,10 +89,10 @@ async def test_the_list_keeps_the_order_and_leaves_out_inactive_instruments(
     logged_in_client: httpx2.AsyncClient, database_session: AsyncSession
 ) -> None:
     """The first and last have no candles yet, and must not take the prices of the one that has."""
-    await find_or_create_instrument(database_session, usdt_pair("BTC"), Market.SPOT)
-    perp = await find_or_create_instrument(database_session, usdt_pair("BTC"), Market.PERP)
-    inactive = await find_or_create_instrument(database_session, usdt_pair("DOGE"), Market.SPOT)
-    await find_or_create_instrument(database_session, usdt_pair("AAVE"), Market.SPOT)
+    await add_usdt_instrument(database_session, "BTC", Market.SPOT)
+    perp = await add_usdt_instrument(database_session, "BTC", Market.PERP)
+    inactive = await add_usdt_instrument(database_session, "DOGE", Market.SPOT)
+    await add_usdt_instrument(database_session, "AAVE", Market.SPOT)
     inactive.is_active = False
     await save_candles(database_session, perp.id, [minute_candle(MIDNIGHT, price=100)])
     await database_session.commit()

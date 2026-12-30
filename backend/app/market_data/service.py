@@ -1,7 +1,6 @@
 """Save and read candles, the one way for every feature. Every function takes the caller's session and never commits."""
 
 from collections.abc import Sequence
-from dataclasses import replace
 from datetime import timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,14 +18,16 @@ from app.market_data.types import (
     MinuteCandle,
     Timeframe,
     TimeframeCandle,
-    TradingPair,
 )
 
 
-async def find_or_create_instrument(database_session: AsyncSession, trading_pair: TradingPair, market: Market) -> Instrument:
-    normalized_symbol = normalize_symbol(trading_pair.symbol)
-    normalized_pair = replace(trading_pair, symbol=normalized_symbol)
-    created_instrument = await crud.insert_instrument_unless_it_exists(database_session, normalized_pair, market)
+async def find_or_create_instrument(
+    database_session: AsyncSession, *, symbol: str, base_asset: str, quote_asset: str, market: Market
+) -> Instrument:
+    normalized_symbol = normalize_symbol(symbol)
+    created_instrument = await crud.insert_instrument_unless_it_exists(
+        database_session, symbol=normalized_symbol, base_asset=base_asset, quote_asset=quote_asset, market=market
+    )
     if created_instrument is not None:
         return created_instrument
 

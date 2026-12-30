@@ -46,7 +46,13 @@ async def backfill_candles(
     trading_pair = await binance_client.fetch_trading_pair(normalized_symbol, request.market)
 
     async with database_session_factory() as database_session:
-        instrument = await find_or_create_instrument(database_session, trading_pair, request.market)
+        instrument = await find_or_create_instrument(
+            database_session,
+            symbol=trading_pair.symbol,
+            base_asset=trading_pair.base_asset,
+            quote_asset=trading_pair.quote_asset,
+            market=request.market,
+        )
         saved_range = await crud.select_saved_range(database_session, instrument.id)
         await database_session.commit()
 
