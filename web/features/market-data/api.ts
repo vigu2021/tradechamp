@@ -63,6 +63,7 @@ export async function listWatchlist(
     ...tradingPairFrom(response),
     id: response.id,
     isReady: response.is_ready,
+    isTrading: response.is_trading,
     history: historyFrom(response),
     status: response.status,
     loadedPercent: response.loaded_percent,

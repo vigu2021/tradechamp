@@ -36,13 +36,11 @@ async def update_instrument_to_inactive(database_session: AsyncSession, instrume
 
 
 async def update_load_problem(database_session: AsyncSession, instrument_id: int, load_problem: LoadProblem | None) -> None:
-    """Only while the instrument is active."""
     statement = (
         update(Instrument)
         .where(
             and_(
                 Instrument.id == instrument_id,
-                Instrument.is_active,
                 # Or a load would write the instrument again for every page.
                 Instrument.load_problem.is_distinct_from(load_problem),
             )
@@ -53,14 +51,13 @@ async def update_load_problem(database_session: AsyncSession, instrument_id: int
 
 
 async def update_instrument_to_ready(database_session: AsyncSession, instrument_id: int) -> None:
-    """Also clears its problem. Only while the instrument is active and has candles."""
+    """Also clears its problem. Only if the instrument has candles."""
     has_candles = select(Candle.open_time).select_from(Candle).where(Candle.instrument_id == Instrument.id).correlate(Instrument).exists()
     statement = (
         update(Instrument)
         .where(
             and_(
                 Instrument.id == instrument_id,
-                Instrument.is_active,
                 has_candles,
                 # Or every healthy instrument would be written once a minute.
                 or_(Instrument.is_ready.is_(False), Instrument.load_problem.is_not(None)),

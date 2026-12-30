@@ -54,8 +54,9 @@ async def list_ready_instruments(database_session: AsyncSession) -> list[Instrum
 
 async def list_watchlist(database_session: AsyncSession, valkey_client: Redis, *, now: UtcDateTime) -> list[WatchedInstrument]:
     """In the order they were first added."""
-    instruments = await crud.select_active_instrument_summaries(database_session)
+    # Asked first, so no transaction is open if Valkey is slow.
     worker_is_running = await worker_signals.worker_is_running(valkey_client)
+    instruments = await crud.select_active_instrument_summaries(database_session)
 
     return [
         WatchedInstrument(
@@ -65,6 +66,7 @@ async def list_watchlist(database_session: AsyncSession, valkey_client: Redis, *
             quote_asset=instrument.quote_asset,
             market=instrument.market,
             is_ready=instrument.is_ready,
+            is_trading=instrument.load_problem is not LoadProblem.NOT_TRADING,
             oldest_open_time=instrument.oldest_open_time,
             newest_open_time=instrument.newest_open_time,
             status=_watch_status(instrument, worker_is_running=worker_is_running, now=now),
@@ -170,9 +172,11 @@ async def read_candles(
 
 
 async def _fetch_watchlist_pairs(binance_clients: Iterable[BinanceClient]) -> list[TradingPair]:
+    trading_pairs: list[TradingPair] = []
     try:
         with anyio.fail_after(MAX_BINANCE_WAIT_SECONDS):
-            trading_pairs = [pair for client in binance_clients for pair in await client.fetch_trading_pairs()]
+            for binance_client in binance_clients:
+                trading_pairs += await binance_client.fetch_trading_pairs()
     except TimeoutError as error:
         log.warning("binance_too_slow")
         raise AppError(MarketDataError.EXCHANGE_UNAVAILABLE) from error

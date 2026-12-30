@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { TryAgainButton } from "@/components/buttons/try-again-button";
 import { Sheet } from "@/components/dialogs/sheet";
@@ -31,7 +31,14 @@ type AddCoinSheetProps = {
 /** Searches everything Binance trades. Stays open, so several coins can be added. */
 export function AddCoinSheet({ watchlist, onClose }: AddCoinSheetProps) {
   const [search, setSearch] = useState("");
+  const resultsRef = useRef<HTMLDivElement>(null);
   const availablePairs = useAvailablePairs();
+
+  function searchFor(text: string) {
+    setSearch(text);
+    // The best match is at the top.
+    resultsRef.current?.scrollTo({ top: 0 });
+  }
 
   return (
     <Sheet label="Add coin" onClose={onClose} className="md:mx-auto md:w-md">
@@ -41,7 +48,7 @@ export function AddCoinSheet({ watchlist, onClose }: AddCoinSheetProps) {
           <input
             type="search"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => searchFor(event.target.value)}
             aria-label="Search coins to add"
             placeholder="Search coins to add"
             autoComplete="off"
@@ -55,7 +62,7 @@ export function AddCoinSheet({ watchlist, onClose }: AddCoinSheetProps) {
             Done
           </button>
         </div>
-        <div className="mt-2 flex-1 overflow-y-auto">
+        <div ref={resultsRef} className="mt-2 flex-1 overflow-y-auto">
           {availablePairs.isPending && (
             <p className="px-1 py-2.5 text-soft">Loading Binance's coins...</p>
           )}

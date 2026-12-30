@@ -10,6 +10,7 @@ export const WatchedInstrumentResponse = zod.object({
   "base_asset": zod.string(),
   "id": zod.int(),
   "is_ready": zod.boolean(),
+  "is_trading": zod.boolean(),
   "loaded_percent": zod.int(),
   "market": zod.enum(['spot', 'perp']),
   "newest_open_time": zod.union([zod.iso.datetime({"offset":true}),zod.null()]),

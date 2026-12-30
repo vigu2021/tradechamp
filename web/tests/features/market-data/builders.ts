@@ -35,6 +35,7 @@ export function watchedInstrument(
     market,
     history,
     isReady: true,
+    isTrading: true,
     status: "up_to_date",
     loadedPercent: 99,
     ...changes,

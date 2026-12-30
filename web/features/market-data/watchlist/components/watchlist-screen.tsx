@@ -35,9 +35,14 @@ const STATUS_COLORS: Record<WatchStatus, string> = {
 export function WatchlistScreen() {
   const watchlist = useWatchlist();
   const [isAdding, setIsAdding] = useState(false);
-  const [coinToRemove, setCoinToRemove] = useState<WatchedInstrument | null>(
-    null,
-  );
+  const [coinIdToRemove, setCoinIdToRemove] = useState<number | null>(null);
+
+  // From the newest list, so the question changes with the coin.
+  const coinToRemove = watchlist.data?.find(({ id }) => id === coinIdToRemove);
+  if (coinIdToRemove !== null && !coinToRemove) {
+    // Already gone. Forgotten too, or the question would come back if the coin did.
+    setCoinIdToRemove(null);
+  }
 
   return (
     <main className="mx-auto w-full max-w-4xl px-4 py-4 min-[22rem]:px-6 md:px-8">
@@ -78,7 +83,7 @@ export function WatchlistScreen() {
             key={coin.id}
             coin={coin}
             shownAt={watchlist.dataUpdatedAt}
-            onRemove={() => setCoinToRemove(coin)}
+            onRemove={() => setCoinIdToRemove(coin.id)}
           />
         ))}
       </ul>
@@ -92,7 +97,7 @@ export function WatchlistScreen() {
       {coinToRemove && (
         <RemoveCoinDialog
           coin={coinToRemove}
-          onClose={() => setCoinToRemove(null)}
+          onClose={() => setCoinIdToRemove(null)}
         />
       )}
     </main>

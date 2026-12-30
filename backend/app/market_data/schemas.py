@@ -46,6 +46,7 @@ class WatchedInstrumentResponse(BaseModel):
     quote_asset: str
     market: Market
     is_ready: bool
+    is_trading: bool
     oldest_open_time: UtcDateTime | None
     newest_open_time: UtcDateTime | None
     status: WatchStatus

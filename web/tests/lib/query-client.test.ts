@@ -61,13 +61,14 @@ describe("makeQueryClient", () => {
   });
 });
 
-describe("when the login has run out", () => {
+describe("when the user may no longer see the page", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it.each([
-    ["not_authenticated", 401, 1],
-    ["internal_error", 500, 0],
-  ] as const)("a query failing with %s (%i) goes to /login %i times", async (code, status, times) => {
+    ["not_authenticated", 401, ["/login"]],
+    ["forbidden", 403, ["/home"]],
+    ["internal_error", 500, []],
+  ] as const)("a query failing with %s (%i) goes to %j", async (code, status, pages) => {
     const replace = vi.fn();
     vi.stubGlobal("location", { replace });
     const query = makeQueryClient().fetchQuery({
@@ -77,7 +78,7 @@ describe("when the login has run out", () => {
 
     await expect(query).rejects.toThrow();
 
-    expect(replace.mock.calls).toEqual(Array(times).fill(["/login"]));
+    expect(replace.mock.calls).toEqual(pages.map((page) => [page]));
   });
 });
 

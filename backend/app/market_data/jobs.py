@@ -6,7 +6,7 @@ from typing import Final
 
 import httpx2
 import structlog
-from anyio import Lock, create_task_group, sleep
+from anyio import create_task_group, sleep
 from anyio.abc import TaskGroup
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
@@ -49,8 +49,6 @@ class CandleWorker:
         self._valkey_client = valkey_client
         self._waiting_valkey_client = waiting_valkey_client
         self._binance_clients = create_binance_clients(http_client)
-        # Instruments that aren't ready load one after another, so the first can be used long before the last.
-        self._first_load_locks = {market: Lock() for market in Market}
         self._updating_instrument_ids: set[int] = set()
 
     async def run(self) -> None:
@@ -129,23 +127,13 @@ class CandleWorker:
 
         self._updating_instrument_ids.add(instrument.id)
         try:
-            await self._update(instrument, last_finished_open_time)
+            await self._catch_up(instrument, last_finished_open_time)
         except Exception:
             # Whatever went wrong, the other instruments go on, and this one is tried again the next minute.
             log.exception("instrument_update_failed", symbol=instrument.symbol, market=instrument.market)
             await self._note_problem(instrument, LoadProblem.FAILED)
         finally:
             self._updating_instrument_ids.remove(instrument.id)
-
-    async def _update(self, instrument: Instrument, last_finished_open_time: UtcDateTime) -> None:
-        if instrument.is_ready:
-            await self._catch_up(instrument, last_finished_open_time)
-            return
-
-        async with self._first_load_locks[instrument.market]:
-            # It may have waited for hours.
-            last_finished_open_time = await self._binance_clients[instrument.market].fetch_last_finished_open_time()
-            await self._catch_up(instrument, last_finished_open_time)
 
     async def _catch_up(self, instrument: Instrument, last_finished_open_time: UtcDateTime) -> None:
         """Load until nothing is missing any more, then mark the instrument ready. Stops if it is removed meanwhile."""

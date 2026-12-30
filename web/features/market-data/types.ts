@@ -21,6 +21,8 @@ export type Instrument = TradingPair & {
 export type WatchedInstrument = TradingPair & {
   id: number;
   isReady: boolean;
+  /** What the worker last saw at Binance, whatever the status says. */
+  isTrading: boolean;
   history: History | null;
   status: WatchStatus;
   loadedPercent: number;

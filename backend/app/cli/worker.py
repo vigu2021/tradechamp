@@ -40,10 +40,13 @@ async def _run_worker(settings: Settings) -> None:
     async with AsyncExitStack() as close_on_exit:
         database_engine = create_database_engine(settings.database_url)
         close_on_exit.push_async_callback(database_engine.dispose)
+
         valkey_client = create_valkey_client(settings.valkey_url)
         close_on_exit.push_async_callback(valkey_client.aclose)
+
         waiting_valkey_client = create_valkey_client(settings.valkey_url, read_timeout_seconds=WAITING_READ_TIMEOUT_SECONDS)
         close_on_exit.push_async_callback(waiting_valkey_client.aclose)
+
         http_client = await close_on_exit.enter_async_context(httpx2.AsyncClient())
 
         database_session_factory = create_database_session_factory(database_engine)

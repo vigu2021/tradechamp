@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import to_utc
-from app.market_data.models import Candle, Instrument, Market
+from app.market_data.models import Candle, Instrument, LoadProblem, Market
 from app.market_data.service import save_candles
 from app.market_data.types import MINUTE_LENGTH, MinuteCandle
 from app.market_data.worker_signals import renew_heartbeat
@@ -249,6 +249,7 @@ async def test_the_watchlist_has_every_followed_instrument_and_its_progress(
         "quote_asset": "USDT",
         "market": "perp",
         "is_ready": False,
+        "is_trading": True,
         "oldest_open_time": None,
         "newest_open_time": None,
         "status": "waiting",
@@ -259,11 +260,14 @@ async def test_the_watchlist_has_every_followed_instrument_and_its_progress(
 
 
 async def test_the_watchlist_says_when_no_worker_is_running(admin_client: httpx2.AsyncClient, database_session: AsyncSession) -> None:
-    await add_usdt_instrument(database_session, "BTC", Market.SPOT)
+    """And still that Binance stopped trading it."""
+    instrument = await add_usdt_instrument(database_session, "BTC", Market.SPOT)
+    instrument.load_problem = LoadProblem.NOT_TRADING
+    await database_session.commit()
 
     [listed_instrument] = (await admin_client.get("/market-data/watchlist")).json()
 
-    assert listed_instrument["status"] == "not_updating"
+    assert (listed_instrument["status"], listed_instrument["is_trading"]) == ("not_updating", False)
 
 
 async def test_the_available_pairs_are_the_usdt_pairs_of_both_markets(admin_client: httpx2.AsyncClient, fake_binance: FakeBinance) -> None:
@@ -287,7 +291,8 @@ async def test_adding_follows_the_instrument_and_tells_the_worker_once(
     for _ in range(2):
         assert (await _add(admin_client, "BTCUSDT", "perp")).status_code == 204
 
-    instrument = (await database_session.scalars(select(Instrument))).one()
+    instruments = await database_session.scalars(select(Instrument))
+    instrument = instruments.one()
     assert (instrument.symbol, instrument.base_asset, instrument.quote_asset) == ("BTCUSDT", "BTC", "USDT")
     assert (instrument.market, instrument.is_active, instrument.is_ready) == (Market.PERP, True, False)
     assert await valkey_client.lrange("candle_worker:added_instruments", 0, -1) == [str(instrument.id)]

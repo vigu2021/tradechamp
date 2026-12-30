@@ -365,16 +365,21 @@ async def test_an_event_for_a_removed_instrument_starts_nothing(
 async def test_an_instrument_that_is_already_loading_is_not_started_again(
     fake_binance: FakeBinance, worker: CandleWorker, new_instrument: Instrument
 ) -> None:
+    request_counts: list[int] = []
+
     async def update_again() -> None:
-        requests_before = len(fake_binance.requests)
+        # Compared after the load, since the worker would log a failure in here and go on.
+        request_counts.append(len(fake_binance.requests))
         await worker.update_all_instruments()
         await worker.update_instrument(new_instrument.id)
-        assert len(fake_binance.requests) == requests_before
+        request_counts.append(len(fake_binance.requests))
 
     fake_binance.before_answering = _at_candle_request(fake_binance, 2, update_again)
 
     await worker.update_all_instruments()
 
+    [count_before, count_after] = request_counts
+    assert count_after == count_before
     assert len(_start_times(fake_binance)) == len(set(_start_times(fake_binance)))
 
 
@@ -382,26 +387,24 @@ async def test_two_updates_at_the_same_moment_load_an_instrument_once(
     fake_binance: FakeBinance, worker: CandleWorker, new_instrument: Instrument
 ) -> None:
     """Both ask about the market before either has started the load."""
+    both_asked = anyio.Event()
+
+    async def wait_until_both_asked(request: httpx2.Request) -> None:
+        if not request.url.path.endswith("/time"):
+            return
+
+        time_requests = [request for request in fake_binance.requests if request.url.path.endswith("/time")]
+        if len(time_requests) == 2:
+            both_asked.set()
+        await both_asked.wait()
+
+    fake_binance.before_answering = wait_until_both_asked
+
     async with anyio.create_task_group() as task_group:
         task_group.start_soon(worker.update_all_instruments)
         task_group.start_soon(worker.update_instrument, new_instrument.id)
 
     assert len(_start_times(fake_binance)) == len(set(_start_times(fake_binance)))
-
-
-async def test_new_instruments_load_one_after_another_on_each_market(
-    database_session: AsyncSession, fake_binance: FakeBinance, worker: CandleWorker
-) -> None:
-    for base_asset, market in [("PEPE", Market.SPOT), ("BTC", Market.SPOT), ("BTC", Market.PERP)]:
-        await add_usdt_instrument(database_session, base_asset, market, is_ready=False)
-
-    await worker.update_all_instruments()
-
-    loads = [(request.url.host, request.url.params["symbol"]) for request in fake_binance.candle_requests()]
-    spot_loads = [symbol for host, symbol in loads if host == "api.binance.com"]
-    assert spot_loads == ["PEPEUSDT"] * 4 + ["BTCUSDT"] * 4
-    # The futures one didn't wait for them.
-    assert loads.index(("fapi.binance.com", "BTCUSDT")) < loads.index(("api.binance.com", "BTCUSDT"))
 
 
 async def test_a_ready_instrument_does_not_wait_for_a_new_one(
@@ -426,7 +429,6 @@ async def test_a_ready_instrument_does_not_wait_for_a_new_one(
 async def test_one_failing_instrument_does_not_stop_the_others(
     database_session: AsyncSession, fake_binance: FakeBinance, worker: CandleWorker, new_instrument: Instrument
 ) -> None:
-    """Also a new one that comes after it in the line."""
     next_instrument = await add_usdt_instrument(database_session, "PEPE", Market.SPOT, is_ready=False)
     fake_binance.before_answering = _at_candle_request(fake_binance, 1, lambda: fake_binance.failures.append(httpx2.Response(503)))
 
@@ -489,7 +491,10 @@ async def test_an_event_starts_its_instrument_while_another_is_still_loading(
         task_group.start_soon(worker.run)
         await _wait_until(lambda: len(fake_binance.candle_requests()) == 1)
         async with turn_taking_session_factory() as database_session:
+            # On the same market. The first is held back too, since it has the same symbol.
+            stuck_instrument = await add_usdt_instrument(database_session, "BTC", Market.PERP, is_ready=False)
             added_instrument = await add_usdt_instrument(database_session, "TSLA", Market.PERP, is_ready=False)
+        await announce_added_instrument(valkey_client, stuck_instrument.id)
         await announce_added_instrument(valkey_client, added_instrument.id)
 
         await _wait_until_caught_up(turn_taking_session_factory, added_instrument)
@@ -499,18 +504,20 @@ async def test_an_event_starts_its_instrument_while_another_is_still_loading(
 async def test_it_updates_everything_at_the_start_and_after_every_minute(
     worker: CandleWorker, valkey_client: Redis, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Also while an earlier update is still busy."""
     waits: list[float] = []
     updates: list[str] = []
 
-    async def record_update() -> None:
+    async def start_an_endless_update() -> None:
         updates.append("all instruments")
+        await anyio.sleep_forever()
 
     async def let_two_minutes_pass(seconds: float) -> None:
         waits.append(seconds)
         if len(waits) == 3:
             await anyio.sleep_forever()
 
-    monkeypatch.setattr(worker, "update_all_instruments", record_update)
+    monkeypatch.setattr(worker, "update_all_instruments", start_an_endless_update)
     monkeypatch.setattr("app.market_data.jobs.sleep", let_two_minutes_pass)
 
     async with anyio.create_task_group() as task_group:

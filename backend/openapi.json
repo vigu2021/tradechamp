@@ -425,6 +425,10 @@
             "title": "Is Ready",
             "type": "boolean"
           },
+          "is_trading": {
+            "title": "Is Trading",
+            "type": "boolean"
+          },
           "loaded_percent": {
             "title": "Loaded Percent",
             "type": "integer"
@@ -475,6 +479,7 @@
           "quote_asset",
           "market",
           "is_ready",
+          "is_trading",
           "oldest_open_time",
           "newest_open_time",
           "status",

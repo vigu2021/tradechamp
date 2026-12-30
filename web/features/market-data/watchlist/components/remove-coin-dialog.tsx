@@ -21,9 +21,9 @@ export function RemoveCoinDialog({ coin, onClose }: RemoveCoinDialogProps) {
       <div className="p-5">
         <h2 className="mb-2 text-lg font-semibold">Remove {name}?</h2>
         <p className="text-soft">
-          {coin.status === "not_trading"
-            ? `Binance doesn't trade ${name} right now. If you remove it, you can't add it back unless Binance trades it again.`
-            : "Its history is kept."}
+          {coin.isTrading
+            ? "Its history is kept."
+            : `Binance doesn't trade ${name} right now. If you remove it, you can't add it back unless Binance trades it again.`}
         </p>
         <p role="alert" className="mt-3 text-error empty:hidden">
           {remove.error && watchlistErrorMessage(remove.error)}

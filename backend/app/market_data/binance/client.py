@@ -174,10 +174,7 @@ def _read_answer[Answer: BaseModel](response: httpx2.Response, answer_model: typ
 
 
 def _refusal_code(response: httpx2.Response) -> int | None:
-    """Binance's own error code. None for a normal answer, or a refusal from a server in front of Binance."""
-    if response.is_success:
-        return None
-
+    """Binance's own error code. None if a server in front of Binance refused."""
     try:
         return Refusal.model_validate_json(response.content).code
     except ValidationError:

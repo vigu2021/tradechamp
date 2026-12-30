@@ -50,6 +50,12 @@ function useRefreshWatchlist() {
   const queryClient = useQueryClient();
 
   return (_nothing: unknown, error: Error | null) => {
+    // The chart remembers its own list, which would show a coin that is loading again. Its page isn't open now, and
+    // only "all" asks for a list no open page uses.
+    void queryClient.invalidateQueries({
+      queryKey: marketDataKeys.instruments,
+      refetchType: "all",
+    });
     // Also after an error: the change can be saved while its answer got lost.
     const refreshed = queryClient.invalidateQueries({
       queryKey: marketDataKeys.watchlist,

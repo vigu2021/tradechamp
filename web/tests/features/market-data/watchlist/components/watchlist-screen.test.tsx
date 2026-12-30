@@ -42,6 +42,7 @@ let savedCoins: WatchedInstrument[];
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  HTMLElement.prototype.scrollTo = vi.fn();
   HTMLDialogElement.prototype.showModal = function showModal() {
     this.open = true;
   };
@@ -104,10 +105,15 @@ describe("the list", () => {
     expect(button("Add coin")).toBeTruthy();
   });
 
-  it("says so when it doesn't load, until it does", async () => {
-    vi.mocked(listWatchlist).mockRejectedValueOnce(apiError(403, "forbidden"));
+  it("says so when it doesn't load, until you try again", async () => {
+    vi.mocked(listWatchlist).mockRejectedValueOnce(
+      apiError(500, "internal_error"),
+    );
     await openPage();
-    expect(screen.getByRole("alert").textContent).not.toBe("");
+    await wait(ONE_REFRESH_MS);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Something went wrong. Request ID: req-1",
+    );
     expect(screen.queryByText("No coins yet.")).toBeNull();
 
     await click("Try again");
@@ -193,6 +199,28 @@ describe("adding a coin", () => {
     expect(button("Added SOLV/USDT Spot")).toBeTruthy();
   });
 
+  it("counts as pending until the list shows it", async () => {
+    await openSearch("solv");
+    const refreshed = Promise.withResolvers<WatchedInstrument[]>();
+    vi.mocked(listWatchlist).mockReturnValueOnce(refreshed.promise);
+
+    await click("Add SOLV/USDT Spot");
+    expect(button("Add SOLV/USDT Spot").disabled).toBe(true);
+
+    refreshed.resolve(savedCoins);
+    await wait(0);
+    expect(button("Added SOLV/USDT Spot").disabled).toBe(true);
+  });
+
+  it("goes back to the top of the results for a new search", async () => {
+    await openSearch("s");
+    vi.mocked(HTMLElement.prototype.scrollTo).mockClear();
+
+    await search("so");
+
+    expect(HTMLElement.prototype.scrollTo).toHaveBeenCalledWith({ top: 0 });
+  });
+
   it("says at once that it didn't work, even while the refresh hangs", async () => {
     await openSearch("btc");
     savedCoins = [];
@@ -268,7 +296,7 @@ describe("removing a coin", () => {
   });
 
   it("warns that a coin Binance doesn't trade can't be added back", async () => {
-    savedCoins = [{ ...sol, status: "not_trading" }];
+    savedCoins = [{ ...sol, isTrading: false, status: "not_updating" }];
     await openPage();
 
     await click("Remove SOL/USDT Spot");
@@ -278,6 +306,20 @@ describe("removing a coin", () => {
         "Binance doesn't trade SOL/USDT Spot right now. If you remove it, you can't add it back unless Binance trades it again.",
       ),
     ).toBeTruthy();
+  });
+
+  it("stops asking once the coin is gone, also if it comes back", async () => {
+    await openPage();
+    await click("Remove SOL/USDT Spot");
+
+    savedCoins = [btc];
+    await wait(ONE_REFRESH_MS);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    savedCoins = [btc, sol];
+    await wait(ONE_REFRESH_MS);
+    expect(screen.getByText("SOL/USDT")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("says when it didn't work, and stays open to try again", async () => {

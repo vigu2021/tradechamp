@@ -100,7 +100,7 @@ class WatchedInstrument:
     """An instrument on the watchlist, and how its updates are going.
 
     `loaded_percent` is how much of the time from its first candle to now has candles. It is 0 without candles, and never
-    100, since the newest minutes are always missing.
+    100, since the newest minutes are always missing. `is_trading` is what the worker last saw at Binance.
     """
 
     id: int
@@ -109,6 +109,7 @@ class WatchedInstrument:
     quote_asset: str
     market: Market
     is_ready: bool
+    is_trading: bool
     oldest_open_time: UtcDateTime | None
     newest_open_time: UtcDateTime | None
     status: WatchStatus
