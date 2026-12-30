@@ -1,5 +1,5 @@
-import { MessagePage } from "@/components/layout/message-page";
+import { ChartLoading } from "@/features/market-data/chart/components/chart-loading";
 
-export default function ChartLoading() {
-  return <MessagePage>Loading...</MessagePage>;
+export default function ChartPageLoading() {
+  return <ChartLoading />;
 }

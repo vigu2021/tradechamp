@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { SiteHeader } from "@/components/layout/site-header";
 
-/** A whole page with only a short message, such as "Loading...". */
+/** A whole page with only a short message, such as an error. */
 export function MessagePage({ children }: { children: ReactNode }) {
   return (
     <>

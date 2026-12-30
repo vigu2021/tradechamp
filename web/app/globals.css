@@ -23,6 +23,29 @@
 
   --font-sans: var(--font-hanken-grotesk), "Helvetica Neue", Arial, sans-serif;
 
+  --animate-appear: appear 200ms 300ms both;
+  --animate-draw-line: draw-line 1.8s ease-out infinite both;
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes draw-line {
+    from {
+      transform: scaleX(0);
+    }
+    40%,
+    75% {
+      transform: none;
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+
   /* 1100px: from here the login and signup pages show the graph next to the form. In rem, like Tailwind's own breakpoints,
      because it sorts them by unit first. */
   --breakpoint-wide: 68.75rem;

@@ -1,5 +1,13 @@
-import { MessagePage } from "@/components/layout/message-page";
+import { LoadingMark } from "@/components/layout/loading-mark";
+import { SiteHeader } from "@/components/layout/site-header";
 
 export default function HomeLoading() {
-  return <MessagePage>Loading...</MessagePage>;
+  return (
+    <div className="flex h-dvh flex-col">
+      <SiteHeader />
+      <main className="grid flex-1 place-items-center">
+        <LoadingMark />
+      </main>
+    </div>
+  );
 }
