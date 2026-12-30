@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 
 import { TryAgainButton } from "@/components/buttons/try-again-button";
+import { LoadingMark } from "@/components/layout/loading-mark";
 import { CenteredMessage } from "@/features/market-data/chart/components/centered-message";
 import type { CandleChart } from "@/features/market-data/chart/engine/candle-chart";
 import { useChartValue } from "@/features/market-data/chart/hooks";
@@ -61,7 +62,7 @@ export function ChartStatus({
       <output
         className={`pointer-events-none absolute inset-0 z-10 grid place-items-center bg-page/70 transition-opacity ${status === "loading" ? "opacity-100 delay-300" : "opacity-0"}`}
       >
-        {status === "loading" && "Loading..."}
+        {status === "loading" && <LoadingMark />}
       </output>
       <output className="pointer-events-none absolute right-32 bottom-(--free-strip) left-3 z-10 flex flex-col items-start gap-1.5 text-xs md:text-sm">
         {isOldestVisible && (

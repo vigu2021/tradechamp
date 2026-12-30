@@ -11,6 +11,7 @@ import {
   writeAddress,
 } from "@/features/market-data/chart/chart-address";
 import { CenteredMessage } from "@/features/market-data/chart/components/centered-message";
+import { ChartLoading } from "@/features/market-data/chart/components/chart-loading";
 import { InstrumentPicker } from "@/features/market-data/chart/components/instrument-picker";
 import { OpenChart } from "@/features/market-data/chart/components/open-chart";
 import { useChartSearch } from "@/features/market-data/chart/hooks";
@@ -31,17 +32,14 @@ export function ChartScreen() {
       />
     );
   }
+  if (!instruments.isError) {
+    return <ChartLoading />;
+  }
   return (
     <main className="relative h-dvh">
       <CenteredMessage>
-        {instruments.isError ? (
-          <>
-            <span role="alert">{generalErrorMessage(instruments.error)}</span>
-            <TryAgainButton onClick={() => void instruments.refetch()} />
-          </>
-        ) : (
-          "Loading..."
-        )}
+        <span role="alert">{generalErrorMessage(instruments.error)}</span>
+        <TryAgainButton onClick={() => void instruments.refetch()} />
       </CenteredMessage>
     </main>
   );

@@ -102,7 +102,7 @@ describe("what it says", () => {
     await openPage("/chart?coin=NOPE&market=spot");
     expect(screen.getByText("We don't have this coin.")).toBeTruthy();
 
-    await click("ETH/USDT");
+    await click("ETH/USDT Spot");
 
     expect(screen.getByRole("heading", { name: /ETH\/USDT/ })).toBeTruthy();
     expect(window.location.search).toContain("coin=ETHUSDT");
@@ -111,7 +111,7 @@ describe("what it says", () => {
   it("about a coin we don't have, and keeps the timeframe for the next one", async () => {
     await openPage("/chart?coin=NOPE&market=spot&timeframe=1d");
 
-    await click("ETH/USDT");
+    await click("ETH/USDT Spot");
 
     expect(window.location.search).toContain("timeframe=1d");
   });
@@ -128,7 +128,7 @@ describe("what it says", () => {
     const newCoin = { ...eth, history: null, lastPrice: null };
     await openPage("/chart", [btc, newCoin]);
     await press("/");
-    await click("ETH/USDT", screen.getByRole("dialog"));
+    await click("ETH/USDT Spot", screen.getByRole("dialog"));
     expect(document.title).toBe("ETH/USDT");
     expect(readValues()).toBe("No candles");
 
@@ -295,34 +295,6 @@ describe("using it", () => {
     expect(screen.getByRole("heading", { name: /ETH\/USDT/ })).toBeTruthy();
   });
 
-  it("finds a coin that is only in the other market", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=perp", [btcPerp, eth]);
-    await press("/");
-    const list = within(screen.getByRole("dialog"));
-
-    fireEvent.change(list.getByRole("searchbox"), { target: { value: "eth" } });
-    expect(list.getByRole("button", { name: "ETH/USDT Spot" })).toBeTruthy();
-    fireEvent.submit(list.getByRole("searchbox"));
-    await wait(0);
-
-    expect(window.location.search).toContain("coin=ETHUSDT&market=spot");
-  });
-
-  it("finds a coin in both markets, the open one first", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=perp", [btc, btcPerp]);
-    await press("/");
-    const list = within(screen.getByRole("dialog"));
-    const coins = () =>
-      list
-        .getAllByRole("button", { name: /BTC/ })
-        .map((coin) => coin.textContent);
-    expect(coins()).toEqual(["BTC/USDT"]);
-
-    fireEvent.change(list.getByRole("searchbox"), { target: { value: "btc" } });
-
-    expect(coins()).toEqual(["BTC/USDT Futures", "BTC/USDT Spot"]);
-  });
-
   it("shows the notice and link TradingView's licence asks for", async () => {
     await openPage("/chart");
     await press("/");
@@ -335,12 +307,17 @@ describe("using it", () => {
     );
   });
 
-  it("lists futures apart from spot", async () => {
-    await openPage("/chart");
+  it("lists a coin once for each market it is in", async () => {
+    await openPage("/chart", [btc, btcPerp]);
     await press("/");
+    const list = screen.getByRole("dialog");
+    const coins = within(list).getAllByRole("button", { name: /BTC/ });
+    expect(coins.map((coin) => coin.textContent)).toEqual([
+      "BTC/USDT Spot",
+      "BTC/USDT Futures",
+    ]);
 
-    await click("Futures");
-    await click("BTC/USDT", screen.getByRole("dialog"));
+    await click("BTC/USDT Futures", list);
 
     expect(window.location.search).toContain("market=perp");
   });
@@ -458,7 +435,7 @@ describe("using it", () => {
     expect(window.history.length).toBe(stepsBefore + 1);
 
     await press("/");
-    await click("ETH/USDT", screen.getByRole("dialog"));
+    await click("ETH/USDT Spot", screen.getByRole("dialog"));
     expect(window.history.length).toBe(stepsBefore + 2);
   });
 
@@ -485,7 +462,7 @@ describe("using it", () => {
     });
     await openPage("/chart?coin=BTCUSDT&market=spot", [btc, newCoin]);
     await press("/");
-    await click("NEW/USDT", screen.getByRole("dialog"));
+    await click("NEW/USDT Spot", screen.getByRole("dialog"));
     const newCoinAddress = window.location.search;
     goToAddress("/chart?coin=BTCUSDT&market=spot&timeframe=1h");
     await wait(REST_MS);
@@ -740,7 +717,7 @@ async function pressReset(): Promise<void> {
 
 async function chooseEth(): Promise<void> {
   await press("/");
-  await click("ETH/USDT", screen.getByRole("dialog"));
+  await click("ETH/USDT Spot", screen.getByRole("dialog"));
 }
 
 async function goTo(day: string): Promise<void> {

@@ -36,6 +36,16 @@ describe("the code follows the structure rules", () => {
     expect(brokenRules(path, read(path))).toEqual([]);
   });
 
+  it("has a loading.tsx beside each protected page, or the dev server warns that the page may load slowly", () => {
+    expect(
+      everyFile.filter(
+        (path) =>
+          PROTECTED_PAGE.test(path) &&
+          !everyFile.includes(posix.join(posix.dirname(path), "loading.tsx")),
+      ),
+    ).toEqual([]);
+  });
+
   it("switches no check off", () => {
     expect(
       everyFile.filter((path) => SWITCHED_OFF_CHECK.test(read(path))),
