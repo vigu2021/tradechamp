@@ -1,5 +1,8 @@
 /** History is asked for in fixed blocks counted from 1970, so scrolling and jumping share the same requests. */
-import { MINUTE_MS, TIMEFRAME_RULES } from "@/features/market-data/timeframes";
+import {
+  MINUTE_MS,
+  TIMEFRAME_RULES,
+} from "@/features/market-data/chart/timeframes";
 import type { Candle, History } from "@/features/market-data/types";
 import type { Timeframe } from "@/lib/api/generated";
 

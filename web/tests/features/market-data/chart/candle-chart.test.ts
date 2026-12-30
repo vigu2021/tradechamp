@@ -10,7 +10,7 @@ import {
   MINUTE_MS,
   TIMEFRAME_RULES,
   TIMEFRAMES,
-} from "@/features/market-data/timeframes";
+} from "@/features/market-data/chart/timeframes";
 import type { Candle, Instrument } from "@/features/market-data/types";
 import { makeQueryClient } from "@/lib/query-client";
 import {

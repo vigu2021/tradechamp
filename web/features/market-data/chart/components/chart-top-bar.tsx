@@ -4,12 +4,12 @@ import Link from "next/link";
 
 import { LogoMark } from "@/components/layout/logo-mark";
 import type { CandleChart } from "@/features/market-data/chart/candle-chart";
+import { TimeframeButtons } from "@/features/market-data/chart/components/timeframe-buttons";
+import { useChartValue } from "@/features/market-data/chart/hooks";
 import {
   formatChange,
   formatExactPrice,
 } from "@/features/market-data/chart/price-format";
-import { TimeframeButtons } from "@/features/market-data/components/timeframe-buttons";
-import { useChartValue } from "@/features/market-data/hooks";
 import {
   MARKET_NAMES,
   pairName,

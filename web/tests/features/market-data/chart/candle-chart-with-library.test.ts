@@ -6,7 +6,10 @@ import {
   type ChartView,
 } from "@/features/market-data/chart/candle-chart";
 import { ChartCanvas } from "@/features/market-data/chart/chart-canvas";
-import { MINUTE_MS, TIMEFRAME_RULES } from "@/features/market-data/timeframes";
+import {
+  MINUTE_MS,
+  TIMEFRAME_RULES,
+} from "@/features/market-data/chart/timeframes";
 import type { Instrument } from "@/features/market-data/types";
 import { makeQueryClient } from "@/lib/query-client";
 import {

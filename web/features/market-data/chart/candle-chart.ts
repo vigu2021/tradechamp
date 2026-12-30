@@ -19,7 +19,7 @@ import {
   decimalsIn,
   mostDecimalsIn,
 } from "@/features/market-data/chart/price-format";
-import { TIMEFRAME_RULES } from "@/features/market-data/timeframes";
+import { TIMEFRAME_RULES } from "@/features/market-data/chart/timeframes";
 import type { Candle, History, Instrument } from "@/features/market-data/types";
 import type { Timeframe } from "@/lib/api/generated";
 

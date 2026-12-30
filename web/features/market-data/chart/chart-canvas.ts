@@ -20,7 +20,7 @@ import {
 } from "@/features/market-data/chart/local-time-scale";
 import { axisPriceFormat } from "@/features/market-data/chart/price-format";
 import { formatCandleTime } from "@/features/market-data/chart/time-format";
-import { TIMEFRAME_RULES } from "@/features/market-data/timeframes";
+import { TIMEFRAME_RULES } from "@/features/market-data/chart/timeframes";
 import type { Candle } from "@/features/market-data/types";
 import type { Timeframe } from "@/lib/api/generated";
 

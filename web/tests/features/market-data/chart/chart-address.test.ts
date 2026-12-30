@@ -6,7 +6,7 @@ import {
   lastChartAddress,
   readAddress,
   writeAddress,
-} from "@/features/market-data/chart-address";
+} from "@/features/market-data/chart/chart-address";
 import { instrument } from "@/tests/features/market-data/builders";
 
 const btc = instrument();

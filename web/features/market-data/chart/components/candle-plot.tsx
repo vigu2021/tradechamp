@@ -3,14 +3,14 @@
 import type { MouseEvent, RefObject } from "react";
 
 import type { CandleChart } from "@/features/market-data/chart/candle-chart";
+import type { MenuPlace } from "@/features/market-data/chart/components/chart-menu";
+import { useChartValue } from "@/features/market-data/chart/hooks";
 import {
   formatChange,
   formatExactPrice,
   formatVolume,
 } from "@/features/market-data/chart/price-format";
 import { formatCandleTime } from "@/features/market-data/chart/time-format";
-import type { MenuPlace } from "@/features/market-data/components/chart-menu";
-import { useChartValue } from "@/features/market-data/hooks";
 import type { Candle, Instrument } from "@/features/market-data/types";
 import type { Timeframe } from "@/lib/api/generated";
 

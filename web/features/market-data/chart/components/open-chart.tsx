@@ -3,30 +3,33 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { ChartView } from "@/features/market-data/chart/candle-chart";
-import { goToPeriod } from "@/features/market-data/chart/go-to-period";
-import { formatExactPrice } from "@/features/market-data/chart/price-format";
 import {
   type ChartTarget,
   currentSearch,
   writeAddress,
-} from "@/features/market-data/chart-address";
-import { CandlePlot } from "@/features/market-data/components/candle-plot";
-import { CandleReadout } from "@/features/market-data/components/candle-readout";
+} from "@/features/market-data/chart/chart-address";
+import { CandlePlot } from "@/features/market-data/chart/components/candle-plot";
+import { CandleReadout } from "@/features/market-data/chart/components/candle-readout";
 import {
   ChartMenu,
   type MenuPlace,
-} from "@/features/market-data/components/chart-menu";
-import { ChartStatus } from "@/features/market-data/components/chart-status";
-import { ChartTopBar } from "@/features/market-data/components/chart-top-bar";
+} from "@/features/market-data/chart/components/chart-menu";
+import { ChartStatus } from "@/features/market-data/chart/components/chart-status";
+import { ChartTopBar } from "@/features/market-data/chart/components/chart-top-bar";
 import {
   type ChosenDays,
   GoToDialog,
-} from "@/features/market-data/components/go-to-dialog";
-import { InstrumentPicker } from "@/features/market-data/components/instrument-picker";
-import { TimeframeButtons } from "@/features/market-data/components/timeframe-buttons";
-import { useCandleChart, useChartValue } from "@/features/market-data/hooks";
+} from "@/features/market-data/chart/components/go-to-dialog";
+import { InstrumentPicker } from "@/features/market-data/chart/components/instrument-picker";
+import { TimeframeButtons } from "@/features/market-data/chart/components/timeframe-buttons";
+import { goToPeriod } from "@/features/market-data/chart/go-to-period";
+import {
+  useCandleChart,
+  useChartValue,
+} from "@/features/market-data/chart/hooks";
+import { formatExactPrice } from "@/features/market-data/chart/price-format";
+import { TIMEFRAMES } from "@/features/market-data/chart/timeframes";
 import { fullName, pairName } from "@/features/market-data/instrument-names";
-import { TIMEFRAMES } from "@/features/market-data/timeframes";
 import type { Instrument } from "@/features/market-data/types";
 import type { Timeframe } from "@/lib/api/generated";
 

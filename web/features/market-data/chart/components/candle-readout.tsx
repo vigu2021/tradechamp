@@ -1,13 +1,13 @@
 "use client";
 
 import type { CandleChart } from "@/features/market-data/chart/candle-chart";
+import { useChartValue } from "@/features/market-data/chart/hooks";
 import {
   formatChange,
   formatExactPrice,
   formatVolume,
 } from "@/features/market-data/chart/price-format";
 import { formatCandleTime } from "@/features/market-data/chart/time-format";
-import { useChartValue } from "@/features/market-data/hooks";
 import type { Timeframe } from "@/lib/api/generated";
 
 type CandleReadoutProps = { chart: CandleChart | null; timeframe: Timeframe };

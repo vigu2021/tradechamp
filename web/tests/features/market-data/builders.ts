@@ -1,4 +1,4 @@
-import { TIMEFRAME_RULES } from "@/features/market-data/timeframes";
+import { TIMEFRAME_RULES } from "@/features/market-data/chart/timeframes";
 import type { Candle, Instrument } from "@/features/market-data/types";
 import type { CandleResponse, Timeframe } from "@/lib/api/generated";
 

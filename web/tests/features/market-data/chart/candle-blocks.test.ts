@@ -14,7 +14,7 @@ import {
   MINUTE_MS,
   TIMEFRAME_RULES,
   TIMEFRAMES,
-} from "@/features/market-data/timeframes";
+} from "@/features/market-data/chart/timeframes";
 import { candle } from "@/tests/features/market-data/builders";
 
 const HOUR = 60 * MINUTE_MS;

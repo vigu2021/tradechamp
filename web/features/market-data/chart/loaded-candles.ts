@@ -17,8 +17,11 @@ import {
   withNewestCandles,
 } from "@/features/market-data/chart/candle-blocks";
 import type { VisibleRange } from "@/features/market-data/chart/chart-canvas";
+import {
+  MINUTE_MS,
+  TIMEFRAME_RULES,
+} from "@/features/market-data/chart/timeframes";
 import { marketDataKeys } from "@/features/market-data/query-keys";
-import { MINUTE_MS, TIMEFRAME_RULES } from "@/features/market-data/timeframes";
 import type { Candle, History, Instrument } from "@/features/market-data/types";
 import type { Timeframe } from "@/lib/api/generated";
 

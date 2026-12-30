@@ -1,4 +1,4 @@
-import { MINUTE_MS } from "@/features/market-data/timeframes";
+import { MINUTE_MS } from "@/features/market-data/chart/timeframes";
 import type { Instrument } from "@/features/market-data/types";
 import { Market, Timeframe } from "@/lib/api/generated";
 

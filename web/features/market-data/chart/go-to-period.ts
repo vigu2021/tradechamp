@@ -1,5 +1,5 @@
 import { startOfDay } from "@/features/market-data/chart/time-format";
-import { timeframeThatFits } from "@/features/market-data/timeframes";
+import { timeframeThatFits } from "@/features/market-data/chart/timeframes";
 import type { Timeframe } from "@/lib/api/generated";
 
 const DAY_AND_A_HALF_MS = 36 * 60 * 60_000;

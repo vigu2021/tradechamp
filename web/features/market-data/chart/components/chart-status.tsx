@@ -4,9 +4,9 @@ import type { ReactNode } from "react";
 
 import { TryAgainButton } from "@/components/buttons/try-again-button";
 import type { CandleChart } from "@/features/market-data/chart/candle-chart";
+import { CenteredMessage } from "@/features/market-data/chart/components/centered-message";
+import { useChartValue } from "@/features/market-data/chart/hooks";
 import { formatDay } from "@/features/market-data/chart/time-format";
-import { CenteredMessage } from "@/features/market-data/components/centered-message";
-import { useChartValue } from "@/features/market-data/hooks";
 import { pairName } from "@/features/market-data/instrument-names";
 import type { Instrument } from "@/features/market-data/types";
 import { generalErrorMessage } from "@/lib/api/error-messages";

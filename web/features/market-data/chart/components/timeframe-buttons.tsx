@@ -1,4 +1,4 @@
-import { TIMEFRAMES } from "@/features/market-data/timeframes";
+import { TIMEFRAMES } from "@/features/market-data/chart/timeframes";
 import type { Timeframe } from "@/lib/api/generated";
 
 type TimeframeButtonsProps = {

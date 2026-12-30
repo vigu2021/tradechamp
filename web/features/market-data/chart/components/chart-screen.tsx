@@ -9,11 +9,12 @@ import {
   lastChartAddress,
   readAddress,
   writeAddress,
-} from "@/features/market-data/chart-address";
-import { CenteredMessage } from "@/features/market-data/components/centered-message";
-import { InstrumentPicker } from "@/features/market-data/components/instrument-picker";
-import { OpenChart } from "@/features/market-data/components/open-chart";
-import { useChartSearch, useInstruments } from "@/features/market-data/hooks";
+} from "@/features/market-data/chart/chart-address";
+import { CenteredMessage } from "@/features/market-data/chart/components/centered-message";
+import { InstrumentPicker } from "@/features/market-data/chart/components/instrument-picker";
+import { OpenChart } from "@/features/market-data/chart/components/open-chart";
+import { useChartSearch } from "@/features/market-data/chart/hooks";
+import { useInstruments } from "@/features/market-data/hooks";
 import type { Instrument } from "@/features/market-data/types";
 import { generalErrorMessage } from "@/lib/api/error-messages";
 

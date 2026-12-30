@@ -9,8 +9,11 @@ import { useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listCandles, listInstruments } from "@/features/market-data/api";
-import { ChartScreen } from "@/features/market-data/components/chart-screen";
-import { MINUTE_MS, TIMEFRAME_RULES } from "@/features/market-data/timeframes";
+import { ChartScreen } from "@/features/market-data/chart/components/chart-screen";
+import {
+  MINUTE_MS,
+  TIMEFRAME_RULES,
+} from "@/features/market-data/chart/timeframes";
 import type { Instrument } from "@/features/market-data/types";
 import { API_UNAVAILABLE_MESSAGE } from "@/lib/api/error-messages";
 import {
