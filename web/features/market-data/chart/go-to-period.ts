@@ -24,8 +24,12 @@ export function goToPeriod(
     return period;
   }
 
-  const periodMs = period.rightEdgeTime - period.leftEdgeTime;
-  const fittingTimeframe = timeframeThatFits(timeframe, periodMs, chartWidth);
+  const fittingTimeframe = timeframeThatFits(
+    timeframe,
+    period.leftEdgeTime,
+    period.rightEdgeTime,
+    chartWidth,
+  );
   // The same dates again, since on 1d they are UTC days.
   return periodOn(fittingTimeframe, fromDay, toDay);
 }

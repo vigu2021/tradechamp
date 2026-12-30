@@ -21,7 +21,7 @@ import {
   decimalsIn,
   mostDecimalsIn,
 } from "@/features/market-data/chart/price-format";
-import { TIMEFRAME_RULES } from "@/features/market-data/chart/timeframes";
+import { candleCountIn } from "@/features/market-data/chart/timeframes";
 import type { Candle, History, Instrument } from "@/features/market-data/types";
 import type { Timeframe } from "@/lib/api/generated";
 import { clamp } from "@/lib/clamp";
@@ -156,7 +156,7 @@ export class CandleChart {
       this.view?.instrument.id === view.instrument.id &&
       this.view.timeframe === view.timeframe &&
       this.place.leftEdgeTime ===
-        insideHistory(view.leftEdgeTime, this.view.history) &&
+        placeToRemember(view.leftEdgeTime, this.view.history) &&
       !view.rightEdgeTime &&
       !(view.canLeaveSpace && this.place.isFilledWithOlder) &&
       !view.hasNormalZoom &&
@@ -235,7 +235,7 @@ export class CandleChart {
     }
 
     const view = { instrument, timeframe, history };
-    const leftEdgeTime = insideHistory(chartView.leftEdgeTime, history);
+    const leftEdgeTime = placeToRemember(chartView.leftEdgeTime, history);
     this.place.startOver(leftEdgeTime);
     if (isOtherInstrument) {
       // The old picture stays until the new one is there, but its values aren't this coin's.
@@ -251,7 +251,7 @@ export class CandleChart {
       restingLeftEdgeTime: leftEdgeTime,
     });
 
-    const zoom = this.zoomFor(chartView, leftEdgeTime, earlierZoom);
+    const zoom = this.zoomFor(chartView, history, earlierZoom);
     let picture: { run: CandleRun; isFilledWithOlder: boolean };
     try {
       picture = await this.loadPicture(view, chartView, zoom);
@@ -347,12 +347,13 @@ export class CandleChart {
   /** Candles as wide as they are now, or the chosen period. */
   private zoomFor(
     { rightEdgeTime, timeframe, hasNormalZoom }: ChartView,
-    leftEdgeTime: number | null,
+    { oldestOpenTime }: History,
     earlierZoom: Zoom,
   ): Zoom {
+    const { leftEdgeTime } = this.place;
     if (leftEdgeTime !== null && rightEdgeTime) {
-      const { lengthMs } = TIMEFRAME_RULES[timeframe];
-      return { candleCount: (rightEdgeTime - leftEdgeTime) / lengthMs };
+      const start = Math.max(leftEdgeTime, oldestOpenTime);
+      return { candleCount: candleCountIn(start, rightEdgeTime, timeframe) };
     }
     const isFirstView = this.candles.length === 0;
     return isFirstView || hasNormalZoom
@@ -379,6 +380,7 @@ export class CandleChart {
       this.applyCanvasRules();
     }
     this.publishView();
+    this.keepCrosshairOnCandle();
     this.loadAhead();
     this.startRestTimer();
   }
@@ -481,15 +483,31 @@ export class CandleChart {
     }
   }
 
+  /** The library leaves the crosshair where it is on screen when the candles move under it. */
+  private keepCrosshairOnCandle(): void {
+    if (this.keyboardTime === null) {
+      return;
+    }
+
+    const { candleToRead } = this.snapshot;
+    if (candleToRead?.openTime === this.keyboardTime) {
+      this.canvas.pointAt(candleToRead);
+    } else {
+      this.clearKeyboardPoint();
+    }
+  }
+
   private pointAtNeighbour(step: -1 | 1): void {
     const { visibleRange } = this.canvas;
-    const startCandle = this.snapshot.candleToRead;
-    if (!this.loaded.isDrawn || !visibleRange || !startCandle) {
+    // On the way to a candle off the screen, the one to read isn't that one yet.
+    const startTime =
+      this.keyboardTime ?? this.snapshot.candleToRead?.openTime ?? null;
+    if (!this.loaded.isDrawn || !visibleRange || startTime === null) {
       return;
     }
 
     const index = clamp(
-      this.loaded.indexHolding(startCandle.openTime) + step,
+      this.loaded.indexHolding(startTime) + step,
       0,
       this.candles.length - 1,
     );
@@ -581,10 +599,10 @@ export class CandleChart {
   }
 }
 
-/** Null, for the newest candles, if the time is past them. */
-function insideHistory(time: number | null, history: History): number | null {
-  if (time === null || time > history.newestOpenTime) {
-    return null;
-  }
-  return Math.max(time, history.oldestOpenTime);
+/** Null, for the newest candles, if the time is past them. One before the history stays: the next coin may be older. */
+function placeToRemember(
+  time: number | null,
+  { newestOpenTime }: History,
+): number | null {
+  return time !== null && time > newestOpenTime ? null : time;
 }

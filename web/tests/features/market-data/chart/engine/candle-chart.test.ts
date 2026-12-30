@@ -86,6 +86,18 @@ describe("opening", () => {
     expect(canvas.edges.right).toBe(AUGUST + 5 * DAY - HOUR);
   });
 
+  it.each([
+    ["4h in Bangkok", "4h", "2024-08-04T17:00Z", "2024-08-08T17:00Z"],
+    ["1h in Kolkata", "1h", "2024-08-04T18:30Z", "2024-08-06T18:30Z"],
+  ] as const)("holds the last hour of a day that ends inside a candle, %s", async (_place, timeframe, from, to) => {
+    const rightEdgeTime = Date.parse(to);
+
+    await open({ timeframe, leftEdgeTime: Date.parse(from), rightEdgeTime });
+
+    expect(canvas.edges.left).toBe(startOfCandle(Date.parse(from), timeframe));
+    expect(canvas.edges.right).toBe(startOfCandle(rightEdgeTime, timeframe));
+  });
+
   it("never makes a candle wider than 60 pixels", async () => {
     await open({ leftEdgeTime: AUGUST, rightEdgeTime: AUGUST + 2 * HOUR });
 
@@ -184,6 +196,22 @@ describe("keeping the place", () => {
     await open({ timeframe: first, leftEdgeTime: chart.currentLeftEdgeTime });
     expect(chart.currentLeftEdgeTime).toBe(time);
     expect(canvas.edges.left).toBe(startOfCandle(time, first));
+  });
+
+  it("through a coin whose history starts later", async () => {
+    const youngCoin = instrument({
+      id: 4,
+      history: { oldestOpenTime: AUGUST + 90 * DAY, newestOpenTime: NEWEST },
+    });
+    await open({ leftEdgeTime: AUGUST });
+
+    await open({
+      instrument: youngCoin,
+      leftEdgeTime: chart.currentLeftEdgeTime,
+    });
+    await open({ leftEdgeTime: chart.currentLeftEdgeTime });
+
+    expect(canvas.edges.left).toBe(AUGUST);
   });
 
   it("keeps the candle width, but never thinner than the timeframe allows", async () => {
@@ -794,6 +822,33 @@ describe("reading candles", () => {
     expect(canvas.pointedCandle?.openTime).toBe(expected);
   });
 
+  it("keeps the crosshair on the chosen candle when zooming moves the candles", async () => {
+    await open();
+    await press("ArrowLeft");
+    // The library leaves it where it was on screen, which is another candle now.
+    canvas.pointedCandle = null;
+
+    await press("-");
+
+    expect(canvas.pointedCandle).toEqual(chart.getSnapshot().candleToRead);
+    expect(canvas.pointedCandle).toMatchObject({
+      openTime: hourOf(NEWEST) - HOUR,
+    });
+  });
+
+  it("lets go of the chosen candle once it is off the screen", async () => {
+    await open({ leftEdgeTime: AUGUST });
+    await press("ArrowLeft");
+
+    canvas.drag(300);
+    await settle();
+    canvas.drag(-300);
+    await settle();
+
+    expect(canvas.pointedCandle).toBeNull();
+    expect(chart.getSnapshot().candleToRead?.openTime).toBe(canvas.edges.right);
+  });
+
   it("moves the chart along when a step leaves the screen", async () => {
     await open({ leftEdgeTime: AUGUST });
     canvas.events.onPoint(AUGUST);
@@ -840,6 +895,29 @@ describe("reading candles", () => {
 
     await press(...Array<string>(30).fill("+"));
     expect(canvas.candleWidth).toBeCloseTo(60);
+  });
+
+  it("leaves little space after the newest candle when zooming in on it", async () => {
+    canvas.width = 300;
+    await open();
+
+    await press(...Array<string>(12).fill("+"));
+
+    // A quarter of the five candles that fit.
+    expect(canvas.candleWidth).toBeCloseTo(60);
+    expect(canvas.visibleRange?.to).toBeCloseTo(canvas.candles.length + 0.25);
+  });
+
+  it("zooms in on the candles, not on the empty space after them", async () => {
+    await open({
+      leftEdgeTime: hourOf(NEWEST) - 13 * HOUR,
+      canLeaveSpace: true,
+    });
+
+    await press(...Array<string>(6).fill("+"));
+
+    const { from, to } = canvas.visibleRange ?? { from: 0, to: 0 };
+    expect((canvas.candles.length - from) / (to - from)).toBeGreaterThan(0.5);
   });
 
   it("resets to the newest candles at the normal zoom", async () => {

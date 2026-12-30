@@ -8,6 +8,8 @@ import { TIMEFRAME_RULES } from "@/features/market-data/chart/timeframes";
 import { clamp } from "@/lib/clamp";
 
 const SPACE_AFTER_NEWEST = 5;
+/** With wide candles on a phone, all of that space would push the candles off the screen. */
+const MAX_SPACE_SHARE = 1 / 4;
 /** Correcting the place can change the price axis, and that the place again. Some places the library never allows. */
 const MAX_FITS = 3;
 
@@ -27,7 +29,7 @@ type PlacedCanvas = Pick<
 
 /** Where the chart belongs. Only a move by hand changes that: any other shift is the library's, and is corrected. */
 export class ChartPlace {
-  /** Null follows the newest candles. */
+  /** Null follows the newest candles. A time before the coin's history shows its first candle. */
   leftEdgeTime: number | null = null;
   /** Too few candles come after the left edge's time, so the newest ones are on screen until the chart is moved. */
   isFilledWithOlder = false;
@@ -167,8 +169,19 @@ export class ChartPlace {
       this.putBack({ candleCount: newScreen });
       return;
     }
-    // Following the newest, that end stays. Otherwise the middle does.
-    const share = this.isFollowingNewest ? 1 : 0.5;
+    const newestIndex = this.loaded.candles.length - 1;
+    if (this.isFollowingNewest) {
+      // That end stays, unless zooming in would leave mostly the space after it.
+      const to = Math.min(
+        visibleRange.to,
+        newestIndex + newScreen * MAX_SPACE_SHARE,
+      );
+      this.moveByHand({ from: to - newScreen, to });
+      return;
+    }
+    // The middle of the candles stays where it is, not that of the empty space after them.
+    const candlesEnd = Math.min(visibleRange.to, newestIndex + 0.5);
+    const share = (candlesEnd - visibleRange.from) / 2 / screen;
     const from = visibleRange.from + (screen - newScreen) * share;
     this.moveByHand({ from, to: from + newScreen });
   }
@@ -219,8 +232,7 @@ export class ChartPlace {
       const from = leftIndex - 0.5 + this.leftOffset;
       return { from, to: from + candleCount };
     }
-    // With wide candles on a phone, all of the space would push the candles off the screen.
-    const space = Math.min(SPACE_AFTER_NEWEST, candleCount / 4);
+    const space = Math.min(SPACE_AFTER_NEWEST, candleCount * MAX_SPACE_SHARE);
     const newestTo = this.loaded.candles.length - 1 + space;
     // A young coin's candles start at the left.
     const from = Math.max(-0.5, newestTo - candleCount);

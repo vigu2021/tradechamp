@@ -215,6 +215,32 @@ it("opens at the normal width after a gap that ends just before a block does", a
   expect(chart.currentLeftEdgeTime).toBe(MARCH);
 });
 
+it("steps once for every arrow key, also faster than the screen is drawn", async () => {
+  await open({ leftEdgeTime: MARCH });
+  await press("PageUp", 1);
+  const lastOnScreen = chart.getSnapshot().candleToRead?.openTime ?? 0;
+
+  for (let i = 0; i < 3; i++) {
+    chart.handleKey("ArrowRight");
+  }
+  await drawn(nextMicrotasks());
+
+  expect(chart.getSnapshot().candleToRead?.openTime).toBe(
+    lastOnScreen + 3 * HOUR,
+  );
+});
+
+it("keeps the left edge however often the window is resized", async () => {
+  await open({ leftEdgeTime: MARCH });
+  const { firstVisibleTime } = chart;
+
+  for (const width of [800, 500, 900, 450, 1000, 600]) {
+    await drawn(screen.resizeTo(width));
+
+    expect(chart.firstVisibleTime).toBe(firstVisibleTime);
+  }
+});
+
 describe("new candles", () => {
   it("leave a period alone that was opened while they were loading", async () => {
     await open({ timeframe: "1m" });
