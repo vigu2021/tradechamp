@@ -384,7 +384,7 @@ async def test_an_instrument_that_is_already_loading_is_not_started_again(
 
 
 async def test_two_updates_at_the_same_moment_load_an_instrument_once(
-    fake_binance: FakeBinance, worker: CandleWorker, new_instrument: Instrument
+    database_session: AsyncSession, fake_binance: FakeBinance, worker: CandleWorker, new_instrument: Instrument
 ) -> None:
     """Both ask about the market before either has started the load."""
     both_asked = anyio.Event()
@@ -400,10 +400,12 @@ async def test_two_updates_at_the_same_moment_load_an_instrument_once(
 
     fake_binance.before_answering = wait_until_both_asked
 
-    async with anyio.create_task_group() as task_group:
-        task_group.start_soon(worker.update_all_instruments)
-        task_group.start_soon(worker.update_instrument, new_instrument.id)
+    with anyio.fail_after(5):
+        async with anyio.create_task_group() as task_group:
+            task_group.start_soon(worker.update_all_instruments)
+            task_group.start_soon(worker.update_instrument, new_instrument.id)
 
+    assert await _saved_open_times(database_session, new_instrument) == _open_times(fake_binance)
     assert len(_start_times(fake_binance)) == len(set(_start_times(fake_binance)))
 
 
@@ -478,6 +480,21 @@ async def test_one_failing_market_does_not_stop_the_other(
     assert await _is_ready_and_problem(database_session, perp) == (True, None)
 
 
+async def test_a_failing_market_does_not_hide_that_an_instrument_stopped_trading(
+    database_session: AsyncSession, fake_binance: FakeBinance, worker: CandleWorker
+) -> None:
+    stopped_instrument = await add_usdt_instrument(database_session, "BTT", Market.SPOT, is_ready=False)
+    await worker.update_all_instruments()
+
+    def refuse(_request: httpx2.Request) -> None:
+        raise httpx2.ConnectError("refused")
+
+    fake_binance.before_answering = refuse
+    await worker.update_all_instruments()
+
+    assert await _is_ready_and_problem(database_session, stopped_instrument) == (False, LoadProblem.NOT_TRADING)
+
+
 async def test_an_event_starts_its_instrument_while_another_is_still_loading(
     fake_binance: FakeBinance,
     worker: CandleWorker,
@@ -495,6 +512,7 @@ async def test_an_event_starts_its_instrument_while_another_is_still_loading(
             stuck_instrument = await add_usdt_instrument(database_session, "BTC", Market.PERP, is_ready=False)
             added_instrument = await add_usdt_instrument(database_session, "TSLA", Market.PERP, is_ready=False)
         await announce_added_instrument(valkey_client, stuck_instrument.id)
+        await _wait_until(lambda: len(fake_binance.candle_requests()) == 2)
         await announce_added_instrument(valkey_client, added_instrument.id)
 
         await _wait_until_caught_up(turn_taking_session_factory, added_instrument)

@@ -109,7 +109,9 @@ class CandleWorker:
         except Exception:
             log.exception("market_update_failed", market=market)
             for instrument in idle_instruments:
-                await self._note_problem(instrument, LoadProblem.FAILED)
+                # Still the last thing Binance said about it, and the page warns before such a coin is removed.
+                if instrument.load_problem is not LoadProblem.NOT_TRADING:
+                    await self._note_problem(instrument, LoadProblem.FAILED)
             return
 
         trading_symbols = {trading_pair.symbol for trading_pair in trading_pairs}
