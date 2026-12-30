@@ -30,12 +30,11 @@ export async function listCandles(
   { instrumentId, timeframe, until, count }: CandlesRequest,
   signal: AbortSignal,
 ): Promise<Candle[]> {
-  const params: MarketDataListCandlesParams = {
+  const query = new URLSearchParams({
     timeframe,
     until: new Date(until).toISOString(),
-    count,
-  };
-  const query = new URLSearchParams({ ...params, count: String(count) });
+    count: String(count),
+  } satisfies Record<keyof MarketDataListCandlesParams, string>);
   const candles = await apiFetch<CandleResponse[]>(
     `/market-data/instruments/${instrumentId}/candles?${query}`,
     { signal },
