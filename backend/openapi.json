@@ -70,7 +70,6 @@
               "not_found",
               "origin_not_allowed",
               "service_unavailable",
-              "symbol_not_found",
               "symbol_not_trading",
               "too_many_attempts",
               "validation_error"
@@ -786,7 +785,7 @@
     },
     "/market-data/instruments": {
       "get": {
-        "description": "The active instruments, in the order they were added.",
+        "description": "The instruments that have caught up, in the order they were added.",
         "operationId": "market-data-list_instruments",
         "responses": {
           "200": {

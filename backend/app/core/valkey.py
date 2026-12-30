@@ -16,8 +16,9 @@ VALKEY_TIMEOUT_SECONDS: Final = 2
 log = structlog.get_logger()
 
 
-def create_valkey_client(valkey_url: SecretStr) -> Redis:
-    """Create the client. It connects on the first command.
+def create_valkey_client(valkey_url: SecretStr, *, read_timeout_seconds: float = VALKEY_TIMEOUT_SECONDS) -> Redis:
+    """Create the client. It connects on the first command. One that waits for something, as `BLPOP` does, needs a
+    `read_timeout_seconds` longer than that wait.
 
     Retries are off (the library's default is 10): with them, an outage would hang a request for
     about 20 s instead of answering 503 in about 2 s, and a retried write could be applied twice.
@@ -25,7 +26,7 @@ def create_valkey_client(valkey_url: SecretStr) -> Redis:
     return Redis.from_url(
         valkey_url.get_secret_value(),
         socket_connect_timeout=VALKEY_TIMEOUT_SECONDS,
-        socket_timeout=VALKEY_TIMEOUT_SECONDS,
+        socket_timeout=read_timeout_seconds,
         retry=Retry(NoBackoff(), retries=0),
         decode_responses=True,
     )

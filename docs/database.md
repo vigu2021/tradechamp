@@ -22,6 +22,8 @@ erDiagram
         text quote_asset "USDT, what the price is in"
         varchar market "spot | perp"
         boolean is_active "false once removed from the watchlist"
+        boolean is_ready "it has caught up since it was added, so the chart may show it"
+        varchar load_problem "not_trading | failed, or null when its last update worked"
         timestamptz created_at
     }
     candles {
@@ -49,6 +51,8 @@ An instrument is one thing you can trade, such as BTCUSDT on spot; its market is
 | `login_attempts:email_and_ip:<email_hash>:<ip>` | counter | recent login attempts for that email from that IP (not counted if any counter refused the attempt; cleared on success) | 15 minutes after the first attempt |
 | `login_attempts:email:<email_hash>` | counter | recent login attempts for that email from all IPs (not counted if any counter refused the attempt) | 15 minutes after the first attempt |
 | `signup_attempts:ip:<ip>` | counter | signup attempts from that IP, successful or not (counted before the password is hashed) | 1 hour after the first attempt |
+| `candle_worker:heartbeat` | string | `1`; without it, the candle worker isn't running | 2 minutes after the worker last renewed it, which it does every minute |
+| `candle_worker:added_instruments` | list | IDs of instruments just added, which the worker takes to load them at once | 2 minutes after the last one was added |
 
 `<token_hash>` is the SHA-256 of the cookie token: the raw token is never stored.
 

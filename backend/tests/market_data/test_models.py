@@ -88,6 +88,14 @@ async def test_postgres_refuses_a_malformed_instrument(
     assert raised.value.orig.diag.constraint_name == constraint_name
 
 
+async def test_postgres_refuses_an_unknown_problem(database_session: AsyncSession, instrument: Instrument) -> None:
+    with pytest.raises(DBAPIError) as raised:
+        await database_session.execute(text("UPDATE instruments SET load_problem = 'tired' WHERE id = :id"), {"id": instrument.id})
+
+    assert isinstance(raised.value.orig, psycopg.errors.CheckViolation)
+    assert raised.value.orig.diag.constraint_name == "instruments_loadproblem_check"
+
+
 @pytest.mark.usefixtures("instrument")
 async def test_postgres_refuses_a_duplicate_instrument(database_session: AsyncSession) -> None:
     with pytest.raises(DBAPIError) as raised:

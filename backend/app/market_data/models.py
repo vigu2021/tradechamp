@@ -3,7 +3,7 @@
 from decimal import Decimal
 from enum import StrEnum
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Identity, Numeric, Text, UniqueConstraint, func, true
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Identity, Numeric, Text, UniqueConstraint, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -13,6 +13,11 @@ from app.core.time import UtcDateTime
 class Market(StrEnum):
     SPOT = "spot"
     PERP = "perp"
+
+
+class LoadProblem(StrEnum):
+    NOT_TRADING = "not_trading"
+    FAILED = "failed"
 
 
 class Instrument(Base):
@@ -30,6 +35,10 @@ class Instrument(Base):
     quote_asset: Mapped[str] = mapped_column(Text)
     market: Mapped[Market]
     is_active: Mapped[bool] = mapped_column(server_default=true())
+    # It has caught up since it was added. That doesn't mean its newest candle is recent.
+    is_ready: Mapped[bool] = mapped_column(server_default=false())
+    # Why the last update didn't work, or None if it did.
+    load_problem: Mapped[LoadProblem | None]
     created_at: Mapped[UtcDateTime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
+import httpx2
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,6 +37,12 @@ def fake_binance() -> FakeBinance:
 
 
 @pytest.fixture
-async def binance_client(fake_binance: FakeBinance) -> AsyncIterator[BinanceClient]:
+async def binance_http_client(fake_binance: FakeBinance) -> AsyncIterator[httpx2.AsyncClient]:
     async with fake_binance.open_http_client() as http_client:
-        yield BinanceClient(http_client)
+        yield http_client
+
+
+@pytest.fixture
+def binance_client(binance_http_client: httpx2.AsyncClient) -> BinanceClient:
+    """Asks about spot."""
+    return BinanceClient(binance_http_client, Market.SPOT)

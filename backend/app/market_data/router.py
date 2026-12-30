@@ -26,8 +26,8 @@ router = APIRouter(
 
 @router.get("/instruments")
 async def list_instruments(database_session: DatabaseSession) -> list[InstrumentResponse]:
-    """The active instruments, in the order they were added."""
-    instruments = await service.list_active_instruments(database_session)
+    """The instruments that have caught up, in the order they were added."""
+    instruments = await service.list_ready_instruments(database_session)
     return [InstrumentResponse.model_validate(instrument) for instrument in instruments]
 
 
@@ -40,7 +40,7 @@ async def list_candles(
     candles_request: Annotated[CandlesRequest, Query()],
 ) -> list[CandleResponse]:
     """The last `count` candles as they were at `until`, oldest first. Times without any trades are left out."""
-    candles = await service.read_active_instrument_candles(
+    candles = await service.read_ready_instrument_candles(
         database_session,
         instrument_id,
         timeframe=candles_request.timeframe,

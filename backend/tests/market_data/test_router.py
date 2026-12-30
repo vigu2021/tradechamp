@@ -85,13 +85,14 @@ async def test_an_instrument_younger_than_a_day_has_no_price_24h_ago(
     assert listed_instrument["price_24h_ago"] is None
 
 
-async def test_the_list_keeps_the_order_and_leaves_out_inactive_instruments(
+async def test_the_list_keeps_the_order_and_leaves_out_instruments_the_chart_cannot_show(
     logged_in_client: httpx2.AsyncClient, database_session: AsyncSession
 ) -> None:
     """The first and last have no candles yet, and must not take the prices of the one that has."""
     first = await add_usdt_instrument(database_session, "BTC", Market.SPOT)
     perp = await add_usdt_instrument(database_session, "BTC", Market.PERP)
     inactive = await add_usdt_instrument(database_session, "DOGE", Market.SPOT)
+    await add_usdt_instrument(database_session, "SOL", Market.SPOT, is_ready=False)
     await add_usdt_instrument(database_session, "AAVE", Market.SPOT)
     inactive.is_active = False
     await save_candles(database_session, perp.id, [minute_candle(MIDNIGHT, price=100)])
@@ -151,15 +152,16 @@ async def test_prices_are_plain_text_without_trailing_zeros(
     }
 
 
-async def test_an_unknown_or_inactive_instrument_is_not_found(
-    logged_in_client: httpx2.AsyncClient, database_session: AsyncSession, instrument: Instrument
+@pytest.mark.parametrize("missing_column", ["is_active", "is_ready"])
+async def test_an_unknown_inactive_or_unready_instrument_is_not_found(
+    logged_in_client: httpx2.AsyncClient, database_session: AsyncSession, instrument: Instrument, missing_column: str
 ) -> None:
     unknown_id = instrument.id + 1
     assert_error(
         await logged_in_client.get(f"/market-data/instruments/{unknown_id}/candles", params=_candle_params()), 404, "instrument_not_found"
     )
 
-    instrument.is_active = False
+    setattr(instrument, missing_column, False)
     await database_session.commit()
 
     assert_error(await _get_candles(logged_in_client, instrument), 404, "instrument_not_found")
