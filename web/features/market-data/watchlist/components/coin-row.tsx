@@ -162,13 +162,11 @@ function HistoryBar({
       <div
         className={`absolute -inset-y-px min-w-1 rounded ${coin.isReady ? "bg-edge" : "bg-accent"} transition-[width] duration-500 motion-reduce:transition-none`}
         style={{ left: barLeft, width: `${width}%` }}
-      />
-      {coin.status === "not_trading" && (
-        <div
-          className="absolute -inset-y-1.5 w-0.75 -translate-x-full rounded-sm bg-error"
-          style={{ left: `${left + width}%` }}
-        />
-      )}
+      >
+        {coin.status === "not_trading" && (
+          <div className="absolute -inset-y-1.5 right-0 w-0.75 rounded-sm bg-error" />
+        )}
+      </div>
     </div>
   );
 }
