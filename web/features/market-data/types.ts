@@ -7,9 +7,7 @@ export type Instrument = {
   id: number;
   symbol: string;
   market: Market;
-  /** Null while it has no candles. */
   history: History | null;
-  /** The API's exact text. */
   lastPrice: string | null;
   price24hAgo: string | null;
 };
