@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, ApiUnavailableError } from "@/lib/api/errors";
@@ -40,10 +41,23 @@ describe("shouldRetry", () => {
 });
 
 describe("makeQueryClient", () => {
+  afterEach(() => onlineManager.setOnline(true));
+
   it("uses the retry rule for every query", () => {
     expect(makeQueryClient().getDefaultOptions().queries?.retry).toBe(
       shouldRetry,
     );
+  });
+
+  // `tests/features/auth/hooks.test.tsx` covers changes, such as a login.
+  it("runs a query at once while offline, instead of waiting", async () => {
+    onlineManager.setOnline(false);
+    const query = makeQueryClient().fetchQuery({
+      queryKey: ["anything"],
+      queryFn: () => Promise.reject(new TypeError("Failed to fetch")),
+    });
+
+    await expect(query).rejects.toThrow("Failed to fetch");
   });
 });
 

@@ -400,8 +400,6 @@ export class LoadedCandles {
       queryKey: marketDataKeys.candles(request, version),
       queryFn: ({ signal }) => listCandles(request, signal),
       staleTime: Number.POSITIVE_INFINITY,
-      // Fail when offline, instead of waiting without a word.
-      networkMode: "always",
     });
     await this.canvasSettled();
     return candles;

@@ -158,7 +158,7 @@ web/
 ├── lib/                # plumbing with no business rules, like the backend's app/core/
 │   ├── api/            #   apiFetch, apiSend, serverFetch, their errors, and the generated API types and schemas (generated/)
 │   ├── backend-url.ts  #   reads BACKEND_URL, and stops without it
-│   ├── query-client.ts #   the TanStack Query client and its retry rule
+│   ├── query-client.ts #   the TanStack Query client, its retry rule and what it does when offline
 │   └── session-cookie.ts # whether a visitor has a session cookie
 ├── tests/              # every Vitest test, mirroring the folders above
 │   ├── architecture/   #   rules about the code itself
@@ -177,7 +177,7 @@ Where things go:
 
 - **What goes in which folder**, and when code becomes shared: "By feature" in `CLAUDE.md`.
 - **Imports go one way.** `app/` may import everything; features import `lib/`, `components/` and `hooks/`, which never import `features/` or `app/`.
-- **Server data goes through TanStack Query.** A feature's hook calls its `api.ts` with the query's `signal`, so leaving a page cancels the call. Failed queries retry only when the failure may be temporary: no answer, a 500 or above without the error schema, or `service_unavailable`.
+- **Server data goes through TanStack Query.** A feature's hook calls its `api.ts` with the query's `signal`, so leaving a page cancels the call. Failed queries retry only when the failure may be temporary: no answer, a 500 or above without the error schema, or `service_unavailable`. When offline, everything fails at once instead of waiting for a connection. Both are set in `lib/query-client.ts`.
 - **Files:** kebab-case names, tests in `tests/` at the same path as the code (`tests/features/auth/components/logout-button.test.tsx`), newspaper order inside each file.
 
 ## Adding dependencies

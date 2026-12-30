@@ -13,6 +13,5 @@ export function useInstruments() {
     refetchInterval: REFRESH_MS,
     // A new object each time, even if nothing changed: that is what lets the chart try again after a failed update.
     structuralSharing: false,
-    networkMode: "always",
   });
 }
