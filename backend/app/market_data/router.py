@@ -38,10 +38,9 @@ async def list_candles(
     candles_request: Annotated[CandlesRequest, Query()],
 ) -> list[CandleResponse]:
     """The last `count` candles as they were at `until`, oldest first. Times without any trades are left out."""
-    instrument = await service.find_active_instrument(database_session, instrument_id)
-    candles = await service.read_candles(
+    candles = await service.read_active_instrument_candles(
         database_session,
-        instrument.id,
+        instrument_id,
         timeframe=candles_request.timeframe,
         until=to_utc(candles_request.until),
         max_count=candles_request.count,

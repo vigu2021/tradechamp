@@ -57,6 +57,14 @@ async def save_candles(database_session: AsyncSession, instrument_id: int, candl
     await crud.insert_candles_unless_they_exist(database_session, instrument_id, candles)
 
 
+async def read_active_instrument_candles(
+    database_session: AsyncSession, instrument_id: int, *, timeframe: Timeframe, until: UtcDateTime, max_count: int
+) -> list[TimeframeCandle]:
+    """`read_candles` for an instrument we follow. Raises `AppError(INSTRUMENT_NOT_FOUND)` for any other."""
+    instrument = await find_active_instrument(database_session, instrument_id)
+    return await read_candles(database_session, instrument.id, timeframe=timeframe, until=until, max_count=max_count)
+
+
 async def read_candles(
     database_session: AsyncSession, instrument_id: int, *, timeframe: Timeframe, until: UtcDateTime, max_count: int
 ) -> list[TimeframeCandle]:
