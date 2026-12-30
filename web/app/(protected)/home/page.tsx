@@ -1,6 +1,7 @@
 import { HomeScreen } from "@/features/auth/components/home-screen";
-import { ProtectedPage } from "@/features/auth/components/protected-page";
+import { requireUser } from "@/features/auth/current-user";
 
-export default function HomePage() {
-  return <ProtectedPage>{(user) => <HomeScreen user={user} />}</ProtectedPage>;
+export default async function HomePage() {
+  const user = await requireUser();
+  return <HomeScreen user={user} />;
 }

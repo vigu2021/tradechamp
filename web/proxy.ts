@@ -4,7 +4,7 @@ import { hasSessionCookie } from "@/lib/session-cookie";
 
 /**
  * Send a visitor with no session cookie to `/login`, before any page renders. Only a quick first check: it can't
- * tell a real cookie from a made-up one, so `ProtectedPage` still asks the API.
+ * tell a real cookie from a made-up one, so every protected page still calls `requireUser`.
  */
 export function proxy(request: NextRequest): NextResponse {
   return hasSessionCookie(request.cookies)

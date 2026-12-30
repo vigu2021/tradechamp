@@ -58,10 +58,10 @@ All three share `lib/api/request.ts`: a correlation ID, a 10 s timeout, and ever
 Every page is protected unless it's listed as public. Three checks, each stricter than the last:
 
 1. `proxy.ts` sends a visitor with no session cookie to `/login`. It's quick, but a made-up cookie passes it.
-2. `ProtectedPage` (`features/auth/components/protected-page.tsx`), which wraps the page, asks the backend whose cookie it is, with `getCurrentUser()`.
+2. The page calls `requireUser()` (`features/auth/current-user.ts`), which asks the backend whose cookie it is.
 3. The backend checks the cookie again on every call.
 
-**A new protected page** goes in `app/(protected)/` and is wrapped in `ProtectedPage`, which hands it the user (see the home page). It also shows "Loading..." and what went wrong, and keeps the Back button from bringing private content back after a logout. The folder doesn't protect anything, and a layout can't either: Next.js doesn't run it again when moving between its pages.
+**A new protected page** goes in `app/(protected)/` and starts with `await requireUser()`, which also returns the user (see the home page). The folder doesn't protect anything, and its `layout.tsx` can't either: Next.js doesn't run a layout again when moving between its pages. What the folder does give every page: "Loading..." (`loading.tsx`), a message with "Try again" when something fails (`error.tsx`), and private content that doesn't come back with the Back button after a logout (`layout.tsx`). The message can't say what failed on the server, because Next.js hides that in production: look in the web server's log.
 
 **A new public page** goes in `app/(public)/`, and its path is added to the `matcher` in `proxy.ts`.
 
@@ -80,8 +80,8 @@ Every page is dark. The colours have names in `app/globals.css`, which Tailwind 
 Shared pieces in `components/`, each in a folder named after its purpose:
 
 - `forms/`: `FormField` is a label, an input and one line under it for a hint, which an error replaces; `PasswordField` adds a Show button. `FormError` is the box for an error about the whole form, and `SubmitButton` shows that the form is being sent.
-- `buttons/`: `TryAgainButton`, and `ReloadButton` for a failure on the server, which only a new page can try again.
-- `layout/`: `SiteHeader` is the logo, plus the page's own links if it has any. `BackButtonGuard` hides private content after a logout.
+- `buttons/`: `TryAgainButton`, next to an error message.
+- `layout/`: `SiteHeader` is the logo, plus the page's own links if it has any. `BackButtonGuard` hides private content after a logout. `MessagePage` is a page with only a short message.
 - `dialogs/`: `Sheet` is a dialog that slides up from the bottom on a phone and hangs under the top bar on a laptop.
 - `icons/`: small drawings that go next to text.
 - `example-signal/`: the example trade on the landing, login and signup pages. Its prices are made up; it isn't the start of the real charts. `useExampleClock` counts the seconds, `momentAt` (`timeline.ts`) says what to show at that moment, and `ExampleChart` and `ExampleCaption` show it. The animation plays once, and not at all for visitors who asked their device for less motion.

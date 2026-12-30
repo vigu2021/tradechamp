@@ -18,7 +18,7 @@ export function generalErrorMessage(error: unknown): string {
 }
 
 /** For an error we have no wording for. The request ID finds it in the backend's logs. */
-export function unexpectedErrorMessage(requestId: string | null): string {
+function unexpectedErrorMessage(requestId: string | null): string {
   return requestId === null
     ? "Something went wrong."
     : `Something went wrong. Request ID: ${requestId}`;
