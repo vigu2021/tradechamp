@@ -169,20 +169,7 @@ export class ChartPlace {
       this.putBack({ candleCount: newScreen });
       return;
     }
-    const newestIndex = this.loaded.candles.length - 1;
-    if (this.isFollowingNewest) {
-      // That end stays, unless zooming in would leave mostly the space after it.
-      const to = Math.min(
-        visibleRange.to,
-        newestIndex + newScreen * MAX_SPACE_SHARE,
-      );
-      this.moveByHand({ from: to - newScreen, to });
-      return;
-    }
-    // The middle of the candles stays where it is, not that of the empty space after them.
-    const candlesEnd = Math.min(visibleRange.to, newestIndex + 0.5);
-    const share = (candlesEnd - visibleRange.from) / 2 / screen;
-    const from = visibleRange.from + (screen - newScreen) * share;
+    const from = this.leftAfterZoom(visibleRange, newScreen);
     this.moveByHand({ from, to: from + newScreen });
   }
 
@@ -218,6 +205,21 @@ export class ChartPlace {
     // Further away than that, it is still where the library put it.
     this.leftOffset = Math.abs(offset) <= 0.5 ? offset : this.leftOffset;
     this.placement = { zoom: this.currentZoom, fitsLeft: MAX_FITS };
+  }
+
+  private leftAfterZoom({ from, to }: VisibleRange, newScreen: number): number {
+    const screen = to - from;
+    const newestIndex = this.loaded.candles.length - 1;
+    const isMostlyEmpty = to - newestIndex > screen / 2;
+    if (isMostlyEmpty) {
+      // Zooming in stays at the candles on the left, and zooming out shows older ones.
+      return newScreen < screen ? from : to - newScreen;
+    }
+    if (this.isFollowingNewest) {
+      const maxSpace = newScreen * MAX_SPACE_SHARE;
+      return Math.min(to, newestIndex + maxSpace) - newScreen;
+    }
+    return from + (screen - newScreen) / 2;
   }
 
   private moveByHand(range: VisibleRange): void {

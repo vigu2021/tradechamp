@@ -36,6 +36,10 @@ const VOLUME_UNIT = 1_000_000;
 const VOLUME_HEIGHT = 0.18;
 /** Between the candles and the volume. The page puts its notes there, so they cover neither. */
 const FREE_STRIP_HEIGHT = 0.08;
+/** In pixels: the values over the top left take three lines on a phone. */
+const READOUT_HEIGHT = 62;
+/** On a phone held sideways they take one line, and the candles need the height. */
+const MAX_READOUT_SHARE = 0.15;
 const FAINT = "38";
 
 /** Places on the chart, counted in candles from the oldest loaded one. Candle 3 reaches from 2.5 to 3.5. */
@@ -109,9 +113,6 @@ export class ChartCanvas {
     this.chart
       .priceScale("volume")
       .applyOptions({ scaleMargins: { top: 1 - VOLUME_HEIGHT, bottom: 0 } });
-    this.chart.priceScale("right").applyOptions({
-      scaleMargins: { top: 0.08, bottom: VOLUME_HEIGHT + FREE_STRIP_HEIGHT },
-    });
     this.listen(container);
   }
 
@@ -184,6 +185,7 @@ export class ChartCanvas {
   /** Draw something else: another coin, timeframe or time. */
   replaceCandles(candles: readonly Candle[], range: VisibleRange): void {
     this.chart.priceScale("right").applyOptions({ autoScale: true });
+    this.leaveRoomForReadout();
     this.draw(candles);
     this.moveTo(range);
   }
@@ -288,6 +290,16 @@ export class ChartCanvas {
       // Resetting the time axis would jump to the newest loaded candle, which can be years old.
       handleScale: { axisDoubleClickReset: { time: false, price: true } },
     };
+  }
+
+  private leaveRoomForReadout(): void {
+    const { height } = this.chart.paneSize();
+    this.chart.priceScale("right").applyOptions({
+      scaleMargins: {
+        top: Math.min(READOUT_HEIGHT / height, MAX_READOUT_SHARE),
+        bottom: VOLUME_HEIGHT + FREE_STRIP_HEIGHT,
+      },
+    });
   }
 
   private get timeframe(): Timeframe {
@@ -424,6 +436,7 @@ export class ChartCanvas {
       }
       this.updateEnds();
       if (this.isResized()) {
+        this.leaveRoomForReadout();
         this.events.onResize();
       } else {
         this.events.onView();

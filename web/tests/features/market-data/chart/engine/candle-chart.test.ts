@@ -909,15 +909,26 @@ describe("reading candles", () => {
   });
 
   it("zooms in on the candles, not on the empty space after them", async () => {
+    const leftEdgeTime = hourOf(NEWEST) - 13 * HOUR;
+    await open({ leftEdgeTime, canLeaveSpace: true });
+
+    await press(...Array<string>(6).fill("+"));
+
+    expect(canvas.edges.left).toBe(leftEdgeTime);
+    expect(canvas.edges.right).toBe(hourOf(NEWEST));
+  });
+
+  it("shows older candles, not more empty space, when zooming out of it", async () => {
     await open({
       leftEdgeTime: hourOf(NEWEST) - 13 * HOUR,
       canLeaveSpace: true,
     });
+    const spaceBefore = canvas.visibleRange?.to;
 
-    await press(...Array<string>(6).fill("+"));
+    await press("-");
 
-    const { from, to } = canvas.visibleRange ?? { from: 0, to: 0 };
-    expect((canvas.candles.length - from) / (to - from)).toBeGreaterThan(0.5);
+    expect(canvas.edges.left).toBe(hourOf(NEWEST) - 38 * HOUR);
+    expect(canvas.visibleRange?.to).toBe(spaceBefore);
   });
 
   it("resets to the newest candles at the normal zoom", async () => {

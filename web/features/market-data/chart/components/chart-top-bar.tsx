@@ -75,7 +75,7 @@ export function ChartTopBar({
           className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg px-2 text-soft hover:bg-raised md:ml-auto md:border md:border-line md:px-3"
         >
           <CalendarIcon />
-          <span className="hidden md:inline">Go to</span>
+          <span className="hidden lg:inline">Go to</span>
         </button>
       )}
     </header>
@@ -106,7 +106,9 @@ function LastPrice({
           className={`text-sm font-medium ${isUp ? "text-target" : "text-stop"}`}
         >
           {formatChange(Number(price24hAgo), Number(lastPrice))}{" "}
-          <span className="font-normal text-soft">24h</span>
+          <span className="hidden font-normal text-soft min-[22rem]:inline">
+            24h
+          </span>
         </span>
       )}
     </p>
