@@ -6,6 +6,7 @@ import { Sheet } from "@/components/dialogs/sheet";
 import {
   formatTradingPair,
   MARKET_NAMES,
+  matchesSearch,
 } from "@/features/market-data/instrument-names";
 import type { Instrument } from "@/features/market-data/types";
 
@@ -25,7 +26,7 @@ export function InstrumentPicker({
   const [search, setSearch] = useState("");
 
   const foundInstruments = instruments.filter(({ symbol }) =>
-    matches(symbol, search),
+    matchesSearch(symbol, search),
   );
   const [firstFound] = foundInstruments;
 
@@ -89,10 +90,4 @@ export function InstrumentPicker({
       </div>
     </Sheet>
   );
-}
-
-/** "btc" and "btc/usdt" both find BTCUSDT. */
-function matches(symbol: string, search: string): boolean {
-  const searchedSymbol = search.replaceAll(/[\s/]/g, "").toUpperCase();
-  return symbol.includes(searchedSymbol);
 }

@@ -1,5 +1,9 @@
 import { TIMEFRAME_RULES } from "@/features/market-data/chart/timeframes";
-import type { Candle, Instrument } from "@/features/market-data/types";
+import type {
+  Candle,
+  Instrument,
+  WatchedInstrument,
+} from "@/features/market-data/types";
 import type { CandleResponse, Timeframe } from "@/lib/api/generated";
 
 export function instrument(changes: Partial<Instrument> = {}): Instrument {
@@ -15,6 +19,24 @@ export function instrument(changes: Partial<Instrument> = {}): Instrument {
     },
     lastPrice: "48345.26",
     price24hAgo: "50000",
+    ...changes,
+  };
+}
+
+export function watchedInstrument(
+  changes: Partial<WatchedInstrument> = {},
+): WatchedInstrument {
+  const { id, symbol, baseAsset, quoteAsset, market, history } = instrument();
+  return {
+    id,
+    symbol,
+    baseAsset,
+    quoteAsset,
+    market,
+    history,
+    isReady: true,
+    status: "up_to_date",
+    loadedPercent: 99,
     ...changes,
   };
 }

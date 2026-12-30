@@ -1,0 +1,347 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  addToWatchlist,
+  listAvailablePairs,
+  listWatchlist,
+  removeFromWatchlist,
+} from "@/features/market-data/api";
+import type {
+  TradingPair,
+  WatchedInstrument,
+} from "@/features/market-data/types";
+import { WatchlistScreen } from "@/features/market-data/watchlist/components/watchlist-screen";
+import { watchedInstrument } from "@/tests/features/market-data/builders";
+import { apiError } from "@/tests/support/api-error";
+import { renderWithQueryClient } from "@/tests/support/render-with-query-client";
+
+vi.mock("@/features/market-data/api");
+
+/** The page asks every 5 seconds, and the answer needs a moment to show. */
+const ONE_REFRESH_MS = 5100;
+const btc = watchedInstrument();
+const sol = watchedInstrument({
+  id: 2,
+  symbol: "SOLUSDT",
+  baseAsset: "SOL",
+  isReady: false,
+  status: "loading",
+  loadedPercent: 40,
+});
+
+/** What the backend has saved: adding and removing change it, and each refresh reads it. */
+let savedCoins: WatchedInstrument[];
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  HTMLDialogElement.prototype.showModal = function showModal() {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function close() {
+    this.open = false;
+  };
+  savedCoins = [btc, sol];
+  vi.mocked(listWatchlist).mockImplementation(async () => savedCoins);
+  vi.mocked(listAvailablePairs).mockResolvedValue([
+    pair("RESOLV"),
+    pair("SOLV"),
+    pair("SOL", "perp"),
+    pair("SOL"),
+    pair("BTC"),
+  ]);
+  vi.mocked(addToWatchlist).mockImplementation(async (added) => {
+    savedCoins = [
+      ...savedCoins,
+      watchedInstrument({ ...added, id: 3, status: "waiting", history: null }),
+    ];
+  });
+  vi.mocked(removeFromWatchlist).mockImplementation(async (removedId) => {
+    savedCoins = savedCoins.filter(({ id }) => id !== removedId);
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
+
+describe("the list", () => {
+  it("links only a ready coin to its chart", async () => {
+    await openPage();
+
+    expect(
+      screen.getByRole("link", { name: "BTC/USDT" }).getAttribute("href"),
+    ).toBe("/chart?coin=BTCUSDT&market=spot");
+    expect(screen.getByText("SOL/USDT")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "SOL/USDT" })).toBeNull();
+  });
+
+  it("moves a coin's progress by itself", async () => {
+    await openPage();
+    expect(screen.getByText("Loading, 40%")).toBeTruthy();
+
+    savedCoins = [btc, { ...sol, loadedPercent: 41 }];
+    await wait(ONE_REFRESH_MS);
+
+    expect(screen.getByText("Loading, 41%")).toBeTruthy();
+  });
+
+  it("without coins still lets you add one", async () => {
+    savedCoins = [];
+    await openPage();
+
+    expect(screen.getByText("No coins yet.")).toBeTruthy();
+    expect(button("Add coin")).toBeTruthy();
+  });
+
+  it("says so when it doesn't load, until it does", async () => {
+    vi.mocked(listWatchlist).mockRejectedValueOnce(apiError(403, "forbidden"));
+    await openPage();
+    expect(screen.getByRole("alert").textContent).not.toBe("");
+    expect(screen.queryByText("No coins yet.")).toBeNull();
+
+    await click("Try again");
+
+    expect(screen.getByText("BTC/USDT")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the last list when a refresh fails", async () => {
+    await openPage();
+
+    vi.mocked(listWatchlist).mockRejectedValueOnce(
+      apiError(500, "internal_error"),
+    );
+    await wait(ONE_REFRESH_MS);
+    expect(screen.getByText("Couldn't refresh the list.")).toBeTruthy();
+    expect(screen.getByText("BTC/USDT")).toBeTruthy();
+
+    await wait(ONE_REFRESH_MS);
+    expect(screen.queryByText("Couldn't refresh the list.")).toBeNull();
+  });
+});
+
+describe("adding a coin", () => {
+  it("shows the best match first, and which coins you have", async () => {
+    await openSearch("sol/");
+
+    expect(foundCoins()).toEqual([
+      "SOL/USDT FuturesAdd",
+      "SOL/USDT SpotAdded",
+      "SOLV/USDT SpotAdd",
+      "RESOLV/USDT SpotAdd",
+    ]);
+    expect(button("Added SOL/USDT Spot").disabled).toBe(true);
+  });
+
+  it("shows nothing before you search, and at most 50 coins after", async () => {
+    vi.mocked(listAvailablePairs).mockResolvedValue(
+      Array.from({ length: 60 }, (_empty, index) => pair(`COIN${index}`)),
+    );
+    await openSearch("");
+    expect(foundCoins()).toEqual([]);
+
+    await search("coin");
+
+    expect(foundCoins()).toHaveLength(50);
+  });
+
+  it("adds it, and stays open for the next one", async () => {
+    await openSearch("sol");
+
+    await click("Add SOL/USDT Futures");
+
+    expect(vi.mocked(addToWatchlist).mock.calls[0]?.[0]).toEqual(
+      pair("SOL", "perp"),
+    );
+    expect(button("Added SOL/USDT Futures").disabled).toBe(true);
+    expect(screen.getByText("Waiting to load")).toBeTruthy();
+
+    await click("Done");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it.each([
+    [
+      apiError(409, "symbol_not_trading"),
+      "This coin isn't available on Binance right now.",
+    ],
+    [apiError(503, "exchange_unavailable"), "Can't reach Binance right now."],
+    [
+      apiError(503, "exchange_unavailable", { retryAfterSeconds: 30 }),
+      "Binance asks us to slow down. Try again in 30 seconds.",
+    ],
+  ])("says why it didn't work: %s", async (error, message) => {
+    vi.mocked(addToWatchlist).mockRejectedValueOnce(error);
+    await openSearch("solv");
+
+    await click("Add SOLV/USDT Spot");
+    expect(screen.getByText(message)).toBeTruthy();
+
+    await click("Add SOLV/USDT Spot");
+    expect(screen.queryByText(message)).toBeNull();
+    expect(button("Added SOLV/USDT Spot")).toBeTruthy();
+  });
+
+  it("says at once that it didn't work, even while the refresh hangs", async () => {
+    await openSearch("btc");
+    savedCoins = [];
+    await wait(ONE_REFRESH_MS);
+    vi.mocked(addToWatchlist).mockRejectedValueOnce(
+      apiError(503, "exchange_unavailable"),
+    );
+    vi.mocked(listWatchlist).mockReturnValue(new Promise(() => {}));
+
+    await click("Add BTC/USDT Spot");
+
+    expect(screen.getByText("Can't reach Binance right now.")).toBeTruthy();
+    expect(button("Add BTC/USDT Spot").disabled).toBe(false);
+  });
+
+  it("shows a coin as added when it was saved but the answer got lost", async () => {
+    vi.mocked(addToWatchlist).mockImplementationOnce(async (added) => {
+      savedCoins = [...savedCoins, watchedInstrument({ ...added, id: 3 })];
+      throw apiError(500, "internal_error");
+    });
+    await openSearch("solv");
+
+    await click("Add SOLV/USDT Spot");
+
+    expect(button("Added SOLV/USDT Spot")).toBeTruthy();
+    expect(foundCoins()).toEqual([
+      "SOLV/USDT SpotAdded",
+      "RESOLV/USDT SpotAdd",
+    ]);
+  });
+
+  it("says when nothing is found", async () => {
+    await openSearch("zzz");
+
+    expect(screen.getByText("No coins found.")).toBeTruthy();
+  });
+
+  it("says when Binance can't be reached, until it can", async () => {
+    vi.mocked(listAvailablePairs).mockRejectedValueOnce(
+      apiError(503, "exchange_unavailable"),
+    );
+    await openSearch("btc");
+    expect(screen.getByText("Can't reach Binance right now.")).toBeTruthy();
+
+    await click("Try again");
+
+    expect(foundCoins()).toEqual(["BTC/USDT SpotAdded"]);
+  });
+});
+
+describe("removing a coin", () => {
+  it("asks first, and Cancel keeps it", async () => {
+    await openPage();
+
+    await click("Remove SOL/USDT Spot");
+    expect(dialog().getByText("Its history is kept.")).toBeTruthy();
+    await click("Cancel");
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(removeFromWatchlist).not.toHaveBeenCalled();
+  });
+
+  it("removes it once confirmed", async () => {
+    await openPage();
+
+    await click("Remove SOL/USDT Spot");
+    await click("Remove");
+
+    expect(vi.mocked(removeFromWatchlist).mock.calls[0]?.[0]).toBe(sol.id);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("SOL/USDT")).toBeNull();
+    expect(screen.getByText("BTC/USDT")).toBeTruthy();
+  });
+
+  it("warns that a coin Binance doesn't trade can't be added back", async () => {
+    savedCoins = [{ ...sol, status: "not_trading" }];
+    await openPage();
+
+    await click("Remove SOL/USDT Spot");
+
+    expect(
+      dialog().getByText(
+        "Binance doesn't trade SOL/USDT Spot right now. If you remove it, you can't add it back unless Binance trades it again.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says when it didn't work, and stays open to try again", async () => {
+    vi.mocked(removeFromWatchlist).mockRejectedValueOnce(
+      apiError(503, "service_unavailable"),
+    );
+    await openPage();
+
+    await click("Remove SOL/USDT Spot");
+    await click("Remove");
+    expect(dialog().getByText("Service unavailable, try again.")).toBeTruthy();
+
+    await click("Remove");
+    expect(screen.queryByText("SOL/USDT")).toBeNull();
+  });
+});
+
+function pair(
+  baseAsset: string,
+  market: TradingPair["market"] = "spot",
+): TradingPair {
+  return {
+    symbol: `${baseAsset}USDT`,
+    baseAsset,
+    quoteAsset: "USDT",
+    market,
+  };
+}
+
+async function openPage(): Promise<void> {
+  renderWithQueryClient(<WatchlistScreen />);
+  await wait(0);
+}
+
+async function openSearch(text: string): Promise<void> {
+  await openPage();
+  await click("Add coin");
+  await search(text);
+}
+
+async function search(text: string): Promise<void> {
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: text } });
+  await wait(0);
+}
+
+async function click(name: string): Promise<void> {
+  fireEvent.click(button(name));
+  await wait(0);
+}
+
+async function wait(milliseconds: number): Promise<void> {
+  await act(() => vi.advanceTimersByTimeAsync(milliseconds));
+}
+
+function button(name: string): HTMLButtonElement {
+  return screen.getByRole("button", { name });
+}
+
+function dialog() {
+  return within(screen.getByRole("dialog"));
+}
+
+function foundCoins(): (string | null)[] {
+  return dialog()
+    .queryAllByRole("listitem")
+    .map((item) => item.textContent);
+}

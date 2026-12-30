@@ -1,4 +1,4 @@
-import type { Instrument } from "@/features/market-data/types";
+import type { TradingPair } from "@/features/market-data/types";
 import type { Market } from "@/lib/api/generated";
 
 export const MARKET_NAMES: Record<Market, string> = {
@@ -10,11 +10,21 @@ export const MARKET_NAMES: Record<Market, string> = {
 export function formatTradingPair({
   baseAsset,
   quoteAsset,
-}: Instrument): string {
+}: TradingPair): string {
   return `${baseAsset}/${quoteAsset}`;
 }
 
 /** "BTC/USDT Futures" */
-export function formatTradingPairAndMarket(instrument: Instrument): string {
-  return `${formatTradingPair(instrument)} ${MARKET_NAMES[instrument.market]}`;
+export function formatTradingPairAndMarket(pair: TradingPair): string {
+  return `${formatTradingPair(pair)} ${MARKET_NAMES[pair.market]}`;
+}
+
+/** "btc" and "btc/usdt" both find BTCUSDT. */
+export function matchesSearch(symbol: string, search: string): boolean {
+  return searchPosition(symbol, search) >= 0;
+}
+
+/** Where in the symbol the search was found, counted from 0, or -1 if it wasn't. */
+export function searchPosition(symbol: string, search: string): number {
+  return symbol.indexOf(search.replaceAll(/[\s/]/g, "").toUpperCase());
 }
