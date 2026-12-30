@@ -81,10 +81,17 @@ describe("the list", () => {
     await openPage();
 
     expect(
-      screen.getByRole("link", { name: "BTC/USDT" }).getAttribute("href"),
+      screen
+        .getByRole("link", { name: "BTC/USDT Spot chart" })
+        .getAttribute("href"),
     ).toBe("/chart?coin=BTCUSDT&market=spot");
-    expect(screen.getByText("SOL/USDT")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "SOL/USDT" })).toBeNull();
+    expect(coinNames()).toEqual(["SOL", "BTC"]);
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+
+    await click("Options for BTC/USDT Spot");
+    expect(
+      screen.getByRole("link", { name: "Open chart" }).getAttribute("href"),
+    ).toBe("/chart?coin=BTCUSDT&market=spot");
   });
 
   it("moves a coin's progress by itself", async () => {
@@ -118,7 +125,7 @@ describe("the list", () => {
 
     await click("Try again");
 
-    expect(screen.getByText("BTC/USDT")).toBeTruthy();
+    expect(screen.getByText("BTC")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -130,11 +137,70 @@ describe("the list", () => {
     );
     await wait(ONE_REFRESH_MS);
     expect(screen.getByText("Couldn't refresh the list.")).toBeTruthy();
-    expect(screen.getByText("BTC/USDT")).toBeTruthy();
+    expect(screen.getByText("BTC")).toBeTruthy();
 
     await wait(ONE_REFRESH_MS);
     expect(screen.queryByText("Couldn't refresh the list.")).toBeNull();
   });
+});
+
+describe("filtering and sorting", () => {
+  const eth = watchedInstrument({
+    id: 3,
+    symbol: "ETHUSDT",
+    baseAsset: "ETH",
+    market: "perp",
+    status: "behind",
+  });
+
+  beforeEach(() => {
+    savedCoins = [btc, sol, eth];
+  });
+
+  it("puts problems first, then loading coins", async () => {
+    await openPage();
+
+    expect(coinNames()).toEqual(["ETH", "SOL", "BTC"]);
+  });
+
+  it("shows one status, and counts the others", async () => {
+    await openPage();
+
+    await click("Needs a look 1");
+
+    expect(coinNames()).toEqual(["ETH"]);
+    expect(button("Needs a look 1").getAttribute("aria-pressed")).toBe("true");
+    expect(button("All 3")).toBeTruthy();
+  });
+
+  it("shows one market, also in the counts, until you show all", async () => {
+    await openPage();
+
+    await choose("Market", "perp");
+    expect(coinNames()).toEqual(["ETH"]);
+    await click("Loading 0");
+    expect(screen.getByText("No coins match these filters.")).toBeTruthy();
+
+    await click("Show all coins");
+    expect(coinNames()).toEqual(["ETH", "SOL", "BTC"]);
+  });
+
+  it("sorts by name", async () => {
+    await openPage();
+
+    await choose("Sort by", "name");
+
+    expect(coinNames()).toEqual(["BTC", "ETH", "SOL"]);
+  });
+});
+
+it("says once that the worker is down", async () => {
+  savedCoins = [btc, sol].map((coin) => ({ ...coin, status: "not_updating" }));
+  await openPage();
+
+  expect(screen.getByRole("alert").textContent).toBe(
+    "No coin is updating: the worker isn't responding.",
+  );
 });
 
 describe("adding a coin", () => {
@@ -171,7 +237,7 @@ describe("adding a coin", () => {
       pair("SOL", "perp"),
     );
     expect(button("Added SOL/USDT Futures").disabled).toBe(true);
-    expect(screen.getByText("Waiting to load")).toBeTruthy();
+    expect(screen.getByText("Waiting")).toBeTruthy();
 
     await click("Done");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -275,7 +341,7 @@ describe("removing a coin", () => {
   it("asks first, and Cancel keeps it", async () => {
     await openPage();
 
-    await click("Remove SOL/USDT Spot");
+    await openRemoveQuestion();
     expect(dialog().getByText("Its history is kept.")).toBeTruthy();
     await click("Cancel");
 
@@ -286,20 +352,20 @@ describe("removing a coin", () => {
   it("removes it once confirmed", async () => {
     await openPage();
 
-    await click("Remove SOL/USDT Spot");
+    await openRemoveQuestion();
     await click("Remove");
 
     expect(vi.mocked(removeFromWatchlist).mock.calls[0]?.[0]).toBe(sol.id);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByText("SOL/USDT")).toBeNull();
-    expect(screen.getByText("BTC/USDT")).toBeTruthy();
+    expect(screen.queryByText("SOL")).toBeNull();
+    expect(screen.getByText("BTC")).toBeTruthy();
   });
 
   it("warns that a coin Binance doesn't trade can't be added back", async () => {
     savedCoins = [{ ...sol, isTrading: false, status: "not_updating" }];
     await openPage();
 
-    await click("Remove SOL/USDT Spot");
+    await openRemoveQuestion();
 
     expect(
       dialog().getByText(
@@ -310,7 +376,7 @@ describe("removing a coin", () => {
 
   it("stops asking once the coin is gone, also if it comes back", async () => {
     await openPage();
-    await click("Remove SOL/USDT Spot");
+    await openRemoveQuestion();
 
     savedCoins = [btc];
     await wait(ONE_REFRESH_MS);
@@ -318,7 +384,7 @@ describe("removing a coin", () => {
 
     savedCoins = [btc, sol];
     await wait(ONE_REFRESH_MS);
-    expect(screen.getByText("SOL/USDT")).toBeTruthy();
+    expect(screen.getByText("SOL")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -328,12 +394,12 @@ describe("removing a coin", () => {
     );
     await openPage();
 
-    await click("Remove SOL/USDT Spot");
+    await openRemoveQuestion();
     await click("Remove");
     expect(dialog().getByText("Service unavailable, try again.")).toBeTruthy();
 
     await click("Remove");
-    expect(screen.queryByText("SOL/USDT")).toBeNull();
+    expect(screen.queryByText("SOL")).toBeNull();
   });
 });
 
@@ -351,6 +417,18 @@ function pair(
 
 async function openPage(): Promise<void> {
   renderWithQueryClient(<WatchlistScreen />);
+  await wait(0);
+}
+
+async function openRemoveQuestion(): Promise<void> {
+  await click("Options for SOL/USDT Spot");
+  await click("Remove");
+}
+
+async function choose(label: string, value: string): Promise<void> {
+  fireEvent.change(screen.getByRole("combobox", { name: label }), {
+    target: { value },
+  });
   await wait(0);
 }
 
@@ -386,4 +464,11 @@ function foundCoins(): (string | null)[] {
   return dialog()
     .queryAllByRole("listitem")
     .map((item) => item.textContent);
+}
+
+/** From top to bottom. */
+function coinNames(): (string | undefined)[] {
+  return screen
+    .getAllByRole("listitem")
+    .map((row) => row.textContent?.split(" ")[0]);
 }

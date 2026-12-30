@@ -1,35 +1,24 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 
 import { TryAgainButton } from "@/components/buttons/try-again-button";
 import { LoadingMark } from "@/components/layout/loading-mark";
-import {
-  formatTradingPair,
-  formatTradingPairAndMarket,
-  MARKET_NAMES,
-} from "@/features/market-data/instrument-names";
 import type { WatchedInstrument } from "@/features/market-data/types";
+import {
+  coinsInView,
+  FIRST_VIEW,
+} from "@/features/market-data/watchlist/coin-view";
 import { AddCoinSheet } from "@/features/market-data/watchlist/components/add-coin-sheet";
+import {
+  CoinRow,
+  TimelineHeader,
+} from "@/features/market-data/watchlist/components/coin-row";
+import { CoinViewControls } from "@/features/market-data/watchlist/components/coin-view-controls";
 import { RemoveCoinDialog } from "@/features/market-data/watchlist/components/remove-coin-dialog";
 import { watchlistErrorMessage } from "@/features/market-data/watchlist/error-messages";
 import { useWatchlist } from "@/features/market-data/watchlist/hooks";
-import {
-  historyLabel,
-  statusLabel,
-} from "@/features/market-data/watchlist/status-label";
-import type { WatchStatus } from "@/lib/api/generated";
-
-const STATUS_COLORS: Record<WatchStatus, string> = {
-  waiting: "text-soft",
-  loading: "text-ink",
-  up_to_date: "text-success",
-  behind: "text-accent",
-  not_trading: "text-accent",
-  failed: "text-error",
-  not_updating: "text-error",
-};
+import { coinTimeline } from "@/features/market-data/watchlist/timeline";
 
 /** The coins Tradechamp follows, for an admin to add to and remove from. */
 export function WatchlistScreen() {
@@ -45,8 +34,8 @@ export function WatchlistScreen() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-4xl px-4 py-4 min-[22rem]:px-6 md:px-8">
-      <div className="mb-4 flex min-h-11 items-center justify-between gap-3">
+    <main className="mx-auto w-full max-w-6xl px-4 py-4 min-[22rem]:px-6 md:px-8">
+      <div className="mb-6 flex min-h-11 items-center justify-between gap-3">
         <h1 className="text-3xl font-[520] tracking-tight">Watchlist</h1>
         {watchlist.data && (
           <button
@@ -77,16 +66,13 @@ export function WatchlistScreen() {
       {watchlist.data?.length === 0 && (
         <p className="py-2.5 text-soft">No coins yet.</p>
       )}
-      <ul>
-        {watchlist.data?.map((coin) => (
-          <CoinRow
-            key={coin.id}
-            coin={coin}
-            shownAt={watchlist.dataUpdatedAt}
-            onRemove={() => setCoinIdToRemove(coin.id)}
-          />
-        ))}
-      </ul>
+      {watchlist.data && watchlist.data.length > 0 && (
+        <CoinList
+          coins={watchlist.data}
+          shownAt={watchlist.dataUpdatedAt}
+          onRemove={setCoinIdToRemove}
+        />
+      )}
 
       {isAdding && (
         <AddCoinSheet
@@ -104,55 +90,53 @@ export function WatchlistScreen() {
   );
 }
 
-type CoinRowProps = {
-  coin: WatchedInstrument;
+type CoinListProps = {
+  coins: WatchedInstrument[];
   shownAt: number;
-  onRemove: () => void;
+  onRemove: (coinId: number) => void;
 };
 
-function CoinRow({ coin, shownAt, onRemove }: CoinRowProps) {
-  return (
-    <li className="flex items-center gap-3 border-t border-line py-2.5">
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 md:grid md:grid-cols-[minmax(0,1fr)_9rem_minmax(0,1.4fr)]">
-        <p className="w-full wrap-anywhere md:w-auto">
-          <CoinName coin={coin} />{" "}
-          <span className="text-sm text-soft">{MARKET_NAMES[coin.market]}</span>
-        </p>
-        <p
-          className={`text-sm ${STATUS_COLORS[coin.status]} md:col-start-3 md:row-start-1 md:text-base`}
-        >
-          {statusLabel(coin, shownAt)}
-        </p>
-        <p className="text-sm text-soft empty:hidden md:col-start-2 md:row-start-1 md:text-base">
-          {historyLabel(coin)}
-        </p>
-      </div>
-      <button
-        type="button"
-        onClick={onRemove}
-        aria-label={`Remove ${formatTradingPairAndMarket(coin)}`}
-        className="min-h-11 flex-none rounded-lg border border-edge px-3 font-medium hover:bg-raised"
-      >
-        Remove
-      </button>
-    </li>
-  );
-}
+function CoinList({ coins, shownAt, onRemove }: CoinListProps) {
+  const [view, setView] = useState(FIRST_VIEW);
+  const shownCoins = coinsInView(coins, view);
+  // Of all coins, so the bars stay the same whatever the filter.
+  const timeline = coinTimeline(coins, shownAt);
+  const isWorkerDown = coins.some(({ status }) => status === "not_updating");
 
-/** Leads to the chart, which only has the coins that are ready. */
-function CoinName({ coin }: { coin: WatchedInstrument }) {
-  const name = formatTradingPair(coin);
-  if (!coin.isReady) {
-    return <span className="font-semibold">{name}</span>;
-  }
-
-  const { symbol, market } = coin;
   return (
-    <Link
-      href={`/chart?${new URLSearchParams({ coin: symbol, market })}`}
-      className="font-semibold underline decoration-edge underline-offset-4 hover:decoration-ink"
-    >
-      {name}
-    </Link>
+    <>
+      {isWorkerDown && (
+        <p role="alert" className="mb-4 text-error">
+          No coin is updating: the worker isn't responding.
+        </p>
+      )}
+      <CoinViewControls coins={coins} view={view} onChange={setView} />
+      {shownCoins.length === 0 ? (
+        <div className="flex flex-wrap items-center gap-x-2 border-t border-line py-4">
+          <p className="text-soft">No coins match these filters.</p>
+          <button
+            type="button"
+            onClick={() => setView({ ...FIRST_VIEW, order: view.order })}
+            className="min-h-11 rounded-lg px-3 font-semibold text-accent hover:bg-raised"
+          >
+            Show all coins
+          </button>
+        </div>
+      ) : (
+        <>
+          <TimelineHeader timeline={timeline} />
+          <ul className="border-b border-line">
+            {shownCoins.map((coin) => (
+              <CoinRow
+                key={coin.id}
+                coin={coin}
+                timeline={timeline}
+                onRemove={() => onRemove(coin.id)}
+              />
+            ))}
+          </ul>
+        </>
+      )}
+    </>
   );
 }

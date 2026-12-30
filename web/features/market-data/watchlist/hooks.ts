@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import {
   addToWatchlist,
@@ -7,6 +12,10 @@ import {
   removeFromWatchlist,
 } from "@/features/market-data/api";
 import { marketDataKeys } from "@/features/market-data/query-keys";
+import type {
+  Instrument,
+  WatchedInstrument,
+} from "@/features/market-data/types";
 
 const REFRESH_MS = 5000;
 const AVAILABLE_PAIRS_FRESH_MS = 5 * 60_000;
@@ -15,7 +24,11 @@ const AVAILABLE_PAIRS_FRESH_MS = 5 * 60_000;
 export function useWatchlist() {
   return useQuery({
     queryKey: marketDataKeys.watchlist,
-    queryFn: ({ signal }) => listWatchlist(signal),
+    queryFn: async ({ client, signal }) => {
+      const watchlist = await listWatchlist(signal);
+      forgetOutdatedChartCoins(client, watchlist);
+      return watchlist;
+    },
     // Without a list yet, asking again would swap the error message and its "Try again" for "Loading..." each time.
     refetchInterval: ({ state }) => (state.data ? REFRESH_MS : false),
   });
@@ -50,12 +63,6 @@ function useRefreshWatchlist() {
   const queryClient = useQueryClient();
 
   return (_nothing: unknown, error: Error | null) => {
-    // The chart remembers its own list, which would show a coin that is loading again. Its page isn't open now, and
-    // only "all" asks for a list no open page uses.
-    void queryClient.invalidateQueries({
-      queryKey: marketDataKeys.instruments,
-      refetchType: "all",
-    });
     // Also after an error: the change can be saved while its answer got lost.
     const refreshed = queryClient.invalidateQueries({
       queryKey: marketDataKeys.watchlist,
@@ -63,4 +70,24 @@ function useRefreshWatchlist() {
     // A change that worked counts as pending until the list shows it. A failed one says so at once.
     return error ? undefined : refreshed;
   };
+}
+
+/** The chart remembers its own list, and would open with a coin that is gone, or say it doesn't have a new one. */
+function forgetOutdatedChartCoins(
+  queryClient: QueryClient,
+  watchlist: WatchedInstrument[],
+): void {
+  const chartCoins = queryClient.getQueryData<Instrument[]>(
+    marketDataKeys.instruments,
+  );
+  const chartCoinIds = new Set(chartCoins?.map(({ id }) => id));
+  const readyCoins = watchlist.filter(({ isReady }) => isReady);
+  const isOutdated =
+    chartCoinIds.size !== readyCoins.length ||
+    readyCoins.some(({ id }) => !chartCoinIds.has(id));
+
+  if (chartCoins && isOutdated) {
+    // Not removed: a chart page that Next.js keeps hidden holds on to this query, and asks again once it shows.
+    void queryClient.resetQueries({ queryKey: marketDataKeys.instruments });
+  }
 }
