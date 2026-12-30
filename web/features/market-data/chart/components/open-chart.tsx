@@ -29,7 +29,10 @@ import {
 } from "@/features/market-data/chart/hooks";
 import { formatExactPrice } from "@/features/market-data/chart/price-format";
 import { TIMEFRAMES } from "@/features/market-data/chart/timeframes";
-import { fullName, pairName } from "@/features/market-data/instrument-names";
+import {
+  formatPair,
+  formatPairAndMarket,
+} from "@/features/market-data/instrument-names";
 import type { Instrument } from "@/features/market-data/types";
 import type { Timeframe } from "@/lib/api/generated";
 
@@ -183,12 +186,12 @@ export function OpenChart({
   useEffect(() => {
     const price =
       lastPrice === null ? "" : formatExactPrice(lastPrice, priceDecimals);
-    document.title = `${price} ${pairName(symbol)}`.trim();
+    document.title = `${price} ${formatPair(symbol)}`.trim();
   }, [lastPrice, priceDecimals, symbol]);
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
-      <h1 className="sr-only">{fullName(instrument)} chart</h1>
+      <h1 className="sr-only">{formatPairAndMarket(instrument)} chart</h1>
       <ChartTopBar
         chart={chart}
         instrument={instrument}
@@ -202,7 +205,7 @@ export function OpenChart({
         <CandlePlot
           plotRef={plotRef}
           chart={chart}
-          name={fullName(instrument)}
+          name={formatPairAndMarket(instrument)}
           timeframe={timeframe}
           history={instrument.history}
           onOpenMenu={setMenuPlace}

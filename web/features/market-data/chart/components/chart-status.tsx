@@ -7,7 +7,7 @@ import type { CandleChart } from "@/features/market-data/chart/candle-chart";
 import { CenteredMessage } from "@/features/market-data/chart/components/centered-message";
 import { useChartValue } from "@/features/market-data/chart/hooks";
 import { formatDay } from "@/features/market-data/chart/time-format";
-import { pairName } from "@/features/market-data/instrument-names";
+import { formatPair } from "@/features/market-data/instrument-names";
 import type { Instrument } from "@/features/market-data/types";
 import { generalErrorMessage } from "@/lib/api/error-messages";
 import type { Timeframe } from "@/lib/api/generated";
@@ -38,7 +38,7 @@ export function ChartStatus({
   if (!instrument.history) {
     return (
       <CenteredMessage>
-        No candles yet for {pairName(instrument.symbol)}.
+        No candles yet for {formatPair(instrument.symbol)}.
       </CenteredMessage>
     );
   }
