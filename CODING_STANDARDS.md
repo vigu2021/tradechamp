@@ -58,17 +58,17 @@ oldest_candle_open_time = newest_candle_open_time - (max_count - 1) * timeframe_
 return await crud.select_timeframe_candles(..., start=oldest_candle_open_time, end=end)
 ```
 
-Names that say what comes back, also where they are used:
+A name that says what comes back, so the line that uses it can be read without opening its file:
 
 ```tsx
-<h1>{fullName(instrument)} chart</h1>
+<h1 className="sr-only">{fullName(instrument)} chart</h1>
 ```
 
 ```tsx
-<h1>{formatTradingPairAndMarket(instrument)} chart</h1>
+<h1 className="sr-only">{formatTradingPairAndMarket(instrument)} chart</h1>
 ```
 
-No comment for what the name and type already say:
+No comment for what the name and type already say. Here `null` can only mean that there is no history yet:
 
 ```ts
 /** Null while it has no candles. */

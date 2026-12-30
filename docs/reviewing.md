@@ -8,10 +8,10 @@
 
 - Use the change the way the next features will, and try to break it: write throwaway code, feed it input nobody planned for, and follow each changed value to every place that uses it.
 - For everything the change promises, in its docs, names and messages, try to make the promise false.
-- Check that each test fails when the behaviour it names breaks, then break the code in other ways and see what no test notices. Do this in a copy. Backend tests that need Postgres or Valkey refuse to run in one: for those, break the code in the worktree, one change at a time, and put it back. If two reviewers work at once, only the Claude reviewer does this in the worktree.
+- Check that each test fails when the behaviour it names breaks, then break the code in other ways and see what no test notices. Do this in a copy. Backend tests that need Postgres or Valkey refuse to run in one: for those, break the code in the worktree, one change at a time, and put it back. If two reviewers work at once, only the Claude reviewer does this in the worktree, and only once the builder says the other one is done with the app: it reloads on every change, so code broken on purpose would look like a bug.
 - Look at what the change should have touched and didn't.
 - Ask whether a much simpler design gives the same result. If so, build enough of it to show it.
-- If the change can be seen in the app, both reviewers also use it, each in a browser of their own, at laptop and phone size: compare it with the spec, and try to break it as an impatient user would. (`/duel` gives Codex its browser.) If the browser isn't available, say so in the report and use the builder's screenshots.
+- If the change can be seen in the app, also use it, in a browser of your own, at laptop and phone size: compare it with the spec, and try to break it as an impatient user would. If you have no browser, say so in the report, and use the builder's screenshots if there are any.
 
 **Cover at least these.** They are where to start, not where to stop:
 
