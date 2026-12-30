@@ -1,11 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import {
-  type ChartTarget,
-  currentSearch,
-  writeAddress,
-} from "@/features/market-data/chart/chart-address";
+import type { ChartTarget } from "@/features/market-data/chart/chart-address";
 import { CandlePlot } from "@/features/market-data/chart/components/candle-plot";
 import { CandleReadout } from "@/features/market-data/chart/components/candle-readout";
 import {
@@ -20,10 +16,10 @@ import {
 } from "@/features/market-data/chart/components/go-to-dialog";
 import { InstrumentPicker } from "@/features/market-data/chart/components/instrument-picker";
 import { TimeframeButtons } from "@/features/market-data/chart/components/timeframe-buttons";
-import type { ChartView } from "@/features/market-data/chart/engine/candle-chart";
 import { goToPeriod } from "@/features/market-data/chart/go-to-period";
 import {
   useCandleChart,
+  useChartAddress,
   useChartValue,
 } from "@/features/market-data/chart/hooks";
 import { formatExactPrice } from "@/features/market-data/chart/price-format";
@@ -54,24 +50,12 @@ export function OpenChart({
   const { instrument, timeframe } = target;
   const plotRef = useRef<HTMLDivElement>(null);
   const chart = useCandleChart(plotRef);
-  const writtenAddress = useRef<string | null>(null);
+  const open = useChartAddress(chart, target, search);
   const [openDialog, setOpenDialog] = useState<"coins" | "go to" | null>(null);
   const [menuPlace, setMenuPlace] = useState<MenuPlace | null>(null);
   const status = useChartValue(chart, "status");
   const isNewestVisible = useChartValue(chart, "isNewestVisible");
-  const restingLeftEdgeTime = useChartValue(chart, "restingLeftEdgeTime");
   const priceDecimals = useChartValue(chart, "priceDecimals");
-
-  function write(view: ChartView, step: "new step for Back" | "same step") {
-    writeAddress(view, step);
-    writtenAddress.current = currentSearch();
-  }
-
-  /** Shows it at once. The address follows, and brings the chart back here on Back or a reload. */
-  function open(view: ChartView, step: "new step for Back" | "same step") {
-    write(view, step);
-    void chart?.show(view);
-  }
 
   function openTimeframe(newTimeframe: Timeframe) {
     if (chart) {
@@ -108,49 +92,7 @@ export function OpenChart({
     );
   }
 
-  // The address changed.
-  const showTarget = useEffectEvent((newSearch: string) => {
-    const isOwnChange = newSearch === writtenAddress.current;
-    const isPageLeft = currentSearch() === null;
-    if (!isPageLeft && (!chart?.shownView || !isOwnChange)) {
-      open(target, "same step");
-    }
-  });
-  useEffect(() => {
-    if (chart) {
-      showTarget(search);
-    }
-  }, [chart, search]);
-
-  // The coin got its first candles.
-  const hasCandles = instrument.history !== null;
-  const showFirstCandles = useEffectEvent(() => {
-    if (!chart?.shownView) {
-      open(target, "same step");
-    }
-  });
-  useEffect(() => {
-    if (chart && hasCandles) {
-      showFirstCandles();
-    }
-  }, [chart, hasCandles]);
-
   useEffect(() => void chart?.refresh(instrument), [chart, instrument]);
-
-  // The chart shows something else, or was moved and now stands still.
-  const writeShown = useEffectEvent((leftEdge: number | null) => {
-    const shownView = chart?.shownView;
-    // After Back, the address already belongs to another view, which the chart is about to show.
-    const isAddressOurs = currentSearch() === writtenAddress.current;
-    if (shownView && isAddressOurs) {
-      write({ ...shownView, leftEdgeTime: leftEdge }, "same step");
-    }
-  });
-  useEffect(() => {
-    if (status === "ready") {
-      writeShown(restingLeftEdgeTime);
-    }
-  }, [status, restingLeftEdgeTime]);
 
   const handleKey = useEffectEvent((event: KeyboardEvent) => {
     if (isResetShortcut(event) && !openDialog) {

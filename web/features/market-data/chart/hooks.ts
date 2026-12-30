@@ -4,16 +4,21 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useEffectEvent,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import {
+  type ChartTarget,
   currentSearch,
   subscribeToAddress,
+  writeAddress,
 } from "@/features/market-data/chart/chart-address";
 import {
   CandleChart,
   type ChartSnapshot,
+  type ChartView,
   EMPTY_SNAPSHOT,
 } from "@/features/market-data/chart/engine/candle-chart";
 import { ChartCanvas } from "@/features/market-data/chart/engine/chart-canvas";
@@ -45,6 +50,75 @@ export function useCandleChart(
   }, [containerRef, queryClient]);
 
   return chart;
+}
+
+/**
+ * Keeps the chart and the address in step, both ways: a new address changes the chart, and moving the chart changes the
+ * address. Returns how to open something else. `search` is the address `target` was read from.
+ */
+export function useChartAddress(
+  chart: CandleChart | null,
+  target: ChartTarget,
+  search: string,
+) {
+  const writtenAddress = useRef<string | null>(null);
+  const status = useChartValue(chart, "status");
+  const restingLeftEdgeTime = useChartValue(chart, "restingLeftEdgeTime");
+
+  function write(view: ChartView, step: "new step for Back" | "same step") {
+    writeAddress(view, step);
+    writtenAddress.current = currentSearch();
+  }
+
+  /** Shows it at once. The address follows, and brings the chart back here on Back or a reload. */
+  function open(view: ChartView, step: "new step for Back" | "same step") {
+    write(view, step);
+    void chart?.show(view);
+  }
+
+  // The address changed.
+  const showTarget = useEffectEvent((newSearch: string) => {
+    const isOwnChange = newSearch === writtenAddress.current;
+    const isPageLeft = currentSearch() === null;
+    if (!isPageLeft && (!chart?.shownView || !isOwnChange)) {
+      open(target, "same step");
+    }
+  });
+  useEffect(() => {
+    if (chart) {
+      showTarget(search);
+    }
+  }, [chart, search]);
+
+  // The coin got its first candles.
+  const hasCandles = target.instrument.history !== null;
+  const showFirstCandles = useEffectEvent(() => {
+    if (!chart?.shownView) {
+      open(target, "same step");
+    }
+  });
+  useEffect(() => {
+    if (chart && hasCandles) {
+      showFirstCandles();
+    }
+  }, [chart, hasCandles]);
+
+  // The chart shows something else, or was moved and now stands still.
+  const writeShown = useEffectEvent((leftEdge: number | null) => {
+    const shownView = chart?.shownView;
+    // After Back, the address already belongs to another view, which the chart is about to show.
+    const isAddressOurs = currentSearch() === writtenAddress.current;
+    if (shownView && isAddressOurs) {
+      write({ ...shownView, leftEdgeTime: leftEdge }, "same step");
+    }
+  });
+  useEffect(() => {
+    if (status === "ready") {
+      writeShown(restingLeftEdgeTime);
+    }
+  }, [status, restingLeftEdgeTime]);
+
+  return open;
 }
 
 /** One value of the chart's state. The component renders again only when that value changes. */
