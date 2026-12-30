@@ -108,6 +108,14 @@ describe("what it says", () => {
     expect(window.location.search).toContain("coin=ETHUSDT");
   });
 
+  it("about a coin we don't have, and keeps the timeframe for the next one", async () => {
+    await openPage("/chart?coin=NOPE&market=spot&timeframe=1d");
+
+    await click("ETH/USDT");
+
+    expect(window.location.search).toContain("timeframe=1d");
+  });
+
   it("about a coin without candles", async () => {
     const newCoin = { ...btc, history: null, lastPrice: null };
     await openPage("/chart", [newCoin]);
@@ -141,6 +149,20 @@ describe("what it says", () => {
     await click("Try again");
 
     expect(screen.getByRole("heading", { name: /BTC\/USDT/ })).toBeTruthy();
+  });
+
+  it("keeps saying it, with the same Try again, while the API stays down", async () => {
+    vi.mocked(listInstruments).mockRejectedValue(
+      apiError(503, "service_unavailable"),
+    );
+    await openPage("/chart");
+    await wait(4000);
+    const tryAgain = screen.getByRole("button", { name: "Try again" });
+
+    for (let i = 0; i < 12; i++) {
+      await wait(1000);
+      expect(screen.getByRole("button", { name: "Try again" })).toBe(tryAgain);
+    }
   });
 
   it("when the candles can't be loaded, until they can", async () => {
@@ -198,6 +220,20 @@ describe("what it says", () => {
 
     expect(screen.getByText("This coin is no longer updated.")).toBeTruthy();
     expect(readValues()).toContain("close 101.50");
+  });
+
+  it("when candles are asked for of a coin that was removed", async () => {
+    await openPage("/chart?coin=BTCUSDT&market=spot");
+    vi.mocked(listInstruments).mockImplementation(async () => [eth]);
+    vi.mocked(listCandles).mockRejectedValue(
+      apiError(404, "instrument_not_found"),
+    );
+    await wait(REFRESH_MS);
+
+    await press("6");
+
+    expect(screen.getByText("We no longer have this coin.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 });
 
@@ -288,6 +324,29 @@ describe("using it", () => {
     expect(from.value).toBe("2026-12-24");
     expect(from.required).toBe(true);
     expect(from.min).toBe("2022-01-01");
+  });
+
+  it("starts Go to at a day it accepts, also when the first candle opens a day earlier", async () => {
+    vi.stubEnv("TZ", "Asia/Bangkok");
+    await openYoungCoin("2026-08-05T17:30Z");
+
+    await click("Go to a date");
+
+    const from = screen.getByLabelText<HTMLInputElement>("From");
+    expect(from.min).toBe("2026-08-06");
+    expect(from.value).toBe("2026-08-06");
+  });
+
+  it("reads a candle within the range of the slider", async () => {
+    await openYoungCoin("2026-08-05T17:30Z");
+    for (let i = 0; i < 101; i++) {
+      await press("ArrowLeft");
+    }
+
+    const slider = screen.getByRole("slider");
+    const firstCandle = String(Date.parse("2026-08-05T16:00Z"));
+    expect(slider.getAttribute("aria-valuenow")).toBe(firstCandle);
+    expect(slider.getAttribute("aria-valuemin")).toBe(firstCandle);
   });
 
   it("writes the place in the address once the chart stands still", async () => {
@@ -560,6 +619,15 @@ describe("using it", () => {
     expect(window.location.search).toContain("timeframe=1h");
   });
 
+  it("leaves Alt+R alone while a dialog is open", async () => {
+    await openPage("/chart?from=2025-03-01T16:00Z");
+    await press("/");
+
+    await pressReset();
+
+    expect(window.location.search).toContain("from=2025-03-01T16:00Z");
+  });
+
   it("tries again on its own when loading new candles failed", async () => {
     await openPage("/chart");
     const grownCoin = coinSavedUntil(NOW + MINUTE_MS);
@@ -588,6 +656,17 @@ async function openPage(
   reportedAddress = window.location.search;
   renderWithQueryClient(<ChartScreen />);
   await wait(0);
+}
+
+/** On 4h, at the first candle. */
+async function openYoungCoin(firstMinute: string): Promise<void> {
+  const oldestOpenTime = Date.parse(firstMinute);
+  const youngCoin = instrument({
+    history: { oldestOpenTime, newestOpenTime: NOW },
+  });
+  candlesAreSaved({ oldestOpenTime: Date.parse("2026-08-05T16:00Z") });
+  await openPage("/chart?coin=BTCUSDT&market=spot&timeframe=4h", [youngCoin]);
+  await press("Home");
 }
 
 async function wait(milliseconds: number): Promise<void> {
@@ -630,7 +709,10 @@ function coinSavedUntil(newestOpenTime: number): Instrument {
   return { ...btc, history: { oldestOpenTime, newestOpenTime } };
 }
 
-function candlesAreSaved({ failBefore = 0 } = {}): void {
+function candlesAreSaved({
+  failBefore = 0,
+  oldestOpenTime = btc.history?.oldestOpenTime ?? 0,
+} = {}): void {
   vi.mocked(listCandles).mockImplementation(
     async ({ timeframe, until, count }) => {
       if (until < failBefore) {
@@ -638,7 +720,7 @@ function candlesAreSaved({ failBefore = 0 } = {}): void {
       }
       const start = Math.max(
         until - count * TIMEFRAME_RULES[timeframe].lengthMs,
-        btc.history?.oldestOpenTime ?? 0,
+        oldestOpenTime,
       );
       return openTimes(timeframe, start, Math.min(until, NOW)).map((time) =>
         candle(time),

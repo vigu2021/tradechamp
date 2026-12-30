@@ -10,6 +10,7 @@ import {
   formatVolume,
 } from "@/features/market-data/chart/price-format";
 import { formatCandleTime } from "@/features/market-data/chart/time-format";
+import { candleStart } from "@/features/market-data/chart/timeframes";
 import type { Candle, Instrument } from "@/features/market-data/types";
 import type { Timeframe } from "@/lib/api/generated";
 
@@ -35,6 +36,14 @@ export function CandlePlot({
   const candle = useChartValue(chart, "candleToRead");
   const decimals = useChartValue(chart, "priceDecimals");
   const drawnTimeframe = useChartValue(chart, "drawnTimeframe") ?? timeframe;
+  const oldestCandleTime = candleStart(
+    history?.oldestOpenTime ?? 0,
+    drawnTimeframe,
+  );
+  const newestCandleTime = candleStart(
+    history?.newestOpenTime ?? 0,
+    drawnTimeframe,
+  );
 
   function openMenu(event: MouseEvent<HTMLDivElement>) {
     // A long press reads a candle's values.
@@ -55,9 +64,9 @@ export function CandlePlot({
       role="slider"
       tabIndex={0}
       aria-label={`${name} candles, ${drawnTimeframe}`}
-      aria-valuemin={history?.oldestOpenTime ?? 0}
-      aria-valuemax={history?.newestOpenTime ?? 0}
-      aria-valuenow={candle?.openTime ?? 0}
+      aria-valuemin={oldestCandleTime}
+      aria-valuemax={newestCandleTime}
+      aria-valuenow={candle?.openTime ?? newestCandleTime}
       aria-valuetext={
         candle ? spokenText(candle, drawnTimeframe, decimals) : "No candles"
       }

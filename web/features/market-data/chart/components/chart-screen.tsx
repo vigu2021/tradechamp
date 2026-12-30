@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { TryAgainButton } from "@/components/buttons/try-again-button";
 import {
-  type ChartTarget,
+  DEFAULT_TIMEFRAME,
   findChart,
   lastChartAddress,
   readAddress,
@@ -17,6 +17,7 @@ import { useChartSearch } from "@/features/market-data/chart/hooks";
 import { useInstruments } from "@/features/market-data/hooks";
 import type { Instrument } from "@/features/market-data/types";
 import { generalErrorMessage } from "@/lib/api/error-messages";
+import type { Timeframe } from "@/lib/api/generated";
 
 /** The whole chart page. The address says what it shows, so reload, Back and a sent link all work. */
 export function ChartScreen() {
@@ -55,8 +56,9 @@ function FoundCoins({ instruments, isListFailing }: FoundCoinsProps) {
   const search = useChartSearch();
   const [openInstrument, setOpenInstrument] = useState<Instrument | null>(null);
 
+  const address = readAddress(new URLSearchParams(search));
   const target = findChart(
-    readAddress(new URLSearchParams(search)),
+    address,
     instruments,
     lastChartAddress(),
     openInstrument,
@@ -81,20 +83,23 @@ function FoundCoins({ instruments, isListFailing }: FoundCoinsProps) {
       <CenteredMessage>No coins yet.</CenteredMessage>
     </main>
   ) : (
-    <UnknownCoin instruments={instruments} />
+    <UnknownCoin
+      instruments={instruments}
+      timeframe={address.timeframe ?? DEFAULT_TIMEFRAME}
+    />
   );
 }
 
-function UnknownCoin({ instruments }: { instruments: Instrument[] }) {
+type UnknownCoinProps = { instruments: Instrument[]; timeframe: Timeframe };
+
+function UnknownCoin({ instruments, timeframe }: UnknownCoinProps) {
   const [isPickerOpen, setIsPickerOpen] = useState(true);
 
   function open(instrument: Instrument) {
-    const target: ChartTarget = {
-      instrument,
-      timeframe: "1h",
-      leftEdgeTime: null,
-    };
-    writeAddress(target, "new step for Back");
+    writeAddress(
+      { instrument, timeframe, leftEdgeTime: null },
+      "new step for Back",
+    );
   }
 
   return (

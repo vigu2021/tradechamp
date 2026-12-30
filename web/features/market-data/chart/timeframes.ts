@@ -26,6 +26,11 @@ export const TIMEFRAME_RULES: Record<Timeframe, TimeframeRules> = {
   },
 };
 
+/** When the candle holding this time opened. */
+export function candleStart(time: number, timeframe: Timeframe): number {
+  return time - (time % TIMEFRAME_RULES[timeframe].lengthMs);
+}
+
 /** Also counts the candles that start before the period or end after it. */
 export function candleCountIn(
   start: number,

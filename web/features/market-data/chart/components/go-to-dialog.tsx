@@ -26,11 +26,14 @@ export function GoToDialog({
 }: GoToDialogProps) {
   const oldestDay = dayInputValue(history.oldestOpenTime, timeframe);
   const newestDay = dayInputValue(history.newestOpenTime, timeframe);
-  const [fromDay, setFromDay] = useState(
-    firstVisibleTime === null
-      ? newestDay
-      : dayInputValue(firstVisibleTime, timeframe),
-  );
+  const [fromDay, setFromDay] = useState(() => {
+    const firstVisibleDay = dayInputValue(
+      firstVisibleTime ?? history.newestOpenTime,
+      timeframe,
+    );
+    // The first candle can open the day before the first saved minute.
+    return firstVisibleDay < oldestDay ? oldestDay : firstVisibleDay;
+  });
   const [toDay, setToDay] = useState("");
 
   return (

@@ -42,6 +42,9 @@ export function ChartStatus({
       </CenteredMessage>
     );
   }
+  if (status === "failed" && isRemoved) {
+    return <CenteredMessage>We no longer have this coin.</CenteredMessage>;
+  }
   if (status === "failed") {
     return (
       <CenteredMessage>

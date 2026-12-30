@@ -2,7 +2,7 @@ import { MINUTE_MS } from "@/features/market-data/chart/timeframes";
 import type { Instrument } from "@/features/market-data/types";
 import { Market, Timeframe } from "@/lib/api/generated";
 
-const DEFAULT_TIMEFRAME: Timeframe = "1h";
+export const DEFAULT_TIMEFRAME: Timeframe = "1h";
 const CHART_PATH = "/chart";
 const LAST_CHART_KEY = "tradechamp.last-chart";
 

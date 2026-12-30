@@ -10,7 +10,8 @@ export function useInstruments() {
   return useQuery({
     queryKey: marketDataKeys.instruments,
     queryFn: ({ signal }) => listInstruments(signal),
-    refetchInterval: REFRESH_MS,
+    // Without a list yet, asking again would swap the error message and its "Try again" for "Loading..." each time.
+    refetchInterval: ({ state }) => (state.data ? REFRESH_MS : false),
     // A new object each time, even if nothing changed: that is what lets the chart try again after a failed update.
     structuralSharing: false,
   });
