@@ -79,6 +79,7 @@ export class ChartCanvas {
   private frame: number | null = null;
   private afterFrame: (() => void)[] = [];
   private outerWidth: number | null = null;
+  private paneHeight: number | null = null;
   private isHeld = false;
   private isPointedByCode = false;
 
@@ -294,6 +295,11 @@ export class ChartCanvas {
 
   private leaveRoomForReadout(): void {
     const { height } = this.chart.paneSize();
+    if (height === this.paneHeight) {
+      return;
+    }
+
+    this.paneHeight = height;
     this.chart.priceScale("right").applyOptions({
       scaleMargins: {
         top: Math.min(READOUT_HEIGHT / height, MAX_READOUT_SHARE),
@@ -403,6 +409,13 @@ export class ChartCanvas {
     window.addEventListener("touchend", releaseTouch, { signal });
     window.addEventListener("touchcancel", releaseTouch, { signal });
 
+    // The library reports a new width, but not a new height.
+    const resizeObserver = new ResizeObserver(() =>
+      this.reportViewAfterFrame(),
+    );
+    resizeObserver.observe(container);
+    signal.addEventListener("abort", () => resizeObserver.disconnect());
+
     this.chart
       .timeScale()
       .subscribeVisibleLogicalRangeChange((range: LogicalRange | null) => {
@@ -435,8 +448,8 @@ export class ChartCanvas {
         resolve();
       }
       this.updateEnds();
+      this.leaveRoomForReadout();
       if (this.isResized()) {
-        this.leaveRoomForReadout();
         this.events.onResize();
       } else {
         this.events.onView();

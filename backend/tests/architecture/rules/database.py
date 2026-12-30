@@ -100,7 +100,7 @@ def _missing_from_problems(tree: ast.Module) -> Iterator[str]:
             continue
         next_call_name = next_call_names.get(node)
         # `select(1)` only asks whether Postgres answers, but `select(1).where(User.is_active)` reads a table.
-        reads_no_table = next_call_name != "where" and all(isinstance(argument, ast.Constant) for argument in node.args)
+        reads_no_table = next_call_name in (None, "limit") and all(isinstance(argument, ast.Constant) for argument in node.args)
         if next_call_name != "select_from" and not reads_no_table:
             yield f"line {node.lineno}: every select names its table right after it: select(...).select_from(User)"
 

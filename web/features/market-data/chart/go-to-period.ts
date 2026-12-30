@@ -3,6 +3,8 @@ import { timeframeThatFits } from "@/features/market-data/chart/timeframes";
 import type { Timeframe } from "@/lib/api/generated";
 
 const DAY_AND_A_HALF_MS = 36 * 60 * 60_000;
+/** In pixels, for three more digits: higher prices make the price axis wider, and the candles' part narrower. */
+const ROOM_FOR_HIGHER_PRICES = 24;
 
 export type Period = {
   timeframe: Timeframe;
@@ -28,7 +30,7 @@ export function goToPeriod(
     timeframe,
     period.leftEdgeTime,
     period.rightEdgeTime,
-    chartWidth,
+    chartWidth - ROOM_FOR_HIGHER_PRICES,
   );
   // The same dates again, since on 1d they are UTC days.
   return periodOn(fittingTimeframe, fromDay, toDay);

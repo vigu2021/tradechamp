@@ -1,3 +1,4 @@
+import type { IChartApiBase } from "lightweight-charts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listCandles } from "@/features/market-data/api";
@@ -6,6 +7,7 @@ import {
   type ChartView,
 } from "@/features/market-data/chart/engine/candle-chart";
 import { ChartCanvas } from "@/features/market-data/chart/engine/chart-canvas";
+import { goToPeriod } from "@/features/market-data/chart/go-to-period";
 import {
   MINUTE_MS,
   TIMEFRAME_RULES,
@@ -43,27 +45,31 @@ let newestSaved: number;
 let oldestSaved: number;
 let missing: [number, number];
 let preciseFrom: number;
+let expensiveFrom: number;
 
 beforeEach(async () => {
   screen = openScreen();
   newestSaved = NEWEST;
   missing = [0, 0];
   preciseFrom = 0;
+  expensiveFrom = Number.POSITIVE_INFINITY;
   oldestSaved = btc.history?.oldestOpenTime ?? 0;
   vi.mocked(listCandles).mockImplementation(
     async ({ instrumentId, timeframe, until, count }) => {
       const { lengthMs } = TIMEFRAME_RULES[timeframe];
       const start = Math.max(until - count * lengthMs, oldestSaved);
       const end = Math.min(until, newestSaved + MINUTE_MS);
-      const price = instrumentId === pepe.id ? 0.00000381 : 48345.26;
+      const usualPrice = instrumentId === pepe.id ? 0.00000381 : 48345.26;
       const times = openTimes(timeframe, start, end).filter(
         (time) => time < missing[0] || time >= missing[1],
       );
       return times.map((time) => {
         const btcPrice = time < preciseFrom ? "48345" : "48345.26";
         const text = instrumentId === pepe.id ? "0.00000381" : btcPrice;
+        const price = time < expensiveFrom ? usualPrice : usualPrice * 100;
         return {
           ...candle(time, text),
+          close: price,
           open: price,
           high: price * 1.01,
           low: price * 0.99,
@@ -230,6 +236,50 @@ it("steps once for every arrow key, also faster than the screen is drawn", async
   );
 });
 
+it("steps from the last candle to the next one with the mouse on the chart", async () => {
+  await open({ leftEdgeTime: MARCH });
+  const lastOnScreen = chart.getSnapshot().candleToRead?.openTime ?? 0;
+  pointAtRightEdge();
+  await nextFrames();
+  expect(chart.getSnapshot().candleToRead?.openTime).toBe(lastOnScreen);
+
+  await press("ArrowRight", 1);
+  await press("-", 1);
+
+  expect(chart.getSnapshot().candleToRead?.openTime).toBe(lastOnScreen + HOUR);
+});
+
+it("shows the whole period from Go to when its prices make the axis wider", async () => {
+  expensiveFrom = Date.parse("2025-07-01T00:00Z");
+  await open({ timeframe: "4h", leftEdgeTime: Date.parse("2024-03-10") });
+  const { width } = canvas;
+  const lastDay = new Date(Date.parse("2025-07-01") + (width / 12 - 1) * DAY);
+  const days = {
+    fromDay: "2025-07-01",
+    toDay: lastDay.toISOString().slice(0, 10),
+  };
+
+  const period = goToPeriod(days, "4h", width);
+  await open({ ...period, canLeaveSpace: true });
+
+  expect(canvas.width).toBeLessThan(width);
+  const lastOnScreen = chart.getSnapshot().candleToRead?.openTime ?? 0;
+  const { lengthMs } = TIMEFRAME_RULES[period?.timeframe ?? "4h"];
+  expect(lastOnScreen + lengthMs).toBeGreaterThanOrEqual(
+    period?.rightEdgeTime ?? Infinity,
+  );
+});
+
+it("leaves room for the values again when only the height changes", async () => {
+  await screen.resizeTo(PHONE_WIDTH, 900);
+  await open({ leftEdgeTime: MARCH });
+  const marginBefore = topMargin();
+
+  await screen.resizeTo(PHONE_WIDTH, 600);
+
+  expect(topMargin()).toBeGreaterThan(marginBefore);
+});
+
 it("keeps the left edge however often the window is resized", async () => {
   await open({ leftEdgeTime: MARCH });
   const { firstVisibleTime } = chart;
@@ -383,6 +433,21 @@ function scrollSideways(): void {
   screen.container.firstElementChild?.dispatchEvent(
     new WheelEvent("wheel", { deltaX: -200, clientX: 200, bubbles: true }),
   );
+}
+
+/** The part of the height that stays free above the candles. */
+function topMargin(): number {
+  const library: IChartApiBase = Reflect.get(canvas, "chart");
+  const { scaleMargins } = library.priceScale("right").options();
+  return scaleMargins.top;
+}
+
+function pointAtRightEdge(): void {
+  const place = { clientX: canvas.width - 2, clientY: 200, bubbles: true };
+  for (const part of screen.container.querySelectorAll("canvas")) {
+    part.dispatchEvent(new MouseEvent("mouseenter", place));
+    part.dispatchEvent(new MouseEvent("mousemove", place));
+  }
 }
 
 async function press(key: string, times: number): Promise<void> {

@@ -4,12 +4,12 @@ const FRAMES_MS = 50;
 
 export type Screen = {
   container: HTMLElement;
-  resizeTo: (width: number) => Promise<void>;
+  resizeTo: (width: number, height?: number) => Promise<void>;
 };
 
 /** What the real `lightweight-charts` needs to run without a browser: somewhere to draw, and a size. */
 export function openScreen(): Screen {
-  let report: (width: number) => void = () => {};
+  const observers: ((width: number, height: number) => void)[] = [];
   vi.useFakeTimers({
     toFake: [
       "requestAnimationFrame",
@@ -35,8 +35,9 @@ export function openScreen(): Screen {
       constructor(private readonly report: (entries: unknown[]) => void) {}
       observe(target: Element) {
         if (target === container) {
-          report = (width) =>
-            this.report([{ contentRect: { width, height: 600 }, target }]);
+          observers.push((width, height) =>
+            this.report([{ contentRect: { width, height }, target }]),
+          );
         }
       }
       unobserve() {}
@@ -60,8 +61,10 @@ export function openScreen(): Screen {
   }
   return {
     container,
-    resizeTo: async (width) => {
-      report(width);
+    resizeTo: async (width, height = 600) => {
+      for (const report of observers) {
+        report(width, height);
+      }
       await nextFrames();
     },
   };

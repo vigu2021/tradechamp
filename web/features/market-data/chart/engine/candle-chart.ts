@@ -520,6 +520,8 @@ export class CandleChart {
       Math.min(0, index - 0.5 - visibleRange.from) +
       Math.max(0, index + 0.5 - visibleRange.to);
     if (stepsOffScreen !== 0) {
+      // Or the library reports the candle that moves under a still mouse, as if the mouse had chosen it.
+      this.canvas.pointAt(null);
       this.place.moveByCandles(stepsOffScreen);
     }
     this.pointedTime = null;

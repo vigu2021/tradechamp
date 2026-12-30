@@ -235,6 +235,28 @@ describe("what it says", () => {
     expect(screen.getByText("We no longer have this coin.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
+
+  it("when older candles are asked for of a coin that was removed", async () => {
+    candlesAreSaved({ failBefore: NOW - 400 * HOUR });
+    await openPage("/chart?coin=BTCUSDT&market=spot");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+
+    vi.mocked(listInstruments).mockImplementation(async () => [eth]);
+    await wait(REFRESH_MS);
+
+    expect(screen.getByText("Couldn't load more candles.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("when a coin is removed before it has candles", async () => {
+    await openPage("/chart", [{ ...btc, history: null, lastPrice: null }]);
+    vi.mocked(listInstruments).mockImplementation(async () => [eth]);
+
+    await wait(REFRESH_MS);
+
+    expect(screen.getByText("We no longer have this coin.")).toBeTruthy();
+    expect(screen.queryByText(/No candles yet/)).toBeNull();
+  });
 });
 
 describe("using it", () => {
