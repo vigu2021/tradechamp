@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { Sheet } from "@/components/dialogs/sheet";
 import {
-  formatPair,
+  formatTradingPair,
   MARKET_NAMES,
 } from "@/features/market-data/instrument-names";
 import type { Instrument } from "@/features/market-data/types";
@@ -81,7 +81,7 @@ export function InstrumentPicker({
                 onClick={() => select(instrument)}
                 className="min-h-11 w-full rounded-lg px-3 text-left font-semibold hover:bg-raised/60 aria-[current=true]:bg-raised"
               >
-                {formatPair(instrument.symbol)}
+                {formatTradingPair(instrument.symbol)}
               </button>
             </li>
           ))}

@@ -11,7 +11,7 @@ import {
   formatExactPrice,
 } from "@/features/market-data/chart/price-format";
 import {
-  formatPair,
+  formatTradingPair,
   MARKET_NAMES,
 } from "@/features/market-data/instrument-names";
 import type { Instrument } from "@/features/market-data/types";
@@ -48,7 +48,7 @@ export function ChartTopBar({
         onClick={onOpenPicker}
         className="flex min-h-11 items-center gap-2 rounded-lg px-2.5 text-lg font-semibold whitespace-nowrap hover:bg-raised"
       >
-        {formatPair(instrument.symbol)}
+        {formatTradingPair(instrument.symbol)}
         <span className="text-[0.8125rem] font-medium text-soft">
           {MARKET_NAMES[instrument.market]}
         </span>
