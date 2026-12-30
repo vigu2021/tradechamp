@@ -295,6 +295,34 @@ describe("using it", () => {
     expect(screen.getByRole("heading", { name: /ETH\/USDT/ })).toBeTruthy();
   });
 
+  it("finds a coin that is only in the other market", async () => {
+    await openPage("/chart?coin=BTCUSDT&market=perp", [btcPerp, eth]);
+    await press("/");
+    const list = within(screen.getByRole("dialog"));
+
+    fireEvent.change(list.getByRole("searchbox"), { target: { value: "eth" } });
+    expect(list.getByRole("button", { name: "ETH/USDT Spot" })).toBeTruthy();
+    fireEvent.submit(list.getByRole("searchbox"));
+    await wait(0);
+
+    expect(window.location.search).toContain("coin=ETHUSDT&market=spot");
+  });
+
+  it("finds a coin in both markets, the open one first", async () => {
+    await openPage("/chart?coin=BTCUSDT&market=perp", [btc, btcPerp]);
+    await press("/");
+    const list = within(screen.getByRole("dialog"));
+    const coins = () =>
+      list
+        .getAllByRole("button", { name: /BTC/ })
+        .map((coin) => coin.textContent);
+    expect(coins()).toEqual(["BTC/USDT"]);
+
+    fireEvent.change(list.getByRole("searchbox"), { target: { value: "btc" } });
+
+    expect(coins()).toEqual(["BTC/USDT Futures", "BTC/USDT Spot"]);
+  });
+
   it("shows the notice and link TradingView's licence asks for", async () => {
     await openPage("/chart");
     await press("/");

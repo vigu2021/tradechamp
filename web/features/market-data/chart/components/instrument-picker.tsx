@@ -17,6 +17,7 @@ type InstrumentPickerProps = {
   onClose: () => void;
 };
 
+/** Lists the open market's coins. A search looks in both, the open one first. */
 export function InstrumentPicker({
   instruments,
   selected,
@@ -26,9 +27,14 @@ export function InstrumentPicker({
   const [search, setSearch] = useState("");
   const [market, setMarket] = useState<Market>(selected?.market ?? "spot");
 
-  const foundInstruments = instruments.filter(
-    (instrument) =>
-      instrument.market === market && matches(instrument.symbol, search),
+  const isSearching = search.trim() !== "";
+  const inOpenMarket = instruments.filter((coin) => coin.market === market);
+  const inOtherMarket = instruments.filter((coin) => coin.market !== market);
+  const listedInstruments = isSearching
+    ? [...inOpenMarket, ...inOtherMarket]
+    : inOpenMarket;
+  const foundInstruments = listedInstruments.filter(({ symbol }) =>
+    matches(symbol, search),
   );
   const [firstFound] = foundInstruments;
 
@@ -82,6 +88,14 @@ export function InstrumentPicker({
                 className="min-h-11 w-full rounded-lg px-3 text-left font-semibold hover:bg-raised/60 aria-[current=true]:bg-raised"
               >
                 {formatTradingPair(instrument)}
+                {isSearching && (
+                  <>
+                    {" "}
+                    <span className="text-sm font-normal text-soft">
+                      {MARKET_NAMES[instrument.market]}
+                    </span>
+                  </>
+                )}
               </button>
             </li>
           ))}
