@@ -1,13 +1,22 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { listInstruments, listWatchlist } from "@/features/market-data/api";
+import {
+  addToWatchlist,
+  listInstruments,
+  listWatchlist,
+  removeFromWatchlist,
+} from "@/features/market-data/api";
 import { useInstruments } from "@/features/market-data/hooks";
 import { marketDataKeys } from "@/features/market-data/query-keys";
 import type { WatchedInstrument } from "@/features/market-data/types";
-import { useWatchlist } from "@/features/market-data/watchlist/hooks";
+import {
+  useAddToWatchlist,
+  useRemoveFromWatchlist,
+  useWatchlist,
+} from "@/features/market-data/watchlist/hooks";
 import { makeQueryClient } from "@/lib/query-client";
 import {
   instrument,
@@ -33,6 +42,45 @@ it.each<[string, WatchedInstrument[], boolean]>([
     true,
   ],
 ])("the chart's coins: %s", async (_case, watchlist, areKept) => {
+  const { wrapper, chartCoins } = await visitChart();
+
+  vi.mocked(listWatchlist).mockResolvedValue(watchlist);
+  const { result } = renderHook(useWatchlist, { wrapper });
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+  expect(chartCoins() !== undefined).toBe(areKept);
+});
+
+it.each([
+  {
+    change: "adding",
+    useChange: () => {
+      const add = useAddToWatchlist();
+      return () => add.mutate(btc);
+    },
+  },
+  {
+    change: "removing",
+    useChange: () => {
+      const remove = useRemoveFromWatchlist();
+      return () => remove.mutate(btc.id);
+    },
+  },
+])("the chart's coins are forgotten after $change, even if it said it failed and no watchlist arrives", async ({
+  useChange,
+}) => {
+  const { wrapper, chartCoins } = await visitChart();
+  vi.mocked(addToWatchlist).mockRejectedValue(new Error("answer lost"));
+  vi.mocked(removeFromWatchlist).mockRejectedValue(new Error("answer lost"));
+
+  const { result } = renderHook(useChange, { wrapper });
+  act(() => result.current());
+
+  await waitFor(() => expect(chartCoins()).toBeUndefined());
+});
+
+/** Leaves the chart again, so its coins are only remembered. */
+async function visitChart() {
   const queryClient = makeQueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -43,9 +91,5 @@ it.each<[string, WatchedInstrument[], boolean]>([
   await waitFor(() => expect(chartCoins()).toHaveLength(1));
   chart.unmount();
 
-  vi.mocked(listWatchlist).mockResolvedValue(watchlist);
-  const { result } = renderHook(useWatchlist, { wrapper });
-  await waitFor(() => expect(result.current.isSuccess).toBe(true));
-
-  expect(chartCoins() !== undefined).toBe(areKept);
-});
+  return { wrapper, chartCoins };
+}

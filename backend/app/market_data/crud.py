@@ -35,6 +35,15 @@ async def update_instrument_to_inactive(database_session: AsyncSession, instrume
     await database_session.execute(statement)
 
 
+async def update_load_problem_to_failed_unless_it_has_one(database_session: AsyncSession, instrument_ids: Sequence[int]) -> None:
+    statement = (
+        update(Instrument)
+        .where(and_(Instrument.id.in_(instrument_ids), Instrument.load_problem.is_(None)))
+        .values(load_problem=LoadProblem.FAILED)
+    )
+    await database_session.execute(statement)
+
+
 async def update_load_problem(database_session: AsyncSession, instrument_id: int, load_problem: LoadProblem | None) -> None:
     statement = (
         update(Instrument)

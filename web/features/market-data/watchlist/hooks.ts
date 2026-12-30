@@ -63,6 +63,11 @@ function useRefreshWatchlist() {
   const queryClient = useQueryClient();
 
   return (_nothing: unknown, error: Error | null) => {
+    // Not left to the new watchlist, which may never arrive. A chart that is open asks for its coins by itself.
+    void queryClient.resetQueries({
+      queryKey: marketDataKeys.instruments,
+      type: "inactive",
+    });
     // Also after an error: the change can be saved while its answer got lost.
     const refreshed = queryClient.invalidateQueries({
       queryKey: marketDataKeys.watchlist,

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
 
 import { Modal } from "@/components/dialogs/modal";
 import { formatTradingPairAndMarket } from "@/features/market-data/instrument-names";
@@ -24,6 +25,16 @@ export function CoinMenu({
   onRemove,
   onClose,
 }: CoinMenuProps) {
+  // It would stay behind while its coin moves away.
+  useEffect(() => {
+    window.addEventListener("scroll", onClose);
+    window.addEventListener("resize", onClose);
+    return () => {
+      window.removeEventListener("scroll", onClose);
+      window.removeEventListener("resize", onClose);
+    };
+  }, [onClose]);
+
   return (
     <Modal
       label={`Options for ${formatTradingPairAndMarket(coin)}`}

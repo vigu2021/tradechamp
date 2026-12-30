@@ -33,7 +33,6 @@ describe("statusLabel", () => {
 
 describe("statusDetail", () => {
   it.each<[string, WatchedInstrument["status"], string]>([
-    ["Starts in a moment", "waiting", "2026-12-28T17:00Z"],
     ["Chart opens when done", "loading", "2026-12-28T17:00Z"],
     ["Updated just now", "up_to_date", "2026-12-28T17:59Z"],
     ["Updated just now", "up_to_date", "2026-12-28T18:05Z"],
@@ -53,9 +52,12 @@ describe("statusDetail", () => {
     );
   });
 
-  it("is nothing without prices", () => {
-    const coin = watchedInstrument({ status: "failed", history: null });
+  it.each<[string | null, WatchedInstrument["status"]]>([
+    ["Starts in a moment", "waiting"],
+    [null, "failed"],
+  ])("without prices: %s", (detail, status) => {
+    const coin = watchedInstrument({ status, history: null });
 
-    expect(statusDetail(coin, NOW)).toBeNull();
+    expect(statusDetail(coin, NOW)).toBe(detail);
   });
 });

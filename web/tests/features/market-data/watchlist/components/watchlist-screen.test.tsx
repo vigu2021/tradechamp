@@ -144,6 +144,25 @@ describe("the list", () => {
   });
 });
 
+it("closes a coin's menu when the page scrolls", async () => {
+  await openPage();
+  await click("Options for BTC/USDT Spot");
+  expect(screen.getByRole("dialog")).toBeTruthy();
+
+  fireEvent.scroll(window);
+
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("marks where trading stopped, also while the worker is down", async () => {
+  savedCoins = [{ ...btc, isTrading: false, status: "not_updating" }];
+  await openPage();
+
+  expect(
+    screen.getByRole("img", { name: /when trading stopped$/ }),
+  ).toBeTruthy();
+});
+
 describe("filtering and sorting", () => {
   const eth = watchedInstrument({
     id: 3,

@@ -108,10 +108,7 @@ class CandleWorker:
             last_finished_open_time = await self._binance_clients[market].fetch_last_finished_open_time()
         except Exception:
             log.exception("market_update_failed", market=market)
-            for instrument in idle_instruments:
-                # Still the last thing Binance said about it, and the page warns before such a coin is removed.
-                if instrument.load_problem is not LoadProblem.NOT_TRADING:
-                    await self._note_problem(instrument, LoadProblem.FAILED)
+            await self._note_market_failure(market, idle_instruments)
             return
 
         trading_symbols = {trading_pair.symbol for trading_pair in trading_pairs}
@@ -189,6 +186,16 @@ class CandleWorker:
             await crud.update_load_problem(database_session, instrument_id, None)
             await database_session.commit()
         return True
+
+    async def _note_market_failure(self, market: Market, instruments: Sequence[Instrument]) -> None:
+        """`NOT_TRADING` stays: it is still the last thing Binance said, and the page warns before such a coin is removed."""
+        instrument_ids = [instrument.id for instrument in instruments]
+        try:
+            async with self._database_session_factory() as database_session:
+                await crud.update_load_problem_to_failed_unless_it_has_one(database_session, instrument_ids)
+                await database_session.commit()
+        except SQLAlchemyError:
+            log.exception("market_failure_not_saved", market=market)
 
     async def _note_problem(self, instrument: Instrument, load_problem: LoadProblem) -> None:
         try:

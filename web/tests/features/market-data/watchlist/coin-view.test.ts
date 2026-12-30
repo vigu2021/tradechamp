@@ -8,14 +8,20 @@ import { watchedInstrument } from "@/tests/features/market-data/builders";
 
 it("puts the longest history first, and coins without prices last", () => {
   const waiting = watchedInstrument({ history: null });
-  const young = watchedInstrument({
-    history: { oldestOpenTime: 50, newestOpenTime: 100 },
+  const oneCandle = watchedInstrument({
+    history: { oldestOpenTime: 10, newestOpenTime: 10 },
   });
-  const old = watchedInstrument({
-    history: { oldestOpenTime: 0, newestOpenTime: 100 },
+  const stoppedEarly = watchedInstrument({
+    history: { oldestOpenTime: 0, newestOpenTime: 20 },
+  });
+  const longest = watchedInstrument({
+    history: { oldestOpenTime: 50, newestOpenTime: 100 },
   });
 
   expect(
-    coinsInView([waiting, young, old], { ...FIRST_VIEW, order: "history" }),
-  ).toEqual([old, young, waiting]);
+    coinsInView([waiting, oneCandle, stoppedEarly, longest], {
+      ...FIRST_VIEW,
+      order: "history",
+    }),
+  ).toEqual([longest, stoppedEarly, oneCandle, waiting]);
 });

@@ -57,6 +57,7 @@ export function coinsInView(
     .toSorted(COMPARE_COINS[order]);
 }
 
+/** Below 0 without prices, since a coin with one candle has a length of 0. */
 function historyLength({ history }: WatchedInstrument): number {
-  return history ? history.newestOpenTime - history.oldestOpenTime : 0;
+  return history ? history.newestOpenTime - history.oldestOpenTime : -1;
 }

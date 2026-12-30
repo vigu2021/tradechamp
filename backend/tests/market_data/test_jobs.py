@@ -483,13 +483,16 @@ async def test_one_failing_market_does_not_stop_the_other(
 async def test_a_failing_market_does_not_hide_that_an_instrument_stopped_trading(
     database_session: AsyncSession, fake_binance: FakeBinance, worker: CandleWorker
 ) -> None:
+    """Also if another update found that out while this one was asking."""
     stopped_instrument = await add_usdt_instrument(database_session, "BTT", Market.SPOT, is_ready=False)
-    await worker.update_all_instruments()
 
-    def refuse(_request: httpx2.Request) -> None:
+    async def fail_after_the_other_update(_request: httpx2.Request) -> None:
+        await update_load_problem(database_session, stopped_instrument.id, LoadProblem.NOT_TRADING)
+        await database_session.commit()
         raise httpx2.ConnectError("refused")
 
-    fake_binance.before_answering = refuse
+    fake_binance.before_answering = fail_after_the_other_update
+
     await worker.update_all_instruments()
 
     assert await _is_ready_and_problem(database_session, stopped_instrument) == (False, LoadProblem.NOT_TRADING)

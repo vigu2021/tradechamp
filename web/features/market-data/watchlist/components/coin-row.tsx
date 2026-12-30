@@ -24,11 +24,11 @@ import {
 } from "@/features/market-data/watchlist/timeline";
 import type { WatchStatus } from "@/lib/api/generated";
 
-// On a phone the bar gets a line of its own, under the rest.
+// On a phone or tablet the bar gets a line of its own, under the rest.
 const ROW_COLUMNS =
-  "grid grid-cols-[minmax(0,1fr)_auto_2.75rem] items-center gap-x-2 gap-y-1.5 md:grid-cols-[10rem_minmax(0,1fr)_12rem_2.75rem] md:gap-x-6";
+  "grid grid-cols-[minmax(0,1fr)_auto_2.75rem] items-center gap-x-2 gap-y-1.5 lg:grid-cols-[10rem_minmax(0,1fr)_12rem_2.75rem] lg:gap-x-6";
 const BAR_CELL =
-  "col-span-full row-start-2 md:col-span-1 md:col-start-2 md:row-start-1";
+  "col-span-full row-start-2 lg:col-span-1 lg:col-start-2 lg:row-start-1";
 
 const STATUS_COLORS: Record<WatchStatus, string> = {
   waiting: "text-soft",
@@ -73,7 +73,7 @@ export function CoinRow({ coin, timeline, onRemove }: CoinRowProps) {
 
   return (
     <li
-      className={`${ROW_COLUMNS} border-t border-line pt-2.5 pb-4 md:min-h-18 md:py-2`}
+      className={`${ROW_COLUMNS} border-t border-line pt-2.5 pb-4 lg:min-h-18 lg:py-2`}
     >
       <p className="wrap-anywhere">
         {chartAddress ? (
@@ -92,7 +92,7 @@ export function CoinRow({ coin, timeline, onRemove }: CoinRowProps) {
       <div className={BAR_CELL}>
         <HistoryBar coin={coin} timeline={timeline} />
       </div>
-      <div className="text-right md:text-left">
+      <div className="text-right lg:text-left">
         <p className={`font-medium ${STATUS_COLORS[coin.status]}`}>
           {statusLabel(coin)}
         </p>
@@ -156,14 +156,15 @@ function HistoryBar({
   return (
     <div
       role="img"
-      aria-label={`Prices from ${oldestMonth} to ${newestMonth}`}
+      aria-label={`Prices from ${oldestMonth} to ${newestMonth}${coin.isTrading ? "" : ", when trading stopped"}`}
       className="relative h-3.5 rounded border border-raised bg-panel"
     >
       <div
-        className={`absolute -inset-y-px min-w-1 rounded ${coin.isReady ? "bg-edge" : "bg-accent"} transition-[width] duration-500 motion-reduce:transition-none`}
+        // Its own colours in high contrast too, which would paint it like the page.
+        className={`absolute -inset-y-px min-w-1 rounded forced-color-adjust-none ${coin.status === "loading" ? "bg-accent" : "bg-edge"} transition-[left,width] duration-500 motion-reduce:transition-none`}
         style={{ left: barLeft, width: `${width}%` }}
       >
-        {coin.status === "not_trading" && (
+        {!coin.isTrading && (
           <div className="absolute -inset-y-1.5 right-0 w-0.75 rounded-sm bg-error" />
         )}
       </div>
