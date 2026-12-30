@@ -3,8 +3,8 @@
 import Link from "next/link";
 
 import { LogoMark } from "@/components/layout/logo-mark";
-import type { CandleChart } from "@/features/market-data/chart/candle-chart";
 import { TimeframeButtons } from "@/features/market-data/chart/components/timeframe-buttons";
+import type { CandleChart } from "@/features/market-data/chart/engine/candle-chart";
 import { useChartValue } from "@/features/market-data/chart/hooks";
 import {
   formatChange,

@@ -15,8 +15,8 @@ import {
   lastBlockOf,
   reachesNewest,
   withNewestCandles,
-} from "@/features/market-data/chart/candle-blocks";
-import type { VisibleRange } from "@/features/market-data/chart/chart-canvas";
+} from "@/features/market-data/chart/engine/candle-blocks";
+import type { VisibleRange } from "@/features/market-data/chart/engine/chart-canvas";
 import {
   MINUTE_MS,
   TIMEFRAME_RULES,

@@ -1,8 +1,8 @@
-import type { CandleCanvas } from "@/features/market-data/chart/candle-chart";
+import type { CandleCanvas } from "@/features/market-data/chart/engine/candle-chart";
 import type {
   CanvasEvents,
   VisibleRange,
-} from "@/features/market-data/chart/chart-canvas";
+} from "@/features/market-data/chart/engine/chart-canvas";
 import type { Candle } from "@/features/market-data/types";
 
 /** Keeps what `CandleChart` draws, and moves like the real one: adding or dropping candles leaves the view in place. */

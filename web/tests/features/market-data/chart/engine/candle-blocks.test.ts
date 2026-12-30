@@ -9,7 +9,7 @@ import {
   keepCandles,
   reachesNewest,
   withNewestCandles,
-} from "@/features/market-data/chart/candle-blocks";
+} from "@/features/market-data/chart/engine/candle-blocks";
 import {
   MINUTE_MS,
   TIMEFRAME_RULES,

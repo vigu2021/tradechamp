@@ -1,9 +1,8 @@
 "use client";
 
 import type { MouseEvent, RefObject } from "react";
-
-import type { CandleChart } from "@/features/market-data/chart/candle-chart";
 import type { MenuPlace } from "@/features/market-data/chart/components/chart-menu";
+import type { CandleChart } from "@/features/market-data/chart/engine/candle-chart";
 import { useChartValue } from "@/features/market-data/chart/hooks";
 import {
   formatChange,

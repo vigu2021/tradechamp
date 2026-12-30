@@ -5,7 +5,7 @@ import {
   CandleChart,
   type ChartView,
   EMPTY_SNAPSHOT,
-} from "@/features/market-data/chart/candle-chart";
+} from "@/features/market-data/chart/engine/candle-chart";
 import {
   MINUTE_MS,
   TIMEFRAME_RULES,

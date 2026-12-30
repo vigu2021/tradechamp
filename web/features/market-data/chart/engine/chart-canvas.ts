@@ -17,7 +17,7 @@ import {
 import {
   formatTimeMark,
   LocalTimeScale,
-} from "@/features/market-data/chart/local-time-scale";
+} from "@/features/market-data/chart/engine/local-time-scale";
 import { axisPriceFormat } from "@/features/market-data/chart/price-format";
 import { formatCandleTime } from "@/features/market-data/chart/time-format";
 import { TIMEFRAME_RULES } from "@/features/market-data/chart/timeframes";

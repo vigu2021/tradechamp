@@ -90,8 +90,10 @@ Shared pieces in `components/`, each in a folder named after its purpose:
 
 `features/market-data/chart/` is the page `/chart`. What sits above that folder is for every page about coins, so it never imports from `chart/`: that would make those pages download the chart library too. The address says what it shows, so reload, Back and a sent link work.
 
+`chart/engine/` is the chart itself. It lives outside React, because moving the chart changes it 60 times a second. `chart/hooks.ts` connects the two: a component reads one value of the chart with `useChartValue`.
+
 - `chart-canvas.ts` is the only file that knows `lightweight-charts`, whose traps are explained there.
-- `candle-chart.ts` decides what is shown: the coin, the timeframe and the candle to read. It lives outside React, because moving the chart changes it 60 times a second. A component reads one value of it with `useChartValue`.
+- `candle-chart.ts` decides what is shown: the coin, the timeframe and the candle to read.
 - `chart-place.ts` knows where the chart belongs, and tells a move by hand from a shift the library made, which it corrects.
 - `loaded-candles.ts` gets the candles: what to load next, what to drop, and what to do when it fails.
 - `candle-blocks.ts` cuts the history into the blocks that are asked for.

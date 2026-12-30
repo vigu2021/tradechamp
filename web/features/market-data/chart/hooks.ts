@@ -7,17 +7,16 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-
-import {
-  CandleChart,
-  type ChartSnapshot,
-  EMPTY_SNAPSHOT,
-} from "@/features/market-data/chart/candle-chart";
 import {
   currentSearch,
   subscribeToAddress,
 } from "@/features/market-data/chart/chart-address";
-import { ChartCanvas } from "@/features/market-data/chart/chart-canvas";
+import {
+  CandleChart,
+  type ChartSnapshot,
+  EMPTY_SNAPSHOT,
+} from "@/features/market-data/chart/engine/candle-chart";
+import { ChartCanvas } from "@/features/market-data/chart/engine/chart-canvas";
 
 const subscribeToNothing = () => () => {};
 

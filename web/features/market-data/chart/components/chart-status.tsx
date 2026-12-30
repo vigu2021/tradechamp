@@ -3,8 +3,8 @@
 import type { ReactNode } from "react";
 
 import { TryAgainButton } from "@/components/buttons/try-again-button";
-import type { CandleChart } from "@/features/market-data/chart/candle-chart";
 import { CenteredMessage } from "@/features/market-data/chart/components/centered-message";
+import type { CandleChart } from "@/features/market-data/chart/engine/candle-chart";
 import { useChartValue } from "@/features/market-data/chart/hooks";
 import { formatDay } from "@/features/market-data/chart/time-format";
 import { formatTradingPair } from "@/features/market-data/instrument-names";

@@ -4,12 +4,11 @@ import type {
   UTCTimestamp,
 } from "lightweight-charts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-import { goToPeriod } from "@/features/market-data/chart/go-to-period";
 import {
   formatTimeMark,
   LocalTimeScale,
-} from "@/features/market-data/chart/local-time-scale";
+} from "@/features/market-data/chart/engine/local-time-scale";
+import { goToPeriod } from "@/features/market-data/chart/go-to-period";
 import {
   dayInputValue,
   formatCandleTime,

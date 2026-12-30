@@ -1,6 +1,6 @@
 "use client";
 
-import type { CandleChart } from "@/features/market-data/chart/candle-chart";
+import type { CandleChart } from "@/features/market-data/chart/engine/candle-chart";
 import { useChartValue } from "@/features/market-data/chart/hooks";
 import {
   formatChange,

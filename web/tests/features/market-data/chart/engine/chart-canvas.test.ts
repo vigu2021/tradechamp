@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ChartCanvas } from "@/features/market-data/chart/chart-canvas";
+import { ChartCanvas } from "@/features/market-data/chart/engine/chart-canvas";
 import { MINUTE_MS } from "@/features/market-data/chart/timeframes";
 import { candle, openTimes } from "@/tests/features/market-data/builders";
 import {

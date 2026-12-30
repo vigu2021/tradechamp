@@ -4,8 +4,8 @@ import { listCandles } from "@/features/market-data/api";
 import {
   CandleChart,
   type ChartView,
-} from "@/features/market-data/chart/candle-chart";
-import { ChartCanvas } from "@/features/market-data/chart/chart-canvas";
+} from "@/features/market-data/chart/engine/candle-chart";
+import { ChartCanvas } from "@/features/market-data/chart/engine/chart-canvas";
 import {
   MINUTE_MS,
   TIMEFRAME_RULES,

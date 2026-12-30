@@ -25,7 +25,7 @@ import { apiError } from "@/tests/support/api-error";
 import { renderWithQueryClient } from "@/tests/support/render-with-query-client";
 
 vi.mock("@/features/market-data/api");
-vi.mock("@/features/market-data/chart/chart-canvas", async () => {
+vi.mock("@/features/market-data/chart/engine/chart-canvas", async () => {
   const { FakeCanvas } = await import(
     "@/tests/features/market-data/fake-canvas"
   );

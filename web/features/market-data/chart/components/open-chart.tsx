@@ -1,8 +1,6 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-
-import type { ChartView } from "@/features/market-data/chart/candle-chart";
 import {
   type ChartTarget,
   currentSearch,
@@ -22,6 +20,7 @@ import {
 } from "@/features/market-data/chart/components/go-to-dialog";
 import { InstrumentPicker } from "@/features/market-data/chart/components/instrument-picker";
 import { TimeframeButtons } from "@/features/market-data/chart/components/timeframe-buttons";
+import type { ChartView } from "@/features/market-data/chart/engine/candle-chart";
 import { goToPeriod } from "@/features/market-data/chart/go-to-period";
 import {
   useCandleChart,

@@ -3,20 +3,20 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
   type CandleRun,
   candlesFrom,
-} from "@/features/market-data/chart/candle-blocks";
+} from "@/features/market-data/chart/engine/candle-blocks";
 import type {
   CanvasEvents,
   ChartCanvas,
-} from "@/features/market-data/chart/chart-canvas";
+} from "@/features/market-data/chart/engine/chart-canvas";
 import {
   ChartPlace,
   type Zoom,
-} from "@/features/market-data/chart/chart-place";
+} from "@/features/market-data/chart/engine/chart-place";
 import {
   type CandlesChange,
   LoadedCandles,
   type LoadedView,
-} from "@/features/market-data/chart/loaded-candles";
+} from "@/features/market-data/chart/engine/loaded-candles";
 import {
   decimalsIn,
   mostDecimalsIn,
