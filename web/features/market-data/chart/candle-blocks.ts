@@ -5,6 +5,7 @@ import {
 } from "@/features/market-data/chart/timeframes";
 import type { Candle, History } from "@/features/market-data/types";
 import type { Timeframe } from "@/lib/api/generated";
+import { clamp } from "@/lib/clamp";
 
 /** Blocks `first` to `last`, both included. */
 export type BlockRange = { first: number; last: number };
@@ -142,8 +143,4 @@ export function withNewestCandles(
 function blockLength(timeframe: Timeframe): number {
   const { lengthMs, candlesPerBlock } = TIMEFRAME_RULES[timeframe];
   return lengthMs * candlesPerBlock;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max);
 }
