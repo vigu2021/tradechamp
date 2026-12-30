@@ -2,9 +2,9 @@
 
 from typing import Annotated, Final
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Depends, Path, Query
 
-from app.auth.dependencies import CurrentUser
+from app.auth.dependencies import get_current_user
 from app.auth.errors import AuthError
 from app.core.db import DatabaseSession
 from app.core.errors.codes import CoreError
@@ -17,12 +17,15 @@ from app.market_data.schemas import CandleResponse, CandlesRequest, InstrumentRe
 LARGEST_POSTGRES_BIGINT: Final = 2**63 - 1
 
 router = APIRouter(
-    prefix="/market-data", tags=["market-data"], responses=documented_errors(AuthError.NOT_AUTHENTICATED, CoreError.SERVICE_UNAVAILABLE)
+    prefix="/market-data",
+    tags=["market-data"],
+    dependencies=[Depends(get_current_user)],
+    responses=documented_errors(AuthError.NOT_AUTHENTICATED, CoreError.SERVICE_UNAVAILABLE),
 )
 
 
 @router.get("/instruments")
-async def list_instruments(_current_user: CurrentUser, database_session: DatabaseSession) -> list[InstrumentResponse]:
+async def list_instruments(database_session: DatabaseSession) -> list[InstrumentResponse]:
     """The active instruments, in the order they were added."""
     instruments = await service.list_active_instruments(database_session)
     return [InstrumentResponse.model_validate(instrument) for instrument in instruments]
@@ -32,7 +35,6 @@ async def list_instruments(_current_user: CurrentUser, database_session: Databas
     "/instruments/{instrument_id}/candles", responses=documented_errors(CoreError.VALIDATION_ERROR, MarketDataError.INSTRUMENT_NOT_FOUND)
 )
 async def list_candles(
-    _current_user: CurrentUser,
     database_session: DatabaseSession,
     instrument_id: Annotated[int, Path(ge=1, le=LARGEST_POSTGRES_BIGINT)],
     candles_request: Annotated[CandlesRequest, Query()],
