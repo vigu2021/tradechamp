@@ -213,28 +213,19 @@ async def test_told_not_to_wait_it_still_spaces_out_its_requests(
     assert fake_clock.sleeps == pytest.approx([0.25])
 
 
-async def test_told_to_wait_too_long_it_stops_and_says_how_long(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
-    fake_binance.failures = [httpx2.Response(418, headers={"Retry-After": "121"})]
-
-    with pytest.raises(AppError) as raised:
-        await _send_one_request(binance_client)
-
-    assert raised.value.error_code is InstrumentError.EXCHANGE_UNAVAILABLE
-    assert raised.value.retry_after_seconds == 121
-    assert len(fake_binance.requests) == 1
-
-
 async def test_during_a_pause_that_is_too_long_later_callers_stop_without_asking(
     binance_client: BinanceClient, fake_binance: FakeBinance, fake_clock: FakeClock
 ) -> None:
-    fake_binance.failures = [httpx2.Response(418, headers={"Retry-After": "300"})]
-    with pytest.raises(AppError):
+    fake_binance.failures = [httpx2.Response(418, headers={"Retry-After": "301"})]
+    with pytest.raises(AppError) as raised:
         await _send_one_request(binance_client)
+    assert raised.value.error_code is InstrumentError.EXCHANGE_UNAVAILABLE
+    assert raised.value.retry_after_seconds == 301
 
     fake_clock.now += 100
     with pytest.raises(AppError) as raised:
         await _send_one_request(binance_client)
-    assert raised.value.retry_after_seconds == 200
+    assert raised.value.retry_after_seconds == 201
     assert len(fake_binance.requests) == 1
 
     fake_clock.now += 100
