@@ -25,7 +25,7 @@ NEWEST_END: Final = to_utc(datetime(2023, 3, 24, 14, 20, tzinfo=UTC))
 
 async def test_a_candle_keeps_every_decimal(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
     # The prices of PEPEUSDT's first minute, and a volume too long for a float.
-    fake_binance.rows[0][1:6] = ["0.00000197", "0.00000439", "0.00000197", "0.00000328", "1234567890123456.789"]
+    fake_binance.rows[0][1:6] = ["0.00000197", "0.00000439", "0.00000197", "0.00000328", "1234567890123456.7891234"]
 
     candles = await binance_client.fetch_candles("PEPEUSDT", start=UNIX_EPOCH, end=NEWEST_OPEN_TIME)
 
@@ -35,7 +35,7 @@ async def test_a_candle_keeps_every_decimal(binance_client: BinanceClient, fake_
         high=Decimal("0.00000439"),
         low=Decimal("0.00000197"),
         close=Decimal("0.00000328"),
-        volume=Decimal("1234567890123456.789"),
+        volume=Decimal("1234567890123456.7891234"),
     )
 
 
@@ -222,13 +222,13 @@ async def test_during_a_pause_that_is_too_long_later_callers_stop_without_asking
     assert raised.value.error_code is InstrumentError.EXCHANGE_UNAVAILABLE
     assert raised.value.retry_after_seconds == 301
 
-    fake_clock.now += 100
+    fake_clock.now += 180
     with pytest.raises(AppError) as raised:
         await _send_one_request(binance_client)
-    assert raised.value.retry_after_seconds == 201
+    assert raised.value.retry_after_seconds == 121
     assert len(fake_binance.requests) == 1
 
-    fake_clock.now += 100
+    fake_clock.now += 1
     await _send_one_request(binance_client)
 
 
