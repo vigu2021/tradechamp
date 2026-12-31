@@ -11,7 +11,7 @@ Only what is built or in a GitHub issue goes here, because this repo is public. 
 
 ## Market data
 
-- **Three backend folders, with imports in one direction** (#68): `chart` → `instruments` → `candles`. Code that only needs prices, such as signals, imports `candles`.
+- **Three backend folders, with imports in one direction** (#68): `chart` → `instruments` → `candles`. Code that only needs prices, such as signals, imports `candles`. On the web, what the chart and the watchlist both need about a coin is in `lib/coins.ts`.
 - **Binance only, called directly** (PR #53): USD-M perpetual futures (`perp`), no dated futures. Spot was removed for now (owner, 2026-12-31), with its saved candles: adding it back takes `Market.SPOT`, its address, request spacing and own symbol filter in `binance/` (a spot symbol has no `contractType`), its name on the web, and a migration. Its prices arrive as text and stay exact.
 - **A coin's first load goes back 5 years**, or to its first candle if it is newer (#40).
 - **A coin's saved candles have no gaps of our own** (PR #53): loading only goes forwards, from the newest saved candle. Anything that saves candles must keep this, because a minute skipped once is never looked for again. Minutes that Binance itself lacks stay missing.

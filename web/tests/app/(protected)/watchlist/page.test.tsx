@@ -7,7 +7,7 @@ import type { Role } from "@/lib/api/generated";
 import { renderWithQueryClient } from "@/tests/support/render-with-query-client";
 
 vi.mock("@/features/auth/current-user");
-vi.mock("@/features/market-data/api");
+vi.mock("@/features/watchlist/api");
 
 afterEach(() => {
   vi.resetAllMocks();
