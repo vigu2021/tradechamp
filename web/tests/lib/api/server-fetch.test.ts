@@ -29,17 +29,11 @@ afterEach(() => {
 
 describe("serverFetch", () => {
   it("calls the backend directly with the visitor's cookies, and never caches the answer", async () => {
-    await expect(
-      serverFetch("/auth/me", {
-        headers: { "X-Test": "kept" },
-        cache: "force-cache",
-      }),
-    ).resolves.toEqual({ id: 1 });
+    await expect(serverFetch("/auth/me")).resolves.toEqual({ id: 1 });
 
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("http://backend.test:8000/auth/me");
     expect(init.headers.get("Cookie")).toBe(SESSION_COOKIE);
-    expect(init.headers.get("X-Test")).toBe("kept");
     expect(init.cache).toBe("no-store");
   });
 

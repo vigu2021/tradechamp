@@ -51,58 +51,33 @@ export function CoinViewControls({
           </button>
         ))}
       </fieldset>
-      <div className="flex">
-        <Select
-          label="Sort by"
-          options={ORDER_OPTIONS}
-          selected={view.order}
-          onSelect={(order) => onChange({ ...view, order })}
-        />
-      </div>
-    </div>
-  );
-}
-
-type SelectProps<Value> = {
-  label: string;
-  options: Option<Value>[];
-  selected: Value;
-  onSelect: (value: Value) => void;
-};
-
-function Select<Value extends string>({
-  label,
-  options,
-  selected,
-  onSelect,
-}: SelectProps<Value>) {
-  return (
-    <div className="relative min-w-0 flex-1 lg:flex-none">
-      <select
-        aria-label={label}
-        value={selected}
-        onChange={(event) => {
-          const option = options[event.target.selectedIndex];
-          if (option) {
-            onSelect(option.value);
+      <div className="relative">
+        <select
+          aria-label="Sort by"
+          value={view.order}
+          onChange={(event) =>
+            onChange({
+              ...view,
+              order: ORDER_OPTIONS[event.target.selectedIndex].value,
+            })
           }
-        }}
-        className="h-11 w-full appearance-none truncate rounded-lg border border-line bg-panel pr-9 pl-3 hover:bg-raised"
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      <svg
-        width="11"
-        height="7"
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 fill-none stroke-soft stroke-2"
-      >
-        <path d="M1 1l4.5 4.5L10 1" />
-      </svg>
+          className="h-11 w-full appearance-none truncate rounded-lg border border-line bg-panel pr-9 pl-3 hover:bg-raised"
+        >
+          {ORDER_OPTIONS.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <svg
+          width="11"
+          height="7"
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 fill-none stroke-soft stroke-2"
+        >
+          <path d="M1 1l4.5 4.5L10 1" />
+        </svg>
+      </div>
     </div>
   );
 }

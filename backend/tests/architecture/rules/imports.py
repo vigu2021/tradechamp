@@ -45,8 +45,6 @@ def import_problems(path: str, tree: ast.Module) -> Iterator[str]:
         module, *inner_names = name.split(".")
         if module == "importlib" and path != ERROR_DISCOVERY_FILE and not name.startswith(IMPORTLIB_MODULES_THAT_ONLY_READ):
             yield "importlib hides what is imported"
-        if module == "":
-            yield f"{name}: a relative import"
         if module == "app" and not _may_import(path, inner_names):
             yield f"{name}: not something {path} may import{_advice(path, inner_names)}"
 

@@ -3,7 +3,7 @@ import "server-only";
 import { io } from "next/cache";
 import { cookies } from "next/headers";
 
-import { type ApiRequestInit, requestJson } from "@/lib/api/request";
+import { requestJson } from "@/lib/api/request";
 import { requireBackendUrl } from "@/lib/backend-url";
 
 /**
@@ -15,19 +15,13 @@ import { requireBackendUrl } from "@/lib/backend-url";
  *
  * @throws the errors listed on `requestJson`.
  */
-export async function serverFetch<T>(
-  path: string,
-  init: ApiRequestInit = {},
-): Promise<T> {
+export async function serverFetch<T>(path: string): Promise<T> {
   // Next.js also runs pages ahead of time: while building the app, and to prefetch a link. Go no further then.
   await io();
 
   const visitorCookies = await cookies();
-  const headers = new Headers(init.headers);
-  headers.set("Cookie", visitorCookies.toString());
   return requestJson<T>(requireBackendUrl(), path, {
-    ...init,
-    headers,
+    headers: { Cookie: visitorCookies.toString() },
     cache: "no-store",
   });
 }

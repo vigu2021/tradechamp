@@ -2,12 +2,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { requireUser } from "@/features/auth/current-user";
-import {
-  ApiError,
-  type ApiErrorCode,
-  ApiUnavailableError,
-} from "@/lib/api/errors";
+import { ApiUnavailableError } from "@/lib/api/errors";
 import type { UserResponse } from "@/lib/api/generated";
+import { apiError } from "@/tests/support/api-error";
 
 const USER: UserResponse = { id: 1, email: "bob@example.com", role: "viewer" };
 
@@ -46,12 +43,3 @@ describe("requireUser", () => {
     await expect(requireUser()).rejects.toBe(failure);
   });
 });
-
-function apiError(status: number, code: ApiErrorCode): ApiError {
-  return new ApiError(status, {
-    code,
-    message: "From the backend.",
-    request_id: "req-1",
-    correlation_id: "corr-1",
-  });
-}

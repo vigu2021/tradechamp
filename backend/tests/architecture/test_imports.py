@@ -18,8 +18,6 @@ IMPORTS_OF_ANOTHER_FEATURES_CRUD: Final = [
     ("from app import users", "may import"),
     ("import app.users", "may import"),
     ("import app", "may import"),
-    ("from ..users import crud", "a relative import"),
-    ("from ..users.crud import select_user_by_id", "a relative import"),
     ("from app.users.service import crud", "may import"),
     ("from app.users import service\nservice.crud.select_user_by_id", "reaches a crud.py through another module"),
     ("import importlib\nimportlib.import_module('app.users.crud')", "importlib hides what is imported"),

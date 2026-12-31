@@ -1,14 +1,15 @@
-import { onlineManager } from "@tanstack/react-query";
+import { MutationObserver, onlineManager } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, ApiUnavailableError } from "@/lib/api/errors";
-import type { ErrorDetailOutput } from "@/lib/api/generated";
+import { apiSend } from "@/lib/api/browser-fetch";
+import { ApiUnavailableError } from "@/lib/api/errors";
 import {
   getQueryClient,
   MAX_RETRIES,
   makeQueryClient,
   shouldRetry,
 } from "@/lib/query-client";
+import { apiError } from "@/tests/support/api-error";
 
 describe("shouldRetry", () => {
   it.each([
@@ -41,7 +42,10 @@ describe("shouldRetry", () => {
 });
 
 describe("makeQueryClient", () => {
-  afterEach(() => onlineManager.setOnline(true));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    onlineManager.setOnline(true);
+  });
 
   it("uses the retry rule for every query", () => {
     expect(makeQueryClient().getDefaultOptions().queries?.retry).toBe(
@@ -49,7 +53,6 @@ describe("makeQueryClient", () => {
     );
   });
 
-  // `tests/features/auth/hooks.test.tsx` covers changes, such as a login.
   it("runs a query at once while offline, instead of waiting", async () => {
     onlineManager.setOnline(false);
     const query = makeQueryClient().fetchQuery({
@@ -58,6 +61,21 @@ describe("makeQueryClient", () => {
     });
 
     await expect(query).rejects.toThrow("Failed to fetch");
+  });
+
+  it("sends a change once while offline, and fails instead of waiting", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetchMock);
+    onlineManager.setOnline(false);
+    const change = new MutationObserver(makeQueryClient(), {
+      mutationFn: () => apiSend("/auth/logout", { method: "POST" }),
+    });
+
+    await expect(change.mutate()).rejects.toBeInstanceOf(ApiUnavailableError);
+
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 });
 
@@ -87,12 +105,3 @@ describe("getQueryClient", () => {
     expect(getQueryClient()).toBe(getQueryClient());
   });
 });
-
-function apiError(status: number, code: ErrorDetailOutput["code"]): ApiError {
-  return new ApiError(status, {
-    code,
-    message: "From the backend.",
-    request_id: "req-1",
-    correlation_id: "cor-1",
-  });
-}

@@ -15,7 +15,7 @@ from app.instruments.errors import InstrumentError
 from app.instruments.models import Market
 from app.instruments.types import TradingPair
 from tests.instruments.fake_clock import FakeClock
-from tests.support.fake_binance import FakeBinance, milliseconds, recorded_rows
+from tests.support.fake_binance import FakeBinance, milliseconds
 
 pytestmark = pytest.mark.anyio
 
@@ -24,20 +24,18 @@ NEWEST_END: Final = to_utc(datetime(2023, 3, 24, 14, 20, tzinfo=UTC))
 
 
 async def test_a_candle_keeps_every_decimal(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
-    fake_binance.rows = recorded_rows("pepeusdt_spot_first_minutes.json")
-    # Too long for a float, which the recorded values are not.
-    fake_binance.rows[0][5] = "123456789012.12345678"
-    fake_binance.now = to_utc(datetime(2023, 5, 5, 19, tzinfo=UTC))
+    # The prices of PEPEUSDT's first minute, and a volume too long for a float.
+    fake_binance.rows[0][1:6] = ["0.00000197", "0.00000439", "0.00000197", "0.00000328", "1234567890123456.7891234"]
 
-    candles = await binance_client.fetch_candles("PEPEUSDT", start=UNIX_EPOCH, end=fake_binance.now)
+    candles = await binance_client.fetch_candles("PEPEUSDT", start=UNIX_EPOCH, end=NEWEST_OPEN_TIME)
 
     assert candles[0] == MinuteCandle(
-        open_time=to_utc(datetime(2023, 5, 5, 18, 0, tzinfo=UTC)),
+        open_time=to_utc(datetime(2023, 3, 24, 12, 20, tzinfo=UTC)),
         open=Decimal("0.00000197"),
         high=Decimal("0.00000439"),
         low=Decimal("0.00000197"),
         close=Decimal("0.00000328"),
-        volume=Decimal("123456789012.12345678"),
+        volume=Decimal("1234567890123456.7891234"),
     )
 
 
@@ -215,31 +213,22 @@ async def test_told_not_to_wait_it_still_spaces_out_its_requests(
     assert fake_clock.sleeps == pytest.approx([0.25])
 
 
-async def test_told_to_wait_too_long_it_stops_and_says_how_long(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
-    fake_binance.failures = [httpx2.Response(418, headers={"Retry-After": "121"})]
-
-    with pytest.raises(AppError) as raised:
-        await _send_one_request(binance_client)
-
-    assert raised.value.error_code is InstrumentError.EXCHANGE_UNAVAILABLE
-    assert raised.value.retry_after_seconds == 121
-    assert len(fake_binance.requests) == 1
-
-
 async def test_during_a_pause_that_is_too_long_later_callers_stop_without_asking(
     binance_client: BinanceClient, fake_binance: FakeBinance, fake_clock: FakeClock
 ) -> None:
-    fake_binance.failures = [httpx2.Response(418, headers={"Retry-After": "300"})]
-    with pytest.raises(AppError):
-        await _send_one_request(binance_client)
-
-    fake_clock.now += 100
+    fake_binance.failures = [httpx2.Response(418, headers={"Retry-After": "301"})]
     with pytest.raises(AppError) as raised:
         await _send_one_request(binance_client)
-    assert raised.value.retry_after_seconds == 200
+    assert raised.value.error_code is InstrumentError.EXCHANGE_UNAVAILABLE
+    assert raised.value.retry_after_seconds == 301
+
+    fake_clock.now += 180
+    with pytest.raises(AppError) as raised:
+        await _send_one_request(binance_client)
+    assert raised.value.retry_after_seconds == 121
     assert len(fake_binance.requests) == 1
 
-    fake_clock.now += 100
+    fake_clock.now += 1
     await _send_one_request(binance_client)
 
 

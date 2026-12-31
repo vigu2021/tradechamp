@@ -1,6 +1,5 @@
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass
 
 import httpx2
 import pytest
@@ -113,7 +112,9 @@ def api(settings: Settings) -> FastAPI:
 async def client(api: FastAPI, database_connection: AsyncConnection, valkey_client: Redis) -> AsyncIterator[httpx2.AsyncClient]:
     """A client for the full app, using the test's stores: its database sessions join the test's rolled-back
     transaction, and it talks to the test Valkey."""
-    async with _client_for(api, _TestStores(database_connection, valkey_client)) as test_client:
+    async with _client_for(api) as test_client:
+        api.state.database_session_factory = _session_factory_joining(database_connection)
+        api.state.valkey_client = valkey_client
         yield test_client
 
 
@@ -143,24 +144,14 @@ async def open_client_with(settings: Settings) -> AsyncIterator[OpenClient]:
 
 
 @asynccontextmanager
-async def _client_for(api: FastAPI, test_stores: _TestStores | None = None) -> AsyncGenerator[httpx2.AsyncClient]:
+async def _client_for(api: FastAPI) -> AsyncGenerator[httpx2.AsyncClient]:
     """A client for the full production stack, inside the app's real startup and shutdown.
 
-    The test transport doesn't run them itself, so the client is opened inside the app's lifespan. Given test
-    stores, the app uses them in place of the ones it opened.
+    The test transport doesn't run them itself, so the client is opened inside the app's lifespan.
     """
     transport = httpx2.ASGITransport(app=wrap_with_tracing(api))
     async with api.router.lifespan_context(api), httpx2.AsyncClient(transport=transport, base_url="http://test") as test_client:
-        if test_stores is not None:
-            api.state.database_session_factory = _session_factory_joining(test_stores.database_connection)
-            api.state.valkey_client = test_stores.valkey_client
         yield test_client
-
-
-@dataclass(frozen=True)
-class _TestStores:
-    database_connection: AsyncConnection
-    valkey_client: Redis
 
 
 def _session_factory_joining(database_connection: AsyncConnection) -> async_sessionmaker[AsyncSession]:
