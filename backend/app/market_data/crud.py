@@ -58,14 +58,7 @@ async def update_instrument_to_ready(database_session: AsyncSession, instrument_
     has_candles = select(Candle.open_time).select_from(Candle).where(Candle.instrument_id == Instrument.id).correlate(Instrument).exists()
     statement = (
         update(Instrument)
-        .where(
-            and_(
-                Instrument.id == instrument_id,
-                has_candles,
-                # Or every healthy instrument would be written once a minute.
-                or_(Instrument.is_ready.is_(False), Instrument.load_problem.is_not(None)),
-            )
-        )
+        .where(and_(Instrument.id == instrument_id, has_candles, or_(Instrument.is_ready.is_(False), Instrument.load_problem.is_not(None))))
         .values(is_ready=True, load_problem=None)
     )
     await database_session.execute(statement)
