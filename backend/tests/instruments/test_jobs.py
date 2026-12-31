@@ -1,6 +1,6 @@
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from types import TracebackType
+from types import SimpleNamespace, TracebackType
 from typing import Final, override
 
 import anyio
@@ -18,7 +18,7 @@ from app.core.db import create_database_session_factory, open_database_engine
 from app.core.time import UtcDateTime, to_utc
 from app.core.valkey import create_valkey_client
 from app.instruments.crud import insert_or_reactivate_instrument_unless_active, select_active_instrument_summaries, update_load_problem
-from app.instruments.jobs import UPDATE_DELAY_SECONDS, CandleWorker, _seconds_until_next_update
+from app.instruments.jobs import CandleWorker, _seconds_until_next_update
 from app.instruments.models import Instrument, LoadProblem, Market
 from app.instruments.worker_signals import worker_is_running
 from tests.support.fake_binance import FakeBinance, milliseconds
@@ -552,6 +552,13 @@ async def test_it_updates_everything_at_the_start_and_after_every_minute(
     worker: CandleWorker, valkey_client: Redis, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Also while an earlier update is still busy."""
+    clock = iter(
+        [
+            datetime(2026, 12, 1, 14, 20, 45, tzinfo=UTC),
+            datetime(2026, 12, 1, 14, 21, 2, tzinfo=UTC),
+            datetime(2026, 12, 1, 14, 22, 2, tzinfo=UTC),
+        ]
+    )
     waits: list[float] = []
     updates: list[str] = []
 
@@ -566,6 +573,7 @@ async def test_it_updates_everything_at_the_start_and_after_every_minute(
 
     monkeypatch.setattr(worker, "update_all_instruments", start_an_endless_update)
     monkeypatch.setattr("app.instruments.jobs.sleep", let_two_minutes_pass)
+    monkeypatch.setattr("app.instruments.jobs.datetime", SimpleNamespace(now=lambda _time_zone: next(clock)))
 
     async with anyio.create_task_group() as task_group:
         task_group.start_soon(worker.run)
@@ -574,7 +582,7 @@ async def test_it_updates_everything_at_the_start_and_after_every_minute(
         task_group.cancel_scope.cancel()
 
     assert len(updates) == 3
-    assert all(UPDATE_DELAY_SECONDS < seconds <= 60 + UPDATE_DELAY_SECONDS for seconds in waits)
+    assert waits == [17, 60, 60]
     assert await worker_is_running(valkey_client)
 
 

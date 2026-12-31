@@ -1,4 +1,4 @@
-from contextlib import suppress
+from contextlib import nullcontext
 
 import anyio
 import psycopg.errors
@@ -58,7 +58,7 @@ async def test_migration_connections_have_no_query_timeouts(migrated_test_databa
 async def test_an_opened_engine_is_closed_at_the_end(migrated_test_database_url: SecretStr, error: ZeroDivisionError | None) -> None:
     closed_engines: list[object] = []
 
-    with suppress(ZeroDivisionError):
+    with nullcontext() if error is None else pytest.raises(ZeroDivisionError):
         async with open_database_engine(migrated_test_database_url) as database_engine:
             event.listen(database_engine.sync_engine, "engine_disposed", closed_engines.append)
             if error is not None:

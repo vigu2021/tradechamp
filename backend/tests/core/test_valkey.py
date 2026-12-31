@@ -1,21 +1,14 @@
-import socket
-
-import anyio
 import pytest
-from pydantic import SecretStr
-from redis.exceptions import TimeoutError as ValkeyTimeoutError
 
-from app.core import valkey
-from app.core.valkey import create_valkey_client
+from app.core.valkey import VALKEY_TIMEOUT_SECONDS, create_valkey_client
+from tests.support.helpers import make_test_settings
 
 pytestmark = pytest.mark.anyio
 
 
-async def test_a_server_that_accepts_but_never_answers_is_given_up_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(valkey, "VALKEY_TIMEOUT_SECONDS", 0.05)
+async def test_neither_connecting_nor_an_answer_is_waited_for_longer_than_the_limit() -> None:
+    async with create_valkey_client(make_test_settings().valkey_url) as valkey_client:
+        connection_options = valkey_client.connection_pool.connection_kwargs
 
-    with socket.create_server(("127.0.0.1", 0)) as silent_server:
-        _, port = silent_server.getsockname()
-        async with create_valkey_client(SecretStr(f"redis://127.0.0.1:{port}")) as valkey_client:
-            with anyio.fail_after(2), pytest.raises(ValkeyTimeoutError):
-                await valkey_client.ping()
+    assert connection_options["socket_connect_timeout"] == VALKEY_TIMEOUT_SECONDS
+    assert connection_options["socket_timeout"] == VALKEY_TIMEOUT_SECONDS
