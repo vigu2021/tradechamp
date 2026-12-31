@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import timedelta
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.dialects.postgresql import aggregate_order_by, array_agg, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,32 +35,14 @@ async def update_instrument_to_inactive(database_session: AsyncSession, instrume
     await database_session.execute(statement)
 
 
-async def update_load_problem_to_failed_unless_it_has_one(database_session: AsyncSession, instrument_ids: Sequence[int]) -> None:
-    statement = (
-        update(Instrument)
-        .where(and_(Instrument.id.in_(instrument_ids), Instrument.load_problem.is_(None)))
-        .values(load_problem=LoadProblem.FAILED)
-    )
-    await database_session.execute(statement)
-
-
 async def update_load_problem(database_session: AsyncSession, instrument_id: int, load_problem: LoadProblem | None) -> None:
-    statement = (
-        update(Instrument)
-        .where(and_(Instrument.id == instrument_id, Instrument.load_problem.is_distinct_from(load_problem)))
-        .values(load_problem=load_problem)
-    )
+    statement = update(Instrument).where(Instrument.id == instrument_id).values(load_problem=load_problem)
     await database_session.execute(statement)
 
 
 async def update_instrument_to_ready(database_session: AsyncSession, instrument_id: int) -> None:
-    """Also clears its problem. Only if the instrument has candles."""
-    has_candles = select(Candle.open_time).select_from(Candle).where(Candle.instrument_id == Instrument.id).correlate(Instrument).exists()
-    statement = (
-        update(Instrument)
-        .where(and_(Instrument.id == instrument_id, has_candles, or_(Instrument.is_ready.is_(False), Instrument.load_problem.is_not(None))))
-        .values(is_ready=True, load_problem=None)
-    )
+    """Also clears its problem."""
+    statement = update(Instrument).where(Instrument.id == instrument_id).values(is_ready=True, load_problem=None)
     await database_session.execute(statement)
 
 

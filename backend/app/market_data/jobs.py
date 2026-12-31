@@ -107,8 +107,8 @@ class CandleWorker:
             trading_pairs = await self._binance_clients[market].fetch_trading_pairs()
             last_finished_open_time = await self._binance_clients[market].fetch_last_finished_open_time()
         except Exception:
+            # Not noted as a problem of its instruments, since nothing new is known about them.
             log.exception("market_update_failed", market=market)
-            await self._note_market_failure(market, idle_instruments)
             return
 
         trading_symbols = {trading_pair.symbol for trading_pair in trading_pairs}
@@ -148,6 +148,11 @@ class CandleWorker:
                 last_finished_open_time = await self._binance_clients[instrument.market].fetch_last_finished_open_time()
 
         async with self._database_session_factory() as database_session:
+            newest_open_time = await crud.select_newest_open_time(database_session, instrument.id)
+            if newest_open_time is None:
+                # Binance has no prices for it yet.
+                return
+
             await crud.update_instrument_to_ready(database_session, instrument.id)
             await database_session.commit()
 
@@ -186,16 +191,6 @@ class CandleWorker:
             await crud.update_load_problem(database_session, instrument_id, None)
             await database_session.commit()
         return True
-
-    async def _note_market_failure(self, market: Market, instruments: Sequence[Instrument]) -> None:
-        """`NOT_TRADING` stays: it is still the last thing Binance said, and the page warns before such a coin is removed."""
-        instrument_ids = [instrument.id for instrument in instruments]
-        try:
-            async with self._database_session_factory() as database_session:
-                await crud.update_load_problem_to_failed_unless_it_has_one(database_session, instrument_ids)
-                await database_session.commit()
-        except SQLAlchemyError:
-            log.exception("market_failure_not_saved", market=market)
 
     async def _note_problem(self, instrument: Instrument, load_problem: LoadProblem) -> None:
         try:

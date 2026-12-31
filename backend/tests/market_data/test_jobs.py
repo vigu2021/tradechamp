@@ -476,7 +476,7 @@ async def test_one_failing_market_does_not_stop_the_other(
 
     await worker.update_all_instruments()
 
-    assert await _is_ready_and_problem(database_session, new_instrument) == (False, LoadProblem.FAILED)
+    assert await _is_ready_and_problem(database_session, new_instrument) == (False, None)
     assert await _is_ready_and_problem(database_session, perp) == (True, None)
 
 

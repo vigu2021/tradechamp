@@ -23,7 +23,7 @@ erDiagram
         varchar market "spot | perp"
         boolean is_active "false once removed from the watchlist"
         boolean is_ready "it has caught up since it was added, so the chart may show it"
-        varchar load_problem "not_trading | failed, or null when its last update worked"
+        varchar load_problem "not_trading | failed, or null if nothing is wrong with it"
         timestamptz created_at
     }
     candles {

@@ -37,7 +37,7 @@ class Instrument(Base):
     is_active: Mapped[bool] = mapped_column(server_default=true())
     # It has caught up since it was added. That doesn't mean its newest candle is recent.
     is_ready: Mapped[bool] = mapped_column(server_default=false())
-    # Why the last update didn't work, or None if it did.
+    # What went wrong with this instrument, until an update works again. Binance not answering at all isn't noted here.
     load_problem: Mapped[LoadProblem | None]
     created_at: Mapped[UtcDateTime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

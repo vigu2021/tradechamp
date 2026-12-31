@@ -125,7 +125,7 @@ uv run tradechamp run-candle-worker
 - The chart shows a coin once it is ready: it has every candle up to the newest one. That doesn't mean its newest candle is recent.
 - A candle is saved once it ended 60 seconds ago by Binance's clock, since Binance can still change it just after its end.
 - Only coins with the status `TRADING` on Binance load. If one stops trading, its saved candles stay.
-- If something goes wrong with a coin, it is logged and noted in `load_problem`, and tried again the next minute. The other coins go on.
+- If something goes wrong with a coin, it is logged and noted in `load_problem`, and tried again the next minute. The other coins go on. If Binance itself doesn't answer, that is only logged: nothing new is known about the coins, and once their newest candles are too old, the watchlist says "Behind".
 - Run one worker, and in only one folder at a time: two save nothing wrong, but share Binance's request limit without knowing it.
 - In production it needs a host that keeps it running and starts it again after a crash. In a container, it needs an init process (Docker's `init: true`) to notice the signal to stop.
 - Two routes read the candles, both only for logged-in users: `GET /market-data/instruments` lists the ready coins with their latest price, and `GET /market-data/instruments/{instrument_id}/candles` gives up to 1000 candles in any timeframe.
