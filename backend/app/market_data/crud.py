@@ -47,13 +47,7 @@ async def update_load_problem_to_failed_unless_it_has_one(database_session: Asyn
 async def update_load_problem(database_session: AsyncSession, instrument_id: int, load_problem: LoadProblem | None) -> None:
     statement = (
         update(Instrument)
-        .where(
-            and_(
-                Instrument.id == instrument_id,
-                # Or a load would write the instrument again for every page.
-                Instrument.load_problem.is_distinct_from(load_problem),
-            )
-        )
+        .where(and_(Instrument.id == instrument_id, Instrument.load_problem.is_distinct_from(load_problem)))
         .values(load_problem=load_problem)
     )
     await database_session.execute(statement)
