@@ -8,7 +8,7 @@ import * as zod from 'zod';
 
 export const TradingPairResponse = zod.object({
   "base_asset": zod.string(),
-  "market": zod.enum(['spot', 'perp']),
+  "market": zod.enum(['perp']),
   "quote_asset": zod.string(),
   "symbol": zod.string()
 })

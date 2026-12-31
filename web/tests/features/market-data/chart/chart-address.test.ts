@@ -10,7 +10,6 @@ import {
 import { instrument } from "@/tests/features/market-data/builders";
 
 const btc = instrument();
-const btcPerp = instrument({ id: 2, market: "perp" });
 const eth = instrument({ id: 3, symbol: "ETHUSDT", baseAsset: "ETH" });
 const FROM = Date.parse("2024-08-05T00:00Z");
 
@@ -28,7 +27,7 @@ afterEach(() => {
 
 describe("the address", () => {
   it("reads back what it wrote", () => {
-    const text = addressText(btcPerp, "4h", FROM);
+    const text = addressText(btc, "4h", FROM);
 
     expect(text).toBe(
       "?coin=BTCUSDT&market=perp&timeframe=4h&from=2024-08-05T00:00Z",
@@ -44,7 +43,7 @@ describe("the address", () => {
   it("falls back for each part it can't read", () => {
     expect(read("coin=btcusdt&market=x&timeframe=2h&from=soon")).toEqual({
       symbol: "BTCUSDT",
-      market: "spot",
+      market: "perp",
       timeframe: null,
       leftEdgeTime: null,
     });
@@ -56,12 +55,12 @@ describe("the address", () => {
 });
 
 describe("findChart", () => {
-  const list = [btcPerp, eth, btc];
+  const list = [eth, btc];
 
   it("opens the coin in the address, on 1h if it names no timeframe", () => {
     expect(
       findChart(read("coin=BTCUSDT&market=perp"), list, null, null),
-    ).toEqual({ instrument: btcPerp, timeframe: "1h", leftEdgeTime: null });
+    ).toEqual({ instrument: btc, timeframe: "1h", leftEdgeTime: null });
   });
 
   it("finds nothing for a coin we don't have", () => {
@@ -87,14 +86,8 @@ describe("findChart", () => {
   it.each([
     ["the first time", null],
     ["when the last coin is gone", read("coin=GONE")],
-  ])("opens the first spot coin %s", (_case, lastAddress) => {
+  ])("opens the first coin %s", (_case, lastAddress) => {
     expect(findChart(read(""), list, lastAddress, null)?.instrument).toBe(eth);
-  });
-
-  it("opens the first coin when none is spot", () => {
-    expect(findChart(read(""), [btcPerp], null, null)?.instrument).toBe(
-      btcPerp,
-    );
   });
 });
 
@@ -111,7 +104,7 @@ describe("writeAddress", () => {
     expect(window.location.search).toBe(addressText(eth, "1d", FROM));
     expect(lastChartAddress()).toEqual({
       symbol: "ETHUSDT",
-      market: "spot",
+      market: "perp",
       timeframe: "1d",
       leftEdgeTime: null,
     });

@@ -2,7 +2,6 @@ import type { TradingPair } from "@/features/market-data/types";
 import type { Market } from "@/lib/api/generated";
 
 export const MARKET_NAMES: Record<Market, string> = {
-  spot: "Spot",
   perp: "Futures",
 };
 

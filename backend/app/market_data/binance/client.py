@@ -16,18 +16,18 @@ from pydantic import BaseModel, ValidationError
 
 from app.core.errors.codes import AppError
 from app.core.time import UNIX_EPOCH, UtcDateTime
-from app.market_data.binance.answers import CandlePage, CandleRow, Clock, ListedSymbol, Refusal, SymbolList
+from app.market_data.binance.answers import CandlePage, CandleRow, Clock, Refusal, SymbolList
 from app.market_data.errors import MarketDataError
 from app.market_data.models import Market
 from app.market_data.types import MINUTE_LENGTH, MinuteCandle, TradingPair
 
-BASE_URLS: Final[dict[Market, str]] = {Market.SPOT: "https://api.binance.com/api/v3", Market.PERP: "https://fapi.binance.com/fapi/v1"}
+BASE_URLS: Final[dict[Market, str]] = {Market.PERP: "https://fapi.binance.com/fapi/v1"}
 MAX_CANDLES_PER_PAGE: Final = 1000
 # Binance still changed candles up to 5.8 seconds after they ended.
 SETTLING_TIME: Final = timedelta(seconds=60)
 
-# Spot then uses a fifth of its limit, and futures, whose requests count for more, half of it.
-SECONDS_BETWEEN_REQUESTS: Final[dict[Market, float]] = {Market.SPOT: 0.1, Market.PERP: 0.25}
+# That uses half of the limit.
+SECONDS_BETWEEN_REQUESTS: Final[dict[Market, float]] = {Market.PERP: 0.25}
 REQUEST_TIMEOUT_SECONDS: Final = 10
 
 SLOW_DOWN_STATUSES: Final = frozenset({429, 418})
@@ -35,11 +35,6 @@ MAX_SLOW_DOWN_WAIT_SECONDS: Final = 120
 # For an answer that doesn't say how long. Binance counts requests per minute.
 DEFAULT_SLOW_DOWN_WAIT_SECONDS: Final = 60
 
-# Spot can leave out most of its answer. Futures ignores every filter.
-SYMBOL_LIST_QUERIES: Final[dict[Market, dict[str, str]]] = {
-    Market.SPOT: {"symbolStatus": "TRADING", "showPermissionSets": "false"},
-    Market.PERP: {},
-}
 TRADING_STATUS: Final = "TRADING"
 # Left out: dated futures, which end on a fixed day, and a perpetual being delisted.
 PERPETUAL_CONTRACT_TYPES: Final = frozenset({"PERPETUAL", "TRADIFI_PERPETUAL"})
@@ -69,8 +64,8 @@ class BinanceClient:
         self._turn_lock = Lock()
 
     async def fetch_trading_pairs(self) -> list[TradingPair]:
-        """Every pair on spot, or perpetual on futures, that is trading now."""
-        response = await self._get("exchangeInfo", SYMBOL_LIST_QUERIES[self._market])
+        """Every perpetual that is trading now."""
+        response = await self._get("exchangeInfo", {})
         symbol_list = _read_answer(response, SymbolList)
 
         return [
@@ -78,7 +73,7 @@ class BinanceClient:
                 symbol=listed_symbol.symbol, base_asset=listed_symbol.base_asset, quote_asset=listed_symbol.quote_asset, market=self._market
             )
             for listed_symbol in symbol_list.symbols
-            if self._is_trading(listed_symbol)
+            if listed_symbol.status == TRADING_STATUS and listed_symbol.contract_type in PERPETUAL_CONTRACT_TYPES
         ]
 
     async def fetch_last_finished_open_time(self) -> UtcDateTime:
@@ -112,12 +107,6 @@ class BinanceClient:
             raise AppError(MarketDataError.EXCHANGE_UNAVAILABLE)
 
         return candles
-
-    def _is_trading(self, listed_symbol: ListedSymbol) -> bool:
-        if self._market is Market.PERP and listed_symbol.contract_type not in PERPETUAL_CONTRACT_TYPES:
-            return False
-
-        return listed_symbol.status == TRADING_STATUS
 
     async def _get(self, endpoint: str, query: Mapping[str, str | int]) -> httpx2.Response:
         """Returns any answer except one that tells us to slow down, so it can be a refusal."""

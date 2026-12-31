@@ -113,7 +113,7 @@ function CoinList({ coins, shownAt, onRemove }: CoinListProps) {
       <CoinViewControls coins={coins} view={view} onChange={setView} />
       {shownCoins.length === 0 ? (
         <div className="flex flex-wrap items-center gap-x-2 border-t border-line py-4">
-          <p className="text-soft">No coins match these filters.</p>
+          <p className="text-soft">No coins match this filter.</p>
           <button
             type="button"
             onClick={() => setView({ ...FIRST_VIEW, order: view.order })}

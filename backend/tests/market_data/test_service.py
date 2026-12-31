@@ -176,12 +176,12 @@ async def test_the_newest_candles_are_read_oldest_first(
 
 
 async def test_one_instrument_never_shows_anothers_candles(database_session: AsyncSession, instrument: Instrument) -> None:
-    perp = await add_usdt_instrument(database_session, "BTC", Market.PERP)
+    other_instrument = await add_usdt_instrument(database_session, "ETH", Market.PERP)
     await save_candles(database_session, instrument.id, [minute_candle(MIDNIGHT, price=100)])
     await save_candles(database_session, instrument.id, [minute_candle(MIDNIGHT + MINUTE_LENGTH, price=100)])
-    await save_candles(database_session, perp.id, [minute_candle(MIDNIGHT, price=200)])
+    await save_candles(database_session, other_instrument.id, [minute_candle(MIDNIGHT, price=200)])
 
-    candles = await _read(database_session, perp, until=MIDNIGHT + 2 * MINUTE_LENGTH)
+    candles = await _read(database_session, other_instrument, until=MIDNIGHT + 2 * MINUTE_LENGTH)
 
     assert [(candle.open_time, candle.open, candle.volume) for candle in candles] == [(MIDNIGHT, 200, 1)]
 
@@ -272,7 +272,7 @@ def _summary(
         symbol="BTCUSDT",
         base_asset="BTC",
         quote_asset="USDT",
-        market=Market.SPOT,
+        market=Market.PERP,
         is_ready=is_ready,
         load_problem=load_problem,
         oldest_open_time=oldest_open_time,

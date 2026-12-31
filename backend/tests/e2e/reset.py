@@ -86,7 +86,7 @@ async def _leave_one_account(settings: Settings) -> None:
 
 async def _add_coin(database_session: AsyncSession) -> None:
     instrument_id = await insert_or_reactivate_instrument_unless_active(
-        database_session, symbol=COIN_SYMBOL, base_asset="BTC", quote_asset="USDT", market=Market.SPOT
+        database_session, symbol=COIN_SYMBOL, base_asset="BTC", quote_asset="USDT", market=Market.PERP
     )
     if instrument_id is None:
         message = f"{COIN_SYMBOL} is still there: the tables weren't emptied"

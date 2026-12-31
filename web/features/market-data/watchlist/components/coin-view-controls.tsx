@@ -1,6 +1,5 @@
 "use client";
 
-import { MARKET_NAMES } from "@/features/market-data/instrument-names";
 import type { WatchedInstrument } from "@/features/market-data/types";
 import {
   type CoinOrder,
@@ -13,11 +12,6 @@ const GROUP_OPTIONS: Option<CoinView["group"]>[] = [
   { value: "problem", label: "Needs a look" },
   { value: "loading", label: "Loading" },
   { value: "up_to_date", label: "Up to date" },
-];
-const MARKET_OPTIONS: Option<CoinView["market"]>[] = [
-  { value: "all", label: "All markets" },
-  { value: "spot", label: MARKET_NAMES.spot },
-  { value: "perp", label: MARKET_NAMES.perp },
 ];
 const ORDER_OPTIONS: Option<CoinOrder>[] = [
   { value: "status", label: "Sort: status" },
@@ -57,13 +51,7 @@ export function CoinViewControls({
           </button>
         ))}
       </fieldset>
-      <div className="flex gap-2">
-        <Select
-          label="Market"
-          options={MARKET_OPTIONS}
-          selected={view.market}
-          onSelect={(market) => onChange({ ...view, market })}
-        />
+      <div className="flex">
         <Select
           label="Sort by"
           options={ORDER_OPTIONS}

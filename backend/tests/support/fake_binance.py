@@ -13,7 +13,6 @@ from anyio.lowlevel import checkpoint
 from app.core.time import UNIX_EPOCH, UtcDateTime
 
 RECORDED_ANSWERS: Final = Path(__file__).parent / "recorded_binance_answers"
-SYMBOL_LIST_FILES: Final = {"api.binance.com": "spot_symbols.json", "fapi.binance.com": "futures_symbols.json"}
 START_AFTER_END_REFUSAL: Final = {"code": -1023, "msg": "Start time is greater than end time."}
 MAX_REQUESTS_IN_A_TEST: Final = 200
 
@@ -66,8 +65,7 @@ class FakeBinance:
         assert query["interval"] == "1m"
         limit = int(query["limit"])
         start, end = int(query["startTime"]), int(query["endTime"])
-        # Spot sends an empty page instead.
-        if start > end and request.url.host == "fapi.binance.com":
+        if start > end:
             return httpx2.Response(400, json=START_AFTER_END_REFUSAL)
 
         matching_rows = [row for row in self.rows if start <= int(row[0]) <= min(end, milliseconds(self.now))]
@@ -82,6 +80,6 @@ def milliseconds(moment: UtcDateTime) -> int:
     return (moment - UNIX_EPOCH) // timedelta(milliseconds=1)
 
 
-def _answer_symbol_list(request: httpx2.Request) -> httpx2.Response:
+def _answer_symbol_list(_request: httpx2.Request) -> httpx2.Response:
     """Always the whole recorded list, with symbols that stopped trading, whatever filter was asked for."""
-    return httpx2.Response(200, text=(RECORDED_ANSWERS / SYMBOL_LIST_FILES[request.url.host]).read_text())
+    return httpx2.Response(200, text=(RECORDED_ANSWERS / "futures_symbols.json").read_text())

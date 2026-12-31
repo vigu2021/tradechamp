@@ -20,12 +20,12 @@ export type ChartTarget = {
   leftEdgeTime: number | null;
 };
 
-/** `?coin=BTCUSDT&market=spot&timeframe=1h&from=2024-08-05T00:00Z` */
+/** `?coin=BTCUSDT&market=perp&timeframe=1h&from=2024-08-05T00:00Z` */
 export function readAddress(params: URLSearchParams): ChartAddress {
   const from = Date.parse(params.get("from") ?? "");
   return {
     symbol: params.get("coin")?.trim().toUpperCase() || null,
-    market: Market.safeParse(params.get("market")).data ?? "spot",
+    market: Market.safeParse(params.get("market")).data ?? "perp",
     timeframe: Timeframe.safeParse(params.get("timeframe")).data ?? null,
     // Whole minutes, as `addressText` writes them.
     leftEdgeTime: Number.isNaN(from) ? null : from - (from % MINUTE_MS),
@@ -47,7 +47,7 @@ export function addressText(
 
 /**
  * The chart to show, or null if we don't have the coin in the address. Without a coin there, it is the last chart, or
- * else the first spot coin. A coin that is gone from the list stays open if it is the one in `openInstrument`.
+ * else the first coin. A coin that is gone from the list stays open if it is the one in `openInstrument`.
  */
 export function findChart(
   address: ChartAddress,
@@ -65,10 +65,7 @@ export function findChart(
   const lastInstrument = lastAddress
     ? instrumentAt(lastAddress, instruments)
     : undefined;
-  const instrument =
-    lastInstrument ??
-    instruments.find(({ market }) => market === "spot") ??
-    instruments[0];
+  const instrument = lastInstrument ?? instruments[0];
   const timeframe = address.timeframe ?? lastAddress?.timeframe ?? null;
   return chartOf(instrument, { ...address, timeframe });
 }

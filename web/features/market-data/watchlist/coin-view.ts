@@ -1,6 +1,6 @@
 import { formatTradingPairAndMarket } from "@/features/market-data/instrument-names";
 import type { WatchedInstrument } from "@/features/market-data/types";
-import type { Market, WatchStatus } from "@/lib/api/generated";
+import type { WatchStatus } from "@/lib/api/generated";
 
 export type CoinGroup = "problem" | "loading" | "up_to_date";
 export type CoinOrder = "status" | "name" | "history";
@@ -8,13 +8,11 @@ export type CoinOrder = "status" | "name" | "history";
 /** Which coins the page shows, and in which order. */
 export type CoinView = {
   group: CoinGroup | "all";
-  market: Market | "all";
   order: CoinOrder;
 };
 
 export const FIRST_VIEW: CoinView = {
   group: "all",
-  market: "all",
   order: "status",
 };
 
@@ -46,14 +44,10 @@ const COMPARE_COINS: Record<CoinOrder, CompareCoins> = {
 /** Coins that compare the same stay in the order they were added. */
 export function coinsInView(
   coins: WatchedInstrument[],
-  { group, market, order }: CoinView,
+  { group, order }: CoinView,
 ): WatchedInstrument[] {
   return coins
-    .filter(
-      (coin) =>
-        (group === "all" || GROUPS[coin.status] === group) &&
-        (market === "all" || coin.market === market),
-    )
+    .filter((coin) => group === "all" || GROUPS[coin.status] === group)
     .toSorted(COMPARE_COINS[order]);
 }
 

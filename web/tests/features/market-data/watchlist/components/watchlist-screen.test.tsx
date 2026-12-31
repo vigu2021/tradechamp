@@ -54,7 +54,6 @@ beforeEach(() => {
   vi.mocked(listAvailablePairs).mockResolvedValue([
     pair("RESOLV"),
     pair("SOLV"),
-    pair("SOL", "perp"),
     pair("SOL"),
     pair("BTC"),
   ]);
@@ -82,16 +81,16 @@ describe("the list", () => {
 
     expect(
       screen
-        .getByRole("link", { name: "BTC/USDT Spot chart" })
+        .getByRole("link", { name: "BTC/USDT Futures chart" })
         .getAttribute("href"),
-    ).toBe("/chart?coin=BTCUSDT&market=spot");
+    ).toBe("/chart?coin=BTCUSDT&market=perp");
     expect(coinNames()).toEqual(["SOL", "BTC"]);
     expect(screen.getAllByRole("link")).toHaveLength(1);
 
-    await click("Options for BTC/USDT Spot");
+    await click("Options for BTC/USDT Futures");
     expect(
       screen.getByRole("link", { name: "Open chart" }).getAttribute("href"),
-    ).toBe("/chart?coin=BTCUSDT&market=spot");
+    ).toBe("/chart?coin=BTCUSDT&market=perp");
   });
 
   it("moves a coin's progress by itself", async () => {
@@ -146,7 +145,7 @@ describe("the list", () => {
 
 it("closes a coin's menu when the page scrolls", async () => {
   await openPage();
-  await click("Options for BTC/USDT Spot");
+  await click("Options for BTC/USDT Futures");
   expect(screen.getByRole("dialog")).toBeTruthy();
 
   fireEvent.scroll(window);
@@ -168,7 +167,6 @@ describe("filtering and sorting", () => {
     id: 3,
     symbol: "ETHUSDT",
     baseAsset: "ETH",
-    market: "perp",
     status: "behind",
   });
 
@@ -192,16 +190,15 @@ describe("filtering and sorting", () => {
     expect(button("All 3")).toBeTruthy();
   });
 
-  it("shows one market, also in the counts, until you show all", async () => {
+  it("says when no coin has the status, until you show all", async () => {
+    savedCoins = [btc];
     await openPage();
 
-    await choose("Market", "perp");
-    expect(coinNames()).toEqual(["ETH"]);
     await click("Loading 0");
-    expect(screen.getByText("No coins match these filters.")).toBeTruthy();
+    expect(screen.getByText("No coins match this filter.")).toBeTruthy();
 
     await click("Show all coins");
-    expect(coinNames()).toEqual(["ETH", "SOL", "BTC"]);
+    expect(coinNames()).toEqual(["BTC"]);
   });
 
   it("sorts by name", async () => {
@@ -227,12 +224,11 @@ describe("adding a coin", () => {
     await openSearch("sol/");
 
     expect(foundCoins()).toEqual([
-      "SOL/USDT FuturesAdd",
-      "SOL/USDT SpotAdded",
-      "SOLV/USDT SpotAdd",
-      "RESOLV/USDT SpotAdd",
+      "SOL/USDT FuturesAdded",
+      "SOLV/USDT FuturesAdd",
+      "RESOLV/USDT FuturesAdd",
     ]);
-    expect(button("Added SOL/USDT Spot").disabled).toBe(true);
+    expect(button("Added SOL/USDT Futures").disabled).toBe(true);
   });
 
   it("shows nothing before you search, and at most 50 coins after", async () => {
@@ -250,12 +246,10 @@ describe("adding a coin", () => {
   it("adds it, and stays open for the next one", async () => {
     await openSearch("sol");
 
-    await click("Add SOL/USDT Futures");
+    await click("Add SOLV/USDT Futures");
 
-    expect(vi.mocked(addToWatchlist).mock.calls[0]?.[0]).toEqual(
-      pair("SOL", "perp"),
-    );
-    expect(button("Added SOL/USDT Futures").disabled).toBe(true);
+    expect(vi.mocked(addToWatchlist).mock.calls[0]?.[0]).toEqual(pair("SOLV"));
+    expect(button("Added SOLV/USDT Futures").disabled).toBe(true);
     expect(screen.getByText("Waiting")).toBeTruthy();
 
     await click("Done");
@@ -276,12 +270,12 @@ describe("adding a coin", () => {
     vi.mocked(addToWatchlist).mockRejectedValueOnce(error);
     await openSearch("solv");
 
-    await click("Add SOLV/USDT Spot");
+    await click("Add SOLV/USDT Futures");
     expect(screen.getByText(message)).toBeTruthy();
 
-    await click("Add SOLV/USDT Spot");
+    await click("Add SOLV/USDT Futures");
     expect(screen.queryByText(message)).toBeNull();
-    expect(button("Added SOLV/USDT Spot")).toBeTruthy();
+    expect(button("Added SOLV/USDT Futures")).toBeTruthy();
   });
 
   it("counts as pending until the list shows it", async () => {
@@ -289,12 +283,12 @@ describe("adding a coin", () => {
     const refreshed = Promise.withResolvers<WatchedInstrument[]>();
     vi.mocked(listWatchlist).mockReturnValueOnce(refreshed.promise);
 
-    await click("Add SOLV/USDT Spot");
-    expect(button("Add SOLV/USDT Spot").disabled).toBe(true);
+    await click("Add SOLV/USDT Futures");
+    expect(button("Add SOLV/USDT Futures").disabled).toBe(true);
 
     refreshed.resolve(savedCoins);
     await wait(0);
-    expect(button("Added SOLV/USDT Spot").disabled).toBe(true);
+    expect(button("Added SOLV/USDT Futures").disabled).toBe(true);
   });
 
   it("goes back to the top of the results for a new search", async () => {
@@ -315,10 +309,10 @@ describe("adding a coin", () => {
     );
     vi.mocked(listWatchlist).mockReturnValue(new Promise(() => {}));
 
-    await click("Add BTC/USDT Spot");
+    await click("Add BTC/USDT Futures");
 
     expect(screen.getByText("Can't reach Binance right now.")).toBeTruthy();
-    expect(button("Add BTC/USDT Spot").disabled).toBe(false);
+    expect(button("Add BTC/USDT Futures").disabled).toBe(false);
   });
 
   it("shows a coin as added when it was saved but the answer got lost", async () => {
@@ -328,12 +322,12 @@ describe("adding a coin", () => {
     });
     await openSearch("solv");
 
-    await click("Add SOLV/USDT Spot");
+    await click("Add SOLV/USDT Futures");
 
-    expect(button("Added SOLV/USDT Spot")).toBeTruthy();
+    expect(button("Added SOLV/USDT Futures")).toBeTruthy();
     expect(foundCoins()).toEqual([
-      "SOLV/USDT SpotAdded",
-      "RESOLV/USDT SpotAdd",
+      "SOLV/USDT FuturesAdded",
+      "RESOLV/USDT FuturesAdd",
     ]);
   });
 
@@ -352,7 +346,7 @@ describe("adding a coin", () => {
 
     await click("Try again");
 
-    expect(foundCoins()).toEqual(["BTC/USDT SpotAdded"]);
+    expect(foundCoins()).toEqual(["BTC/USDT FuturesAdded"]);
   });
 });
 
@@ -388,7 +382,7 @@ describe("removing a coin", () => {
 
     expect(
       dialog().getByText(
-        "Binance doesn't trade SOL/USDT Spot right now. If you remove it, you can't add it back unless Binance trades it again.",
+        "Binance doesn't trade SOL/USDT Futures right now. If you remove it, you can't add it back unless Binance trades it again.",
       ),
     ).toBeTruthy();
   });
@@ -422,15 +416,12 @@ describe("removing a coin", () => {
   });
 });
 
-function pair(
-  baseAsset: string,
-  market: TradingPair["market"] = "spot",
-): TradingPair {
+function pair(baseAsset: string): TradingPair {
   return {
     symbol: `${baseAsset}USDT`,
     baseAsset,
     quoteAsset: "USDT",
-    market,
+    market: "perp",
   };
 }
 
@@ -440,7 +431,7 @@ async function openPage(): Promise<void> {
 }
 
 async function openRemoveQuestion(): Promise<void> {
-  await click("Options for SOL/USDT Spot");
+  await click("Options for SOL/USDT Futures");
   await click("Remove");
 }
 

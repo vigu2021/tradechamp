@@ -11,7 +11,6 @@ from app.core.time import UtcDateTime
 
 
 class Market(StrEnum):
-    SPOT = "spot"
     PERP = "perp"
 
 
@@ -21,7 +20,7 @@ class LoadProblem(StrEnum):
 
 
 class Instrument(Base):
-    """One thing you can trade, such as BTCUSDT on spot. Never deleted, only made inactive, so its candles stay."""
+    """One thing you can trade, such as the BTCUSDT perpetual. Never deleted, only made inactive, so its candles stay."""
 
     __tablename__ = "instruments"
     __table_args__ = (

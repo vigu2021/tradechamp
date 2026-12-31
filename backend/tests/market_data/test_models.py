@@ -68,10 +68,10 @@ async def test_postgres_refuses_an_impossible_candle(
 @pytest.mark.parametrize(
     ("symbol", "market", "constraint_name"),
     [
-        ("btcusdt", "spot", "instruments_symbol_normalized_check"),
-        (" BTCUSDT", "spot", "instruments_symbol_normalized_check"),
-        ("", "spot", "instruments_symbol_normalized_check"),
-        ("BTCUSDT", "futures", "instruments_market_check"),
+        ("btcusdt", "perp", "instruments_symbol_normalized_check"),
+        (" BTCUSDT", "perp", "instruments_symbol_normalized_check"),
+        ("", "perp", "instruments_symbol_normalized_check"),
+        ("BTCUSDT", "spot", "instruments_market_check"),
     ],
     ids=["lowercase", "leading space", "empty", "unknown market"],
 )
@@ -100,7 +100,7 @@ async def test_postgres_refuses_an_unknown_problem(database_session: AsyncSessio
 async def test_postgres_refuses_a_duplicate_instrument(database_session: AsyncSession) -> None:
     with pytest.raises(DBAPIError) as raised:
         await database_session.execute(
-            text("INSERT INTO instruments (symbol, base_asset, quote_asset, market) VALUES ('BTCUSDT', 'BTC', 'USDT', 'spot')")
+            text("INSERT INTO instruments (symbol, base_asset, quote_asset, market) VALUES ('BTCUSDT', 'BTC', 'USDT', 'perp')")
         )
 
     assert isinstance(raised.value.orig, psycopg.errors.UniqueViolation)

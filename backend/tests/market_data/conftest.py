@@ -21,7 +21,7 @@ from tests.support.helpers import FAKE_EMAIL, FAKE_PASSWORD, ORIGIN_HEADERS
 
 @pytest.fixture
 async def instrument(database_session: AsyncSession) -> Instrument:
-    return await add_usdt_instrument(database_session, "BTC", Market.SPOT)
+    return await add_usdt_instrument(database_session, "BTC", Market.PERP)
 
 
 @pytest.fixture(autouse=True)
@@ -35,7 +35,8 @@ def fake_clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
 
 @pytest.fixture
 def fake_binance() -> FakeBinance:
-    """BTCUSDT on spot from 12:20 to 14:19 on 2023-03-24, with Binance's own gap from 12:40 to 13:59: 40 candles.
+    """BTCUSDT from 12:20 to 14:19 on 2023-03-24, with Binance's own gap from 12:40 to 13:59: 40 candles. They were recorded
+    on spot, whose candles have the same format.
 
     At 14:21 the last one ended 60 seconds ago.
     """
@@ -50,8 +51,7 @@ async def binance_http_client(fake_binance: FakeBinance) -> AsyncIterator[httpx2
 
 @pytest.fixture
 def binance_client(binance_http_client: httpx2.AsyncClient) -> BinanceClient:
-    """Asks about spot."""
-    return BinanceClient(binance_http_client, Market.SPOT)
+    return BinanceClient(binance_http_client, Market.PERP)
 
 
 @pytest.fixture

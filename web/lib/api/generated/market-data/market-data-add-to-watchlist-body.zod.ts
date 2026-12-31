@@ -11,7 +11,7 @@ export const marketDataAddToWatchlistBodySymbolMax = 50;
 
 
 export const MarketDataAddToWatchlistBody = zod.object({
-  "market": zod.enum(['spot', 'perp']),
+  "market": zod.enum(['perp']),
   "symbol": zod.string().min(marketDataAddToWatchlistBodySymbolMin).max(marketDataAddToWatchlistBodySymbolMax)
 })
 

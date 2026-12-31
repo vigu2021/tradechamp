@@ -294,7 +294,6 @@
       },
       "Market": {
         "enum": [
-          "spot",
           "perp"
         ],
         "title": "Market",

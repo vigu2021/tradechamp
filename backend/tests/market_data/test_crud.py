@@ -21,13 +21,13 @@ async def test_a_new_instrument_is_active_and_not_ready(database_session: AsyncS
 
 async def test_a_symbol_can_have_letters_outside_a_to_z(database_session: AsyncSession) -> None:
     """Binance trades some."""
-    instrument = await add_usdt_instrument(database_session, "币安人生", Market.SPOT)
+    instrument = await add_usdt_instrument(database_session, "币安人生", Market.PERP)
 
     assert instrument.symbol == "币安人生USDT"
 
 
 async def test_an_active_instrument_is_left_as_it_is(database_session: AsyncSession, instrument: Instrument) -> None:
-    assert await _insert_btcusdt(database_session, Market.SPOT) is None
+    assert await _insert_btcusdt(database_session, Market.PERP) is None
 
     await database_session.refresh(instrument)
     assert (instrument.is_active, instrument.is_ready) == (True, True)
@@ -38,16 +38,10 @@ async def test_a_removed_instrument_is_switched_back_on_and_has_to_catch_up(data
     instrument.is_active = False
     await database_session.commit()
 
-    assert await _insert_btcusdt(database_session, Market.SPOT) == instrument.id
+    assert await _insert_btcusdt(database_session, Market.PERP) == instrument.id
 
     await database_session.refresh(instrument)
     assert (instrument.is_active, instrument.is_ready, instrument.load_problem) == (True, False, None)
-
-
-async def test_spot_and_perp_are_different_instruments(database_session: AsyncSession, instrument: Instrument) -> None:
-    perp_id = await _insert_btcusdt(database_session, Market.PERP)
-
-    assert perp_id not in {None, instrument.id}
 
 
 @pytest.mark.parametrize("load_problem", list(LoadProblem))

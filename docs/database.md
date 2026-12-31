@@ -20,7 +20,7 @@ erDiagram
         text symbol "BTCUSDT, trimmed and uppercase, unique with market"
         text base_asset "BTC, as Binance splits the symbol"
         text quote_asset "USDT, what the price is in"
-        varchar market "spot | perp"
+        varchar market "perp"
         boolean is_active "false once removed from the watchlist"
         boolean is_ready "it has caught up since it was added, so the chart may show it"
         varchar load_problem "not_trading | failed, or null if nothing is wrong with it"
@@ -37,7 +37,7 @@ erDiagram
     }
 ```
 
-An instrument is one thing you can trade, such as BTCUSDT on spot; its market is only the spot or perp part. It is never deleted, only made inactive, so its candles stay.
+An instrument is one thing you can trade, such as the BTCUSDT perpetual; its market is always `perp` for now. It is never deleted, only made inactive, so its candles stay.
 
 `candles` holds finished 1-minute candles only. Larger timeframes are built from them when read, and start on UTC boundaries. A missing minute has no row.
 

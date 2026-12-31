@@ -12,7 +12,7 @@ export function instrument(changes: Partial<Instrument> = {}): Instrument {
     symbol: "BTCUSDT",
     baseAsset: "BTC",
     quoteAsset: "USDT",
-    market: "spot",
+    market: "perp",
     history: {
       oldestOpenTime: Date.parse("2022-01-01T00:00Z"),
       newestOpenTime: Date.parse("2026-12-28T06:17Z"),

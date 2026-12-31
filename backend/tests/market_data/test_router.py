@@ -55,7 +55,7 @@ async def test_the_list_has_each_instruments_history_and_prices(
             "symbol": "BTCUSDT",
             "base_asset": "BTC",
             "quote_asset": "USDT",
-            "market": "spot",
+            "market": "perp",
             "oldest_open_time": "2026-12-01T00:00:00Z",
             "newest_open_time": "2026-12-02T00:01:00Z",
             "last_price": "400",
@@ -95,13 +95,13 @@ async def test_the_list_keeps_the_order_and_leaves_out_instruments_the_chart_can
     logged_in_client: httpx2.AsyncClient, database_session: AsyncSession
 ) -> None:
     """The first and last have no candles yet, and must not take the prices of the one that has."""
-    first = await add_usdt_instrument(database_session, "BTC", Market.SPOT)
-    perp = await add_usdt_instrument(database_session, "BTC", Market.PERP)
-    inactive = await add_usdt_instrument(database_session, "DOGE", Market.SPOT)
-    await add_usdt_instrument(database_session, "SOL", Market.SPOT, is_ready=False)
-    await add_usdt_instrument(database_session, "AAVE", Market.SPOT)
+    first = await add_usdt_instrument(database_session, "BTC", Market.PERP)
+    second = await add_usdt_instrument(database_session, "ETH", Market.PERP)
+    inactive = await add_usdt_instrument(database_session, "DOGE", Market.PERP)
+    await add_usdt_instrument(database_session, "SOL", Market.PERP, is_ready=False)
+    await add_usdt_instrument(database_session, "AAVE", Market.PERP)
     inactive.is_active = False
-    await save_candles(database_session, perp.id, [minute_candle(MIDNIGHT, price=100)])
+    await save_candles(database_session, second.id, [minute_candle(MIDNIGHT, price=100)])
     await database_session.commit()
     # Without an order, Postgres reads a changed row last.
     first.is_active = False
@@ -112,9 +112,9 @@ async def test_the_list_keeps_the_order_and_leaves_out_instruments_the_chart_can
     listed_instruments = (await logged_in_client.get("/market-data/instruments")).json()
 
     assert [(listed["symbol"], listed["market"], listed["last_price"], listed["newest_open_time"]) for listed in listed_instruments] == [
-        ("BTCUSDT", "spot", None, None),
-        ("BTCUSDT", "perp", "100", "2026-12-01T00:00:00Z"),
-        ("AAVEUSDT", "spot", None, None),
+        ("BTCUSDT", "perp", None, None),
+        ("ETHUSDT", "perp", "100", "2026-12-01T00:00:00Z"),
+        ("AAVEUSDT", "perp", None, None),
     ]
 
 
@@ -231,8 +231,8 @@ async def test_the_watchlist_has_every_followed_instrument_and_its_progress(
     admin_client: httpx2.AsyncClient, database_session: AsyncSession, valkey_client: Redis
 ) -> None:
     waiting = await add_usdt_instrument(database_session, "BTC", Market.PERP, is_ready=False)
-    ready = await add_usdt_instrument(database_session, "BTC", Market.SPOT)
-    removed = await add_usdt_instrument(database_session, "DOGE", Market.SPOT)
+    ready = await add_usdt_instrument(database_session, "ETH", Market.PERP)
+    removed = await add_usdt_instrument(database_session, "DOGE", Market.PERP)
     removed.is_active = False
     await save_candles(database_session, ready.id, [minute_candle(MIDNIGHT), minute_candle(MIDNIGHT + MINUTE_LENGTH)])
     await database_session.commit()
@@ -261,7 +261,7 @@ async def test_the_watchlist_has_every_followed_instrument_and_its_progress(
 
 async def test_the_watchlist_says_when_no_worker_is_running(admin_client: httpx2.AsyncClient, database_session: AsyncSession) -> None:
     """And still that Binance stopped trading it."""
-    instrument = await add_usdt_instrument(database_session, "BTC", Market.SPOT)
+    instrument = await add_usdt_instrument(database_session, "BTC", Market.PERP)
     instrument.load_problem = LoadProblem.NOT_TRADING
     await database_session.commit()
 
@@ -270,18 +270,14 @@ async def test_the_watchlist_says_when_no_worker_is_running(admin_client: httpx2
     assert (listed_instrument["status"], listed_instrument["is_trading"]) == ("not_updating", False)
 
 
-async def test_the_available_pairs_are_the_usdt_pairs_of_both_markets(admin_client: httpx2.AsyncClient, fake_binance: FakeBinance) -> None:
-    other_pair = {"symbol": "ETHBTC", "baseAsset": "ETH", "quoteAsset": "BTC", "status": "TRADING"}
-    usdt_pair = {"symbol": "ETHUSDT", "baseAsset": "ETH", "quoteAsset": "USDT", "status": "TRADING"}
+async def test_only_usdt_pairs_are_available(admin_client: httpx2.AsyncClient, fake_binance: FakeBinance) -> None:
+    other_pair = {"symbol": "ETHBTC", "baseAsset": "ETH", "quoteAsset": "BTC", "status": "TRADING", "contractType": "PERPETUAL"}
+    usdt_pair = {"symbol": "ETHUSDT", "baseAsset": "ETH", "quoteAsset": "USDT", "status": "TRADING", "contractType": "PERPETUAL"}
     fake_binance.failures = [httpx2.Response(200, json={"symbols": [other_pair, usdt_pair]})]
 
     response = await admin_client.get("/market-data/watchlist/available")
 
-    assert response.json() == [
-        {"symbol": "ETHUSDT", "base_asset": "ETH", "quote_asset": "USDT", "market": "spot"},
-        {"symbol": "BTCUSDT", "base_asset": "BTC", "quote_asset": "USDT", "market": "perp"},
-        {"symbol": "TSLAUSDT", "base_asset": "TSLA", "quote_asset": "USDT", "market": "perp"},
-    ]
+    assert response.json() == [{"symbol": "ETHUSDT", "base_asset": "ETH", "quote_asset": "USDT", "market": "perp"}]
 
 
 async def test_adding_follows_the_instrument_and_tells_the_worker_once(
@@ -306,7 +302,7 @@ async def test_an_instrument_added_back_is_hidden_again_until_it_caught_up(
 
     assert (await _remove(admin_client, instrument.id)).status_code == 204
     assert (await admin_client.get("/market-data/watchlist")).json() == []
-    assert (await _add(admin_client, "BTCUSDT", "spot")).status_code == 204
+    assert (await _add(admin_client, "BTCUSDT", "perp")).status_code == 204
 
     [listed_instrument] = (await admin_client.get("/market-data/watchlist")).json()
     assert (listed_instrument["id"], listed_instrument["is_ready"]) == (instrument.id, False)
@@ -316,18 +312,18 @@ async def test_an_instrument_added_back_is_hidden_again_until_it_caught_up(
 
 
 @pytest.mark.parametrize(
-    ("symbol", "market"),
-    [("NOPEUSDT", "spot"), ("BTTUSDT", "spot"), ("PEPEUSDT", "perp"), ("BTCUSDT_270326", "perp"), ("btcusdt", "spot"), ("ETHBTC", "spot")],
-    ids=["unknown", "stopped", "other market", "dated future", "lowercase", "not in USDT"],
+    "symbol",
+    ["NOPEUSDT", "FTTUSDT", "BTCUSDT_270326", "btcusdt", "ETHBTC"],
+    ids=["unknown", "stopped", "dated future", "lowercase", "not in USDT"],
 )
 async def test_only_an_available_pair_can_be_added(
-    admin_client: httpx2.AsyncClient, database_session: AsyncSession, fake_binance: FakeBinance, symbol: str, market: str
+    admin_client: httpx2.AsyncClient, database_session: AsyncSession, fake_binance: FakeBinance, symbol: str
 ) -> None:
     if symbol == "ETHBTC":
-        listed_symbol = {"symbol": symbol, "baseAsset": "ETH", "quoteAsset": "BTC", "status": "TRADING"}
+        listed_symbol = {"symbol": symbol, "baseAsset": "ETH", "quoteAsset": "BTC", "status": "TRADING", "contractType": "PERPETUAL"}
         fake_binance.failures = [httpx2.Response(200, json={"symbols": [listed_symbol]})]
 
-    assert_error(await _add(admin_client, symbol, market), 409, "symbol_not_trading")
+    assert_error(await _add(admin_client, symbol, "perp"), 409, "symbol_not_trading")
 
     assert (await database_session.scalars(select(Instrument))).all() == []
 
@@ -340,7 +336,7 @@ async def test_adding_works_while_valkey_cannot_take_the_message(
 
     monkeypatch.setattr("app.market_data.worker_signals.announce_added_instrument", fail_in_valkey)
 
-    assert (await _add(admin_client, "BTCUSDT", "spot")).status_code == 204
+    assert (await _add(admin_client, "BTCUSDT", "perp")).status_code == 204
 
     assert (await database_session.scalars(select(Instrument.symbol))).all() == ["BTCUSDT"]
 
@@ -355,7 +351,7 @@ async def test_a_slow_binance_is_given_up_on(
     monkeypatch.setattr("app.market_data.service.MAX_BINANCE_WAIT_SECONDS", 0.05)
     fake_binance.before_answering = never_answer
 
-    response = await (_add(admin_client, "BTCUSDT", "spot") if is_adding else admin_client.get("/market-data/watchlist/available"))
+    response = await (_add(admin_client, "BTCUSDT", "perp") if is_adding else admin_client.get("/market-data/watchlist/available"))
 
     assert_error(response, 503, "exchange_unavailable")
 
@@ -396,7 +392,7 @@ async def test_only_an_admin_can_use_any_watchlist_route(api: FastAPI, client: h
     assert len(routes) == 4
 
     for method, path in routes:
-        body = {"symbol": "BTCUSDT", "market": "spot"} if method == "POST" else None
+        body = {"symbol": "BTCUSDT", "market": "perp"} if method == "POST" else None
         assert_error(await client.request(method, path, json=body, headers=ORIGIN_HEADERS), http_status, code)
 
 

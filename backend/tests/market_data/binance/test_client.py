@@ -85,31 +85,21 @@ async def test_a_page_with_a_candle_outside_its_range_is_refused(
     assert "binance_candles_out_of_range" in caplog.text
 
 
-@pytest.mark.parametrize(
-    ("market", "symbols"), [(Market.SPOT, ["BTCUSDT", "PEPEUSDT"]), (Market.PERP, ["BTCUSDT", "TSLAUSDT"])], ids=["spot", "perp"]
-)
-async def test_the_trading_pairs_leave_out_stopped_symbols_and_dated_futures(
-    binance_http_client: httpx2.AsyncClient, market: Market, symbols: list[str]
-) -> None:
-    """The recorded lists also have BTTUSDT, FTTUSDT (both stopped) and BTCUSDT_270326."""
-    trading_pairs = await BinanceClient(binance_http_client, market).fetch_trading_pairs()
+async def test_the_trading_pairs_leave_out_stopped_symbols_and_dated_futures(binance_client: BinanceClient) -> None:
+    """The recorded list also has FTTUSDT, which stopped, and BTCUSDT_270326."""
+    trading_pairs = await binance_client.fetch_trading_pairs()
 
     assert trading_pairs == [
-        TradingPair(symbol=symbol, base_asset=symbol.removesuffix("USDT"), quote_asset="USDT", market=market) for symbol in symbols
+        TradingPair(symbol=f"{base_asset}USDT", base_asset=base_asset, quote_asset="USDT", market=Market.PERP)
+        for base_asset in ("BTC", "ETH", "TSLA")
     ]
 
 
-@pytest.mark.parametrize(
-    ("market", "address"),
-    [(Market.SPOT, "https://api.binance.com/api/v3/klines"), (Market.PERP, "https://fapi.binance.com/fapi/v1/klines")],
-)
-async def test_candles_are_asked_from_the_right_market_and_symbol(
-    binance_http_client: httpx2.AsyncClient, fake_binance: FakeBinance, market: Market, address: str
-) -> None:
-    await BinanceClient(binance_http_client, market).fetch_candles("ETHUSDT", start=UNIX_EPOCH, end=NEWEST_OPEN_TIME)
+async def test_candles_are_asked_from_the_right_market_and_symbol(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
+    await binance_client.fetch_candles("ETHUSDT", start=UNIX_EPOCH, end=NEWEST_OPEN_TIME)
 
     [request] = fake_binance.requests
-    assert str(request.url).split("?")[0] == address
+    assert str(request.url).split("?")[0] == "https://fapi.binance.com/fapi/v1/klines"
     assert request.url.params["symbol"] == "ETHUSDT"
 
 
@@ -130,27 +120,23 @@ async def test_a_slow_answer_does_not_hold_up_other_requests(binance_client: Bin
             other_was_answered.set()
 
 
-async def test_one_callers_slow_down_holds_for_everyone_on_its_market(
-    binance_http_client: httpx2.AsyncClient, fake_binance: FakeBinance, fake_clock: FakeClock
+async def test_one_callers_slow_down_holds_for_everyone(
+    binance_client: BinanceClient, fake_binance: FakeBinance, fake_clock: FakeClock
 ) -> None:
-    spot_client = BinanceClient(binance_http_client, Market.SPOT)
-    perp_client = BinanceClient(binance_http_client, Market.PERP)
-    request_times: list[tuple[str, float]] = []
-    fake_binance.before_answering = lambda request: request_times.append((request.url.host, fake_clock.now))
+    request_times: list[float] = []
+    fake_binance.before_answering = lambda _request: request_times.append(fake_clock.now)
     fake_binance.failures = [httpx2.Response(429, headers={"Retry-After": "7"})]
     told_to_wait_at = fake_clock.now
 
     with pytest.raises(AppError):
-        await _send_one_request(spot_client)
-    await _send_one_request(perp_client)
+        await _send_one_request(binance_client)
     async with anyio.create_task_group() as task_group:
         for _ in range(3):
-            task_group.start_soon(_send_one_request, spot_client)
+            task_group.start_soon(_send_one_request, binance_client)
 
-    _refused_request, perp_request, *later_spot_requests = request_times
-    assert perp_request == ("fapi.binance.com", told_to_wait_at)
-    assert len(later_spot_requests) == 3
-    assert min(later_spot_requests) >= ("api.binance.com", told_to_wait_at + 7)
+    _refused_request, *later_requests = request_times
+    assert len(later_requests) == 3
+    assert min(later_requests) >= told_to_wait_at + 7
 
 
 async def test_a_slow_down_reaches_a_caller_that_is_already_waiting(
@@ -173,16 +159,11 @@ async def test_a_slow_down_reaches_a_caller_that_is_already_waiting(
     assert second_request_time >= first_request_time + 7
 
 
-@pytest.mark.parametrize(("market", "seconds"), [(Market.SPOT, 0.1), (Market.PERP, 0.25)])
-async def test_requests_are_spaced_out(
-    binance_http_client: httpx2.AsyncClient, fake_clock: FakeClock, market: Market, seconds: float
-) -> None:
-    binance_client = BinanceClient(binance_http_client, market)
-
+async def test_requests_are_spaced_out(binance_client: BinanceClient, fake_clock: FakeClock) -> None:
     for _ in range(3):
         await _send_one_request(binance_client)
 
-    assert fake_clock.sleeps == pytest.approx([seconds, seconds])
+    assert fake_clock.sleeps == pytest.approx([0.25, 0.25])
 
 
 @pytest.mark.parametrize(
@@ -217,7 +198,7 @@ async def test_told_not_to_wait_it_still_spaces_out_its_requests(
 
     await _send_one_request(binance_client)
 
-    assert fake_clock.sleeps == pytest.approx([0.1])
+    assert fake_clock.sleeps == pytest.approx([0.25])
 
 
 async def test_told_to_wait_too_long_it_stops_and_says_how_long(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:

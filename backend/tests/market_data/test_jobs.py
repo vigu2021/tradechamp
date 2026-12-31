@@ -89,8 +89,8 @@ def worker(
 
 @pytest.fixture
 async def new_instrument(database_session: AsyncSession) -> Instrument:
-    """BTCUSDT on spot, just added."""
-    return await add_usdt_instrument(database_session, "BTC", Market.SPOT, is_ready=False)
+    """BTCUSDT, just added."""
+    return await add_usdt_instrument(database_session, "BTC", Market.PERP, is_ready=False)
 
 
 async def test_a_first_load_saves_everything_and_makes_the_instrument_ready(
@@ -230,15 +230,11 @@ async def test_a_gap_at_binance_right_now_does_not_keep_an_instrument_from_being
     assert await _is_ready_and_problem(database_session, new_instrument) == (True, None)
 
 
-@pytest.mark.parametrize(
-    ("base_asset", "market"),
-    [("NOPE", Market.SPOT), ("BTT", Market.SPOT), ("FTT", Market.PERP)],
-    ids=["unknown", "stopped on spot", "stopped on perp"],
-)
+@pytest.mark.parametrize("base_asset", ["NOPE", "FTT"], ids=["unknown", "stopped"])
 async def test_an_instrument_that_is_not_trading_is_noted_and_not_loaded(
-    database_session: AsyncSession, fake_binance: FakeBinance, worker: CandleWorker, base_asset: str, market: Market
+    database_session: AsyncSession, fake_binance: FakeBinance, worker: CandleWorker, base_asset: str
 ) -> None:
-    instrument = await add_usdt_instrument(database_session, base_asset, market, is_ready=False)
+    instrument = await add_usdt_instrument(database_session, base_asset, Market.PERP, is_ready=False)
 
     await worker.update_all_instruments()
 
@@ -339,7 +335,7 @@ async def test_removing_and_adding_during_a_load_still_ends_complete(
         new_instrument.is_active = False
         await database_session.commit()
         await insert_or_reactivate_instrument_unless_active(
-            database_session, symbol="BTCUSDT", base_asset="BTC", quote_asset="USDT", market=Market.SPOT
+            database_session, symbol="BTCUSDT", base_asset="BTC", quote_asset="USDT", market=Market.PERP
         )
         await database_session.commit()
 
@@ -416,7 +412,7 @@ async def test_a_ready_instrument_does_not_wait_for_a_new_one(
     turn_taking_session_factory: async_sessionmaker[AsyncSession],
     new_instrument: Instrument,
 ) -> None:
-    ready_instrument = await add_usdt_instrument(database_session, "PEPE", Market.SPOT)
+    ready_instrument = await add_usdt_instrument(database_session, "TSLA", Market.PERP)
     await save_candles(database_session, ready_instrument.id, [minute_candle(FIRST_OPEN_TIME)])
     await database_session.commit()
     ready_one_caught_up = anyio.Event()
@@ -431,7 +427,7 @@ async def test_a_ready_instrument_does_not_wait_for_a_new_one(
 async def test_one_failing_instrument_does_not_stop_the_others(
     database_session: AsyncSession, fake_binance: FakeBinance, worker: CandleWorker, new_instrument: Instrument
 ) -> None:
-    next_instrument = await add_usdt_instrument(database_session, "PEPE", Market.SPOT, is_ready=False)
+    next_instrument = await add_usdt_instrument(database_session, "TSLA", Market.PERP, is_ready=False)
     fake_binance.before_answering = _at_candle_request(fake_binance, 1, lambda: fake_binance.failures.append(httpx2.Response(503)))
 
     await worker.update_all_instruments()
@@ -448,7 +444,7 @@ async def test_a_problem_that_cannot_be_saved_does_not_stop_the_others(
     new_instrument: Instrument,
 ) -> None:
     """Such as when Postgres stops answering."""
-    stopped_instrument = await add_usdt_instrument(database_session, "BTT", Market.SPOT, is_ready=False)
+    stopped_instrument = await add_usdt_instrument(database_session, "FTT", Market.PERP, is_ready=False)
 
     async def fail_in_postgres(_session: AsyncSession, _instrument_id: int, load_problem: LoadProblem | None) -> None:
         if load_problem is not None:
@@ -463,28 +459,30 @@ async def test_a_problem_that_cannot_be_saved_does_not_stop_the_others(
 
 
 @pytest.mark.parametrize("endpoint", ["exchangeInfo", "time"])
-async def test_one_failing_market_does_not_stop_the_other(
+async def test_an_outage_at_binance_is_not_noted_and_the_next_update_works(
     database_session: AsyncSession, fake_binance: FakeBinance, worker: CandleWorker, new_instrument: Instrument, endpoint: str
 ) -> None:
-    perp = await add_usdt_instrument(database_session, "BTC", Market.PERP, is_ready=False)
-
-    def fail_on_spot(request: httpx2.Request) -> None:
-        if request.url.host == "api.binance.com" and request.url.path.endswith(endpoint):
+    def fail(request: httpx2.Request) -> None:
+        if request.url.path.endswith(endpoint):
             raise httpx2.ConnectError("refused")
 
-    fake_binance.before_answering = fail_on_spot
+    fake_binance.before_answering = fail
 
     await worker.update_all_instruments()
 
     assert await _is_ready_and_problem(database_session, new_instrument) == (False, None)
-    assert await _is_ready_and_problem(database_session, perp) == (True, None)
+
+    fake_binance.before_answering = None
+    await worker.update_all_instruments()
+
+    assert await _is_ready_and_problem(database_session, new_instrument) == (True, None)
 
 
 async def test_a_failing_market_does_not_hide_that_an_instrument_stopped_trading(
     database_session: AsyncSession, fake_binance: FakeBinance, worker: CandleWorker
 ) -> None:
     """Also if another update found that out while this one was asking."""
-    stopped_instrument = await add_usdt_instrument(database_session, "BTT", Market.SPOT, is_ready=False)
+    stopped_instrument = await add_usdt_instrument(database_session, "FTT", Market.PERP, is_ready=False)
 
     async def fail_after_the_other_update(_request: httpx2.Request) -> None:
         await update_load_problem(database_session, stopped_instrument.id, LoadProblem.NOT_TRADING)
@@ -505,14 +503,17 @@ async def test_an_event_starts_its_instrument_while_another_is_still_loading(
     turn_taking_session_factory: async_sessionmaker[AsyncSession],
     new_instrument: Instrument,
 ) -> None:
-    fake_binance.before_answering = _hold_back_candles_of(new_instrument, until=anyio.Event())
+    async def never_answer_for_the_first_two(request: httpx2.Request) -> None:
+        if request.url.params.get("symbol") in {new_instrument.symbol, "ETHUSDT"}:
+            await anyio.sleep_forever()
+
+    fake_binance.before_answering = never_answer_for_the_first_two
 
     async with anyio.create_task_group() as task_group:
         task_group.start_soon(worker.run)
         await _wait_until(lambda: len(fake_binance.candle_requests()) == 1)
         async with turn_taking_session_factory() as database_session:
-            # On the same market. The first is held back too, since it has the same symbol.
-            stuck_instrument = await add_usdt_instrument(database_session, "BTC", Market.PERP, is_ready=False)
+            stuck_instrument = await add_usdt_instrument(database_session, "ETH", Market.PERP, is_ready=False)
             added_instrument = await add_usdt_instrument(database_session, "TSLA", Market.PERP, is_ready=False)
         await announce_added_instrument(valkey_client, stuck_instrument.id)
         await _wait_until(lambda: len(fake_binance.candle_requests()) == 2)
