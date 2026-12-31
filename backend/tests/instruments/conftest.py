@@ -1,3 +1,4 @@
+import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
@@ -14,7 +15,7 @@ from app.instruments.models import Market
 from app.users.models import Role
 from app.users.service import create_user
 from tests.instruments.fake_clock import FakeClock
-from tests.support.fake_binance import FakeBinance, recorded_rows
+from tests.support.fake_binance import RECORDED_ANSWERS, FakeBinance
 from tests.support.helpers import FAKE_EMAIL, FAKE_PASSWORD, ORIGIN_HEADERS
 
 
@@ -34,7 +35,8 @@ def fake_binance() -> FakeBinance:
 
     At 14:21 the last one ended 60 seconds ago.
     """
-    return FakeBinance(rows=recorded_rows("btcusdt_spot_around_a_gap.json"), now=to_utc(datetime(2023, 3, 24, 14, 21, tzinfo=UTC)))
+    recorded_rows = json.loads((RECORDED_ANSWERS / "btcusdt_spot_around_a_gap.json").read_text())
+    return FakeBinance(rows=recorded_rows, now=to_utc(datetime(2023, 3, 24, 14, 21, tzinfo=UTC)))
 
 
 @pytest.fixture

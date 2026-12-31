@@ -1,6 +1,5 @@
 """A stand-in for Binance: it serves real answers recorded on 2026-12-27, and picks candles the way Binance does."""
 
-import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -70,10 +69,6 @@ class FakeBinance:
 
         matching_rows = [row for row in self.rows if start <= int(row[0]) <= min(end, milliseconds(self.now))]
         return httpx2.Response(200, json=matching_rows[:limit])
-
-
-def recorded_rows(file_name: str) -> list[CandleRow]:
-    return json.loads((RECORDED_ANSWERS / file_name).read_text())
 
 
 def milliseconds(moment: UtcDateTime) -> int:

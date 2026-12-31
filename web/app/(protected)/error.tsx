@@ -1,7 +1,7 @@
 "use client";
 
 import { TryAgainButton } from "@/components/buttons/try-again-button";
-import { MessagePage } from "@/components/layout/message-page";
+import { SiteHeader } from "@/components/layout/site-header";
 import { generalErrorMessage } from "@/lib/api/error-messages";
 
 type ProtectedErrorProps = {
@@ -12,8 +12,13 @@ type ProtectedErrorProps = {
 
 export default function ProtectedError({ error, retry }: ProtectedErrorProps) {
   return (
-    <MessagePage>
-      {generalErrorMessage(error)} <TryAgainButton onClick={retry} />
-    </MessagePage>
+    <>
+      <SiteHeader />
+      <main className="px-6 py-4 md:px-8">
+        <p>
+          {generalErrorMessage(error)} <TryAgainButton onClick={retry} />
+        </p>
+      </main>
+    </>
   );
 }

@@ -15,7 +15,7 @@ from app.instruments.errors import InstrumentError
 from app.instruments.models import Market
 from app.instruments.types import TradingPair
 from tests.instruments.fake_clock import FakeClock
-from tests.support.fake_binance import FakeBinance, milliseconds, recorded_rows
+from tests.support.fake_binance import FakeBinance, milliseconds
 
 pytestmark = pytest.mark.anyio
 
@@ -24,20 +24,18 @@ NEWEST_END: Final = to_utc(datetime(2023, 3, 24, 14, 20, tzinfo=UTC))
 
 
 async def test_a_candle_keeps_every_decimal(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
-    fake_binance.rows = recorded_rows("pepeusdt_spot_first_minutes.json")
-    # Too long for a float, which the recorded values are not.
-    fake_binance.rows[0][5] = "123456789012.12345678"
-    fake_binance.now = to_utc(datetime(2023, 5, 5, 19, tzinfo=UTC))
+    # The prices of PEPEUSDT's first minute, and a volume too long for a float.
+    fake_binance.rows[0][1:6] = ["0.00000197", "0.00000439", "0.00000197", "0.00000328", "1234567890123456.789"]
 
-    candles = await binance_client.fetch_candles("PEPEUSDT", start=UNIX_EPOCH, end=fake_binance.now)
+    candles = await binance_client.fetch_candles("PEPEUSDT", start=UNIX_EPOCH, end=NEWEST_OPEN_TIME)
 
     assert candles[0] == MinuteCandle(
-        open_time=to_utc(datetime(2023, 5, 5, 18, 0, tzinfo=UTC)),
+        open_time=to_utc(datetime(2023, 3, 24, 12, 20, tzinfo=UTC)),
         open=Decimal("0.00000197"),
         high=Decimal("0.00000439"),
         low=Decimal("0.00000197"),
         close=Decimal("0.00000328"),
-        volume=Decimal("123456789012.12345678"),
+        volume=Decimal("1234567890123456.789"),
     )
 
 

@@ -1,14 +1,14 @@
 import { onlineManager } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, ApiUnavailableError } from "@/lib/api/errors";
-import type { ErrorDetailOutput } from "@/lib/api/generated";
+import { ApiUnavailableError } from "@/lib/api/errors";
 import {
   getQueryClient,
   MAX_RETRIES,
   makeQueryClient,
   shouldRetry,
 } from "@/lib/query-client";
+import { apiError } from "@/tests/support/api-error";
 
 describe("shouldRetry", () => {
   it.each([
@@ -87,12 +87,3 @@ describe("getQueryClient", () => {
     expect(getQueryClient()).toBe(getQueryClient());
   });
 });
-
-function apiError(status: number, code: ErrorDetailOutput["code"]): ApiError {
-  return new ApiError(status, {
-    code,
-    message: "From the backend.",
-    request_id: "req-1",
-    correlation_id: "cor-1",
-  });
-}
