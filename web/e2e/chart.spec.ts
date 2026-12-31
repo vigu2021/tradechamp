@@ -129,12 +129,15 @@ async function pretendBinance(page: Page) {
   let connection: { socket: WebSocketRoute; candleStart: () => number } | null =
     null;
 
-  await page.route("https://fapi.binance.com/**", (route) =>
-    route.fulfill({
-      json: [],
+  await page.route("https://fapi.binance.com/**", (route) => {
+    const { searchParams } = new URL(route.request().url());
+    const openTime = Number(searchParams.get("startTime"));
+    const prices = ["1000", "1000", "1000", "1000"];
+    return route.fulfill({
+      json: [[openTime, ...prices, "1", openTime + 1, "1", 1]],
       headers: { "access-control-allow-origin": "*" },
-    }),
-  );
+    });
+  });
   await page.routeWebSocket(/fstream\.binance\.com/, async (socket) => {
     if (isDown) {
       await socket.close();

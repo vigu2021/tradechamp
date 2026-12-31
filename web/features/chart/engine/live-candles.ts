@@ -51,7 +51,7 @@ export function withLiveCandles(
 ): readonly Candle[] {
   const savedUntil = newestSavedMinute + MINUTE_MS;
   const isHoleBetween = live.coveredFrom > savedUntil;
-  const isServerAhead = live.status !== "live" && live.knownUntil < savedUntil;
+  const isServerAhead = live.status !== "live" && live.knownUntil <= savedUntil;
   if (isHoleBetween || isServerAhead) {
     return savedCandles;
   }

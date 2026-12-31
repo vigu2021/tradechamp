@@ -463,7 +463,7 @@ function firstDifference(
 ): number | null {
   const index = candles.findIndex((candle, place) => {
     const earlierCandle = earlierCandles[place];
-    return !earlierCandle || !hasSameValues(earlierCandle, candle);
+    return !earlierCandle || !hasSameValues(candle, earlierCandle);
   });
   if (index >= 0) {
     return index;
@@ -471,15 +471,15 @@ function firstDifference(
   return candles.length < earlierCandles.length ? candles.length : null;
 }
 
-function hasSameValues(a: Candle, b: Candle): boolean {
+function hasSameValues(candle: Candle, otherCandle: Candle): boolean {
   return (
-    a === b ||
-    (a.openTime === b.openTime &&
-      a.open === b.open &&
-      a.high === b.high &&
-      a.low === b.low &&
-      a.close === b.close &&
-      a.volume === b.volume)
+    candle === otherCandle ||
+    (candle.openTime === otherCandle.openTime &&
+      candle.open === otherCandle.open &&
+      candle.high === otherCandle.high &&
+      candle.low === otherCandle.low &&
+      candle.close === otherCandle.close &&
+      candle.volume === otherCandle.volume)
   );
 }
 

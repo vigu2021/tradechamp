@@ -65,8 +65,9 @@ async def test_the_list_says_when_binance_stopped_trading_a_coin(
     instrument.load_problem = LoadProblem.NOT_TRADING
     await database_session.commit()
 
-    [listed_instrument] = (await logged_in_client.get("/chart/instruments")).json()
+    response = await logged_in_client.get("/chart/instruments")
 
+    [listed_instrument] = response.json()
     assert listed_instrument["is_trading"] is False
 
 

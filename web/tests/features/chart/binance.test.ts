@@ -88,7 +88,7 @@ describe("the stream", () => {
 });
 
 describe("the request for candles", () => {
-  it("starts at the opening of the candle holding the time", async () => {
+  it("reads every candle from the start", async () => {
     binance.answerCandles = async () => new Response(RECORDED_ANSWER);
 
     await expect(list()).resolves.toMatchObject([
@@ -119,15 +119,16 @@ describe("the request for candles", () => {
     await expect(list()).rejects.toThrow(TooManyRequestsError);
   });
 
-  it("fails for any other error", async () => {
-    binance.answerCandles = async () => new Response("", { status: 500 });
+  it("fails for any other error, whatever comes with it", async () => {
+    binance.answerCandles = async () =>
+      new Response(RECORDED_ANSWER, { status: 500 });
 
     await expect(list()).rejects.not.toThrow(TooManyRequestsError);
   });
 });
 
 function list() {
-  const start = Date.parse("2027-01-01T03:25Z");
+  const start = Date.parse("2027-01-01T03:00Z");
   return listBinanceCandles(
     { symbol: "BTCUSDT", timeframe: "1h", start },
     new AbortController().signal,

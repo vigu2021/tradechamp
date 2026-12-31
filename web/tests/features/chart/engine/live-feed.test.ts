@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MAX_BINANCE_CANDLES } from "@/features/chart/binance";
 import type { LiveCandles } from "@/features/chart/engine/live-candles";
-import { LiveFeed } from "@/features/chart/engine/live-feed";
+import { type FeedMemory, LiveFeed } from "@/features/chart/engine/live-feed";
 import { MINUTE_MS } from "@/features/chart/timeframes";
 import { candle } from "@/tests/features/chart/builders";
 import {
@@ -14,6 +14,7 @@ const NOW = Date.parse("2026-12-28T12:03:30Z");
 const NOON = Date.parse("2026-12-28T12:00Z");
 
 let binance: FakeBinance;
+let memory: FeedMemory;
 let feed: LiveFeed;
 let changes: LiveCandles[];
 let newestSavedMinute: number;
@@ -25,14 +26,8 @@ beforeEach(() => {
   binance.answerCandles = async () => candlesAnswer([candle(NOON, "100")], 5);
   changes = [];
   newestSavedMinute = NOON;
-  feed = new LiveFeed(
-    {
-      symbol: "BTCUSDT",
-      timeframe: "1m",
-      newestSavedMinute: () => newestSavedMinute,
-    },
-    (live) => changes.push(live),
-  );
+  memory = { patienceUntil: null, slowDownUntil: 0 };
+  feed = newFeed();
 });
 
 afterEach(() => {
@@ -74,6 +69,8 @@ describe("connecting", () => {
     await wait(0);
 
     expect(closes()).toEqual([100]);
+    // The answer itself doesn't say when Binance made it.
+    expect(knownUntil()).toBe(NOON + MINUTE_MS);
   });
 
   it("says it isn't live after 3 seconds, and stays silent until then", async () => {
@@ -85,6 +82,27 @@ describe("connecting", () => {
     await wait(200);
 
     expect(status()).toBe("lost");
+  });
+
+  it("says nothing either when it fails sooner and then works", async () => {
+    await connectWhileDown();
+    binance.socket.drop();
+    binance.isUp = true;
+    await wait(1000);
+
+    expect(changes.map((live) => live.status)).toEqual(["live"]);
+  });
+
+  it.each([
+    ["nothing", []],
+    ["a later start", [candle(NOON + MINUTE_MS, "102")]],
+  ])("isn't live after an answer with %s", async (_what, candles) => {
+    binance.answerCandles = async () => candlesAnswer(candles);
+    await connect();
+
+    await wait(3000);
+
+    expect(changes.map((live) => live.status)).toEqual(["lost"]);
   });
 
   it("gives up on a socket that never opens, and tries again", async () => {
@@ -114,7 +132,7 @@ describe("connecting", () => {
     );
     binance.answerCandles = async () => candlesAnswer(tooMany);
     await connect();
-    expect(status()).toBe("lost");
+    expect(status()).toBeUndefined();
 
     newestSavedMinute = NOON + 2 * MINUTE_MS;
     binance.answerCandles = async () =>
@@ -138,7 +156,36 @@ describe("while live", () => {
     binance.socket.sendCandle(candle(NOON + MINUTE_MS, "102"), 1);
 
     expect(closes()).toEqual([101, 102]);
-    expect(changes.at(-1)?.knownUntil).toBe(NOW);
+  });
+
+  it("knows how far its candles go", async () => {
+    await connect();
+    const minute = NOON + 3 * MINUTE_MS;
+
+    binance.socket.sendCandle(candle(minute, "101"), 1);
+    expect(knownUntil()).toBe(NOW);
+    binance.socket.sendCandle(
+      candle(minute, "102"),
+      2,
+      minute + MINUTE_MS + 300,
+    );
+
+    // The last message of a candle comes after its end.
+    expect(knownUntil()).toBe(minute + MINUTE_MS);
+  });
+
+  it("leaves out candles our server has by now", async () => {
+    await connect();
+    binance.socket.sendCandle(candle(NOON + MINUTE_MS, "101"), 1);
+    newestSavedMinute = NOON + 2 * MINUTE_MS;
+
+    binance.socket.sendCandle(candle(NOON + 2 * MINUTE_MS, "102"), 1);
+    // The chart can go back to what was saved earlier.
+    newestSavedMinute = NOON;
+    binance.socket.sendCandle(candle(NOON + 2 * MINUTE_MS, "103"), 2);
+
+    expect(closes()).toEqual([103]);
+    expect(changes.at(-1)?.coveredFrom).toBe(NOON + 2 * MINUTE_MS);
   });
 
   it("stays live while a quiet coin only answers heartbeats", async () => {
@@ -178,6 +225,17 @@ describe("while live", () => {
     expect(status()).toBe("lost");
     expect(closes()).toEqual([100]);
   });
+
+  it("asks again itself when the device slept and nobody said so", async () => {
+    await connect();
+    binance.socket.answersHeartbeats = false;
+    vi.setSystemTime(NOW + 60 * MINUTE_MS);
+
+    await wait(10_000);
+
+    expect(status()).toBe("connecting");
+    expect(binance.socket.heartbeatCount).toBe(1);
+  });
 });
 
 describe("after losing the connection", () => {
@@ -212,6 +270,41 @@ describe("after losing the connection", () => {
     await wait(1000);
 
     expect(binance.sockets).toHaveLength(2);
+  });
+
+  it("makes the next feed wait too", async () => {
+    binance.answerCandles = async () => new Response("", { status: 418 });
+    await connect();
+    feed.close();
+
+    feed = newFeed();
+    await connect();
+    await wait(59_000);
+    expect(binance.sockets).toHaveLength(1);
+    await wait(1000);
+
+    expect(binance.sockets).toHaveLength(2);
+  });
+
+  it("tries at once when the page is shown again", async () => {
+    await connect();
+    binance.socket.drop();
+
+    document.dispatchEvent(new Event("visibilitychange"));
+    await wait(0);
+
+    expect(status()).toBe("live");
+  });
+
+  it("still knows how far its candles go, also without a new message", async () => {
+    await connect();
+    binance.socket.sendCandle(candle(NOON + 3 * MINUTE_MS, "101"), 1);
+    binance.socket.drop();
+
+    await wait(1000);
+
+    expect(status()).toBe("live");
+    expect(knownUntil()).toBe(NOW);
   });
 
   it("tries at once when the browser is online again", async () => {
@@ -251,8 +344,49 @@ describe("after the device slept", () => {
     expect(status()).toBe("connecting");
   });
 
+  it("doesn't trust the answer to a heartbeat from before", async () => {
+    await connect();
+    binance.socket.answersHeartbeats = false;
+    await wait(10_000);
+    vi.setSystemTime(NOW + 60 * MINUTE_MS);
+
+    binance.socket.answerHeartbeat(1);
+
+    expect(status()).toBe("lost");
+  });
+
+  it("doesn't trust candles it asked for before", async () => {
+    let answer = (_response: Response) => {};
+    binance.answerCandles = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    await connect();
+    vi.setSystemTime(NOW + 60 * MINUTE_MS);
+
+    answer(candlesAnswer([candle(NOON, "100")]));
+    await wait(0);
+
+    expect(changes).toEqual([]);
+    expect(binance.openSockets).toHaveLength(0);
+  });
+
+  it("only counts the answer to the newest heartbeat", async () => {
+    await connect();
+    binance.socket.answersHeartbeats = false;
+    await wait(10_000);
+    binance.socket.answerHeartbeat(1);
+    sleepAndWake();
+
+    binance.socket.answerHeartbeat(1);
+
+    expect(status()).toBe("connecting");
+  });
+
   it("connects again when no answer comes", async () => {
     await connect();
+    // Longer than the patience it started with.
+    await wait(4000);
     binance.socket.answersHeartbeats = false;
     sleepAndWake();
 
@@ -273,24 +407,99 @@ describe("after the device slept", () => {
   });
 });
 
-it("says nothing after it is closed, and never connects again", async () => {
-  await connect();
-  const { socket } = binance;
-  feed.close();
-  const changeCount = changes.length;
+describe("once closed", () => {
+  it("says nothing more, and never connects again", async () => {
+    await connect();
+    const { socket } = binance;
+    feed.close();
 
-  socket.sendCandle(candle(NOON, "101"), 6);
-  socket.drop();
-  window.dispatchEvent(new Event("offline"));
-  await wait(120_000);
+    socket.sendCandle(candle(NOON, "101"), 6);
+    socket.drop();
+    window.dispatchEvent(new Event("offline"));
+    await wait(120_000);
 
-  expect(changes).toHaveLength(changeCount);
-  expect(binance.sockets).toHaveLength(1);
+    expect(changes).toHaveLength(1);
+    expect(binance.sockets).toHaveLength(1);
+  });
+
+  it("ignores an answer still on its way", async () => {
+    let answer = (_response: Response) => {};
+    binance.answerCandles = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    await connect();
+    feed.close();
+
+    answer(candlesAnswer([candle(NOON, "100")]));
+    await wait(10_000);
+
+    expect(changes).toEqual([]);
+  });
+
+  it("stops waiting to try again", async () => {
+    await connect();
+    binance.socket.drop();
+
+    feed.close();
+    await wait(60_000);
+
+    expect(binance.sockets).toHaveLength(1);
+  });
 });
+
+/** Another feed takes over within the 3 seconds, as after quick switches of timeframe. */
+it("doesn't get 3 new seconds from every new feed", async () => {
+  binance.isUp = false;
+  await connect();
+  await wait(2000);
+  feed.close();
+
+  feed = newFeed();
+  await connect();
+  await wait(1100);
+
+  expect(status()).toBe("lost");
+});
+
+it("gives the next feed 3 seconds after being live, however long that took", async () => {
+  await connectWhileDown();
+  await wait(1500);
+  binance.socket.drop();
+  binance.isUp = true;
+  await wait(1000);
+  expect(status()).toBe("live");
+  feed.close();
+  changes = [];
+  binance.isUp = false;
+
+  feed = newFeed();
+  await connect();
+  await wait(2900);
+
+  expect(changes).toEqual([]);
+});
+
+function newFeed(): LiveFeed {
+  return new LiveFeed(
+    {
+      symbol: "BTCUSDT",
+      timeframe: "1m",
+      newestSavedMinute: () => newestSavedMinute,
+    },
+    memory,
+    (live) => changes.push(live),
+  );
+}
 
 async function connect(): Promise<void> {
   feed.connect();
   await wait(0);
+}
+
+async function connectWhileDown(): Promise<void> {
+  binance.isUp = false;
+  await connect();
 }
 
 async function wait(milliseconds: number): Promise<void> {
@@ -306,3 +515,5 @@ function sleepAndWake(): void {
 const status = () => changes.at(-1)?.status;
 
 const closes = () => changes.at(-1)?.candles.map(({ close }) => close);
+
+const knownUntil = () => changes.at(-1)?.knownUntil;

@@ -1026,6 +1026,32 @@ describe("live candles", () => {
     expect(binance.sockets).toHaveLength(1);
   });
 
+  it("don't connect for a coin that stopped trading before Try again", async () => {
+    answerWith(failing);
+    void chart.show(viewOf());
+    await vi.advanceTimersByTimeAsync(10_000);
+    await chart.refresh({ ...btc, isTrading: false }, false);
+
+    answerWith(savedLater);
+    await chart.tryAgain();
+    await settle();
+
+    expect(chart.getSnapshot().status).toBe("ready");
+    expect(binance.sockets).toHaveLength(0);
+  });
+
+  it("start from the newest saved minute on the chart, not the one in the coin list", async () => {
+    await open({ timeframe: "1m" });
+    answerWith(failing);
+    await refreshWith(NEWEST + 5 * MINUTE_MS);
+
+    binance.socket.drop();
+    await vi.advanceTimersByTimeAsync(1100);
+
+    const start = binance.requests.at(-1)?.url.searchParams.get("startTime");
+    expect(start).toBe(String(NEWEST));
+  });
+
   it.each(
     TIMEFRAMES,
   )("move the newest candle and start the next one, %s", async (timeframe) => {
@@ -1144,14 +1170,57 @@ describe("live candles", () => {
     expect(binance.sockets).toHaveLength(1);
   });
 
-  it("only change the price while the canvas can't draw", async () => {
-    await open();
-    canvas.settled = () => new Promise(() => {});
-    // As if a move is under way in a hidden tab.
-    chart.handleKey("End");
-    binance.socket.sendCandle(candle(hourOf(NOW), "210"), 9);
+  describe("while the canvas is still moving, as in a hidden tab", () => {
+    let finishDrawing: () => void;
 
-    expect(chart.getSnapshot().livePrice?.price).toBe("210");
+    beforeEach(async () => {
+      await open({ timeframe: "1m" });
+      const drawing = Promise.withResolvers<void>();
+      finishDrawing = drawing.resolve;
+      canvas.moveTo = (range) => {
+        canvas.visibleRange = range;
+        void drawing.promise.then(() => canvas.events.onView());
+      };
+      // As "Reset chart" does.
+      void chart.show(viewOf({ timeframe: "1m", hasNormalZoom: true }));
+      await settle();
+      canvas.settled = () => drawing.promise;
+      canvas.changes.length = 0;
+      await tick(NEWEST + MINUTE_MS, "210");
+      await tick(NEWEST + MINUTE_MS, "211");
+    });
+
+    it("only change the price, and are drawn once after it", async () => {
+      expect(chart.getSnapshot().livePrice?.price).toBe("211");
+      expect(canvas.changes).toEqual([]);
+
+      finishDrawing();
+      await settle();
+
+      const updates = canvas.changes.filter((name) => name === "update");
+      expect(updates).toHaveLength(1);
+      expect(closeAt(NEWEST + MINUTE_MS)).toBe(211);
+    });
+
+    it("are forgotten when another coin is opened meanwhile", async () => {
+      binance.isUp = false;
+      void chart.show(viewOf({ instrument: pepe, timeframe: "1m" }));
+      await settle();
+
+      finishDrawing();
+      await settle();
+
+      expect(closeAt(NEWEST + MINUTE_MS)).toBeUndefined();
+    });
+  });
+
+  it("don't stay for another coin", async () => {
+    await open({ timeframe: "1m" });
+    binance.isUp = false;
+
+    await open({ instrument: pepe, timeframe: "1m" });
+
+    expect(closeAt(NEWEST + MINUTE_MS)).toBeUndefined();
   });
 
   it("don't count as a move, so the chart comes to rest while prices tick", async () => {
@@ -1194,6 +1263,18 @@ describe("live candles", () => {
     expect(chart.getSnapshot().liveStatus).toBe("lost");
   });
 
+  it("get 3 seconds to connect for another coin, also after a lost connection", async () => {
+    await open();
+    binance.isUp = false;
+    binance.socket.drop();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await open({ instrument: pepe });
+    await vi.advanceTimersByTimeAsync(2900);
+
+    expect(chart.getSnapshot().liveStatus).toBe("connecting");
+  });
+
   it("never show the last coin's price", async () => {
     await open();
     binance.isUp = false;
@@ -1218,7 +1299,16 @@ describe("live candles", () => {
     });
     expect(closeAt(hourOf(NOW))).toBe(208);
 
-    await chart.refresh(btc, false);
+    const history = {
+      oldestOpenTime: OLDEST,
+      newestOpenTime: NEWEST + 5 * MINUTE_MS,
+    };
+    saved.newestOpenTime = history.newestOpenTime;
+    await chart.refresh({ ...coin, history }, isRemoved);
+    await settle();
+    expect(closeAt(hourOf(NOW))).toBe(101.5);
+
+    await chart.refresh({ ...btc, history }, false);
     await settle();
     expect(chart.getSnapshot().liveStatus).toBe("live");
   });

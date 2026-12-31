@@ -306,6 +306,60 @@ describe("the live price", () => {
     expect(priceOnTop("50,700.25").className).toContain("text-soft");
   });
 
+  it("falls back to our server's once that corrected the candle", async () => {
+    const minute = NOW - MINUTE_MS - 30_000;
+    binance.answerCandles = async () =>
+      candlesAnswer([candle(minute - MINUTE_MS, "208")]);
+    await openPage("/chart?coin=BTCUSDT&market=perp&timeframe=1m", [
+      coinSavedUntil(minute - MINUTE_MS),
+    ]);
+    act(() =>
+      // Binance's last message of a candle comes a little after its end.
+      binance.socket.sendCandle(candle(minute, "209"), 5, minute + 60_300),
+    );
+    await wait(0);
+    expect(priceOnTop("209.00")).toBeTruthy();
+    binance.isUp = false;
+    act(() => binance.socket.drop());
+    const corrected = { ...coinSavedUntil(minute), lastPrice: "101.5" };
+    vi.mocked(listInstruments).mockImplementation(async () => [corrected]);
+
+    await wait(REFRESH_MS);
+
+    expect(priceOnTop("101.50")).toBeTruthy();
+  });
+
+  it("is the slider's end, also while reading an older candle", async () => {
+    await openPage("/chart");
+    act(() =>
+      binance.socket.sendCandle(candle(NEWEST_HOUR + HOUR, "50600"), 1),
+    );
+    await wait(0);
+
+    await press("ArrowLeft");
+
+    const slider = screen.getByRole("slider");
+    expect(slider.getAttribute("aria-valuemax")).toBe(
+      String(NEWEST_HOUR + HOUR),
+    );
+    expect(slider.getAttribute("aria-valuenow")).toBe(String(NEWEST_HOUR));
+  });
+
+  it("never stands next to another coin's name", async () => {
+    await openPage("/chart");
+    await tick("50500.5");
+    const setTitle = vi.spyOn(document, "title", "set");
+
+    // As with Back, the page knows of the other coin before the chart does.
+    act(() => goToAddress("/chart?coin=ETHUSDT&market=perp&timeframe=1h"));
+    await wait(0);
+
+    expect(setTitle).toHaveBeenCalled();
+    expect(setTitle).not.toHaveBeenCalledWith(
+      expect.stringMatching(/^50,500.*ETH/),
+    );
+  });
+
   it("says nothing of our server failing while Binance goes on", async () => {
     await openPage("/chart");
     vi.mocked(listInstruments).mockRejectedValue(
@@ -336,9 +390,15 @@ describe("the live price", () => {
   });
 
   it("has no 24h change when our newest candle is over an hour old", async () => {
-    await openPage("/chart", [coinSavedUntil(NOW - 2 * HOUR)]);
+    binance.answerCandles = async () =>
+      candlesAnswer(
+        openTimes("1h", NEWEST_HOUR - 2 * HOUR, NOW).map((time) =>
+          candle(time, "50500.5"),
+        ),
+      );
 
-    await tick("50500.5");
+    // Also before the first message, when only the candle's opening time is known.
+    await openPage("/chart", [coinSavedUntil(NOW - 2 * HOUR)]);
 
     expect(priceOnTop("50,500.50")).toBeTruthy();
     expect(screen.queryByText("24h")).toBeNull();

@@ -13,7 +13,7 @@ import type {
   LiveCandles,
   LiveStatus,
 } from "@/features/chart/engine/live-candles";
-import { LiveFeed } from "@/features/chart/engine/live-feed";
+import { type FeedMemory, LiveFeed } from "@/features/chart/engine/live-feed";
 import {
   type CandlesChange,
   LoadedCandles,
@@ -47,7 +47,7 @@ export type LivePrice = {
   price: string;
   /** Every trade up to this moment is in it. */
   knownUntil: number;
-  /** False once it can be an old one. Switching timeframe has a few seconds to connect again: the price is the same. */
+  /** False once it can be an old one. A switch of timeframe has 3 seconds to connect again: the price is the same. */
   isLive: boolean;
 };
 
@@ -68,6 +68,8 @@ export type ChartSnapshot = {
   /** Only changes once the chart stands still. */
   restingLeftEdgeTime: number | null;
   priceDecimals: number;
+  /** The open time of the last candle there is on the chart, on screen or not. */
+  newestCandleTime: number | null;
 };
 
 /** Everything `CandleChart` uses of the canvas, so tests can give it another one. */
@@ -90,6 +92,7 @@ export const EMPTY_SNAPSHOT: ChartSnapshot = {
   isOldestVisible: false,
   restingLeftEdgeTime: null,
   priceDecimals: 0,
+  newestCandleTime: null,
 };
 
 /**
@@ -104,6 +107,10 @@ export class CandleChart {
   private snapshot = EMPTY_SNAPSHOT;
 
   private feed: LiveFeed | null = null;
+  private readonly feedMemory: FeedMemory = {
+    patienceUntil: null,
+    slowDownUntil: 0,
+  };
   private isRemoved = false;
   /** The newest live candles, while the canvas isn't ready for them. */
   private waitingLive: LiveCandles | null = null;
@@ -216,7 +223,9 @@ export class CandleChart {
 
   async tryAgain(): Promise<void> {
     if (this.failedView) {
-      await this.start(this.failedView);
+      // What our server says about the coin can have changed since.
+      const instrument = this.view?.instrument ?? this.failedView.instrument;
+      await this.start({ ...this.failedView, instrument });
       return;
     }
 
@@ -273,6 +282,7 @@ export class CandleChart {
     this.place.startOver(leftEdgeTime);
     if (isOtherInstrument) {
       this.isRemoved = false;
+      this.feedMemory.patienceUntil = null;
       // The old picture stays until the new one is there, but its values aren't this coin's.
       this.publish({
         livePrice: null,
@@ -319,6 +329,7 @@ export class CandleChart {
     const { view } = this;
     if (!view || this.isRemoved || !view.instrument.isTrading) {
       this.closeFeed();
+      this.feedMemory.patienceUntil = null;
       this.loaded.endLive();
       const { livePrice } = this.snapshot;
       this.publish({
@@ -336,6 +347,7 @@ export class CandleChart {
           timeframe,
           newestSavedMinute: () => this.loaded.newestSavedMinute,
         },
+        this.feedMemory,
         (live) => this.onLive(live, instrument.id),
       );
       this.publish({ liveStatus: "connecting" });
@@ -703,6 +715,7 @@ export class CandleChart {
       candleToRead:
         this.candles[isChosenVisible ? chosenIndex : lastVisibleIndex] ?? null,
       drawnTimeframe: this.view?.timeframe ?? null,
+      newestCandleTime: this.candles.at(-1)?.openTime ?? null,
       isLoadingMoreFailed: isAnySideFailed,
       isNewestVisible: this.place.isNewestVisible(visibleRange),
       isOldestVisible: this.loaded.hasOldest && visibleRange.from <= 0.5,

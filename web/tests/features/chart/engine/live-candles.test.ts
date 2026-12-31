@@ -34,16 +34,16 @@ describe("which candle wins", () => {
   it("is the live one after the connection is lost, while our server knows less", () => {
     const live = liveWith([binanceCandle(NOON + FIVE, "3")], {
       status: "lost",
-      knownUntil: NEWEST_SAVED_MINUTE + MINUTE_MS,
+      knownUntil: NEWEST_SAVED_MINUTE + MINUTE_MS + 1,
     });
 
     expect(closes(live)).toEqual([1, 3]);
   });
 
-  it("is the saved one after the connection is lost, once our server knows more", () => {
+  it("is the saved one after the connection is lost, once our server knows as much", () => {
     const live = liveWith([binanceCandle(NOON + FIVE, "3")], {
       status: "lost",
-      knownUntil: NEWEST_SAVED_MINUTE,
+      knownUntil: NEWEST_SAVED_MINUTE + MINUTE_MS,
     });
 
     expect(closes(live)).toEqual([1, 2]);

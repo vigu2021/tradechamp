@@ -1,7 +1,6 @@
 /** Binance's public futures prices, straight from Binance. No other file knows its addresses and formats. */
 import { z } from "zod";
 
-import { candleStart } from "@/features/chart/timeframes";
 import type { Candle } from "@/features/chart/types";
 import type { Timeframe } from "@/lib/api/generated";
 
@@ -93,8 +92,8 @@ export function readStreamMessage(text: string): StreamMessage {
 }
 
 /**
- * The candles from the one holding `start` up to now, oldest first, and at most `MAX_BINANCE_CANDLES`: then the newest
- * are missing. Throws `TooManyRequestsError` if Binance says to slow down, and another error for any other failure.
+ * The candles from the one opening at `start` up to now, oldest first, and at most `MAX_BINANCE_CANDLES`: then the
+ * newest are missing. Throws `TooManyRequestsError` if Binance says to slow down, and another error for any other failure.
  */
 export async function listBinanceCandles(
   {
@@ -107,8 +106,7 @@ export async function listBinanceCandles(
   const query = new URLSearchParams({
     symbol,
     interval: timeframe,
-    // Binance leaves out a candle that opened before this.
-    startTime: String(candleStart(start, timeframe)),
+    startTime: String(start),
     limit: String(MAX_BINANCE_CANDLES),
   });
   const response = await fetch(`${CANDLES_URL}?${query}`, { signal });

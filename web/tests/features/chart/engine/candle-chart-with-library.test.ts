@@ -402,10 +402,6 @@ describe("new candles", () => {
   });
 });
 
-function viewOf(changes: Partial<ChartView>): ChartView {
-  return { instrument: btc, timeframe: "1h", leftEdgeTime: null, ...changes };
-}
-
 describe("live candles", () => {
   const openLive = async () => {
     binance.isUp = true;
@@ -456,6 +452,10 @@ describe("live candles", () => {
     expect(drawnCloses().at(-1)).toBe(49319);
   });
 });
+
+function viewOf(changes: Partial<ChartView>): ChartView {
+  return { instrument: btc, timeframe: "1h", leftEdgeTime: null, ...changes };
+}
 
 /** What the library really holds. */
 function drawnCloses(): number[] {
