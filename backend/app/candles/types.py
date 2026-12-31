@@ -7,8 +7,6 @@ from typing import Final
 from app.core.time import UtcDateTime
 
 MINUTE_LENGTH: Final = timedelta(minutes=1)
-
-
 MAX_CANDLES_PER_READ: Final = 1000
 
 

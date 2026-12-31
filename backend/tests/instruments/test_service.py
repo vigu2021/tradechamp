@@ -9,8 +9,6 @@ from app.instruments.models import LoadProblem, Market
 from app.instruments.service import _loaded_percent, _watch_status
 from app.instruments.types import InstrumentSummary, WatchStatus
 
-pytestmark = pytest.mark.anyio
-
 MIDNIGHT: Final = to_utc(datetime(2026, 12, 1, tzinfo=UTC))
 
 
