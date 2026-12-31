@@ -1,3 +1,5 @@
+from contextlib import suppress
+
 import anyio
 import psycopg.errors
 import pytest
@@ -42,8 +44,9 @@ async def test_postgres_ends_an_idle_transaction_and_frees_its_lock(
     assert isinstance(raised.value.orig, psycopg.errors.IdleInTransactionSessionTimeout)
 
 
-async def test_api_connections_have_query_timeouts(database_engine: AsyncEngine) -> None:
-    assert await _timeouts(database_engine) == ("5s", "2s", "10s")
+async def test_api_connections_have_query_timeouts(migrated_test_database_url: SecretStr) -> None:
+    async with open_database_engine(migrated_test_database_url) as api_engine:
+        assert await _timeouts(api_engine) == ("5s", "2s", "10s")
 
 
 async def test_migration_connections_have_no_query_timeouts(migrated_test_database_url: SecretStr) -> None:
@@ -51,16 +54,15 @@ async def test_migration_connections_have_no_query_timeouts(migrated_test_databa
         assert await _timeouts(migration_engine) == ("0", "0", "0")
 
 
-async def test_an_opened_engine_is_closed_at_the_end_also_after_an_error(migrated_test_database_url: SecretStr) -> None:
+@pytest.mark.parametrize("error", [None, ZeroDivisionError()], ids=["normally", "after-an-error"])
+async def test_an_opened_engine_is_closed_at_the_end(migrated_test_database_url: SecretStr, error: ZeroDivisionError | None) -> None:
     closed_engines: list[object] = []
 
-    async def fail_with_an_open_engine() -> None:
+    with suppress(ZeroDivisionError):
         async with open_database_engine(migrated_test_database_url) as database_engine:
             event.listen(database_engine.sync_engine, "engine_disposed", closed_engines.append)
-            raise ZeroDivisionError
-
-    with pytest.raises(ZeroDivisionError):
-        await fail_with_an_open_engine()
+            if error is not None:
+                raise error
 
     assert len(closed_engines) == 1
 

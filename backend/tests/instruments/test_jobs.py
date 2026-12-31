@@ -18,7 +18,7 @@ from app.core.db import create_database_session_factory, open_database_engine
 from app.core.time import UtcDateTime, to_utc
 from app.core.valkey import create_valkey_client
 from app.instruments.crud import insert_or_reactivate_instrument_unless_active, select_active_instrument_summaries, update_load_problem
-from app.instruments.jobs import CandleWorker, _seconds_until_next_update
+from app.instruments.jobs import UPDATE_DELAY_SECONDS, CandleWorker, _seconds_until_next_update
 from app.instruments.models import Instrument, LoadProblem, Market
 from app.instruments.worker_signals import worker_is_running
 from tests.support.fake_binance import FakeBinance, milliseconds
@@ -528,12 +528,11 @@ async def test_an_added_instrument_starts_after_the_next_minute_while_another_is
     monkeypatch: pytest.MonkeyPatch,
     new_instrument: Instrument,
 ) -> None:
-    next_minute = anyio.Event()
+    next_minute, minute_that_never_comes = anyio.Event(), anyio.Event()
+    minutes = iter([next_minute, minute_that_never_comes])
 
     async def wait_for_the_next_minute(_seconds: float) -> None:
-        if next_minute.is_set():
-            await anyio.sleep_forever()
-        await next_minute.wait()
+        await next(minutes).wait()
 
     monkeypatch.setattr("app.instruments.jobs.sleep", wait_for_the_next_minute)
     fake_binance.before_answering = _hold_back_candles_of(new_instrument, until=anyio.Event())
@@ -575,6 +574,7 @@ async def test_it_updates_everything_at_the_start_and_after_every_minute(
         task_group.cancel_scope.cancel()
 
     assert len(updates) == 3
+    assert all(UPDATE_DELAY_SECONDS < seconds <= 60 + UPDATE_DELAY_SECONDS for seconds in waits)
     assert await worker_is_running(valkey_client)
 
 
