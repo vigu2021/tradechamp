@@ -5,7 +5,7 @@ from enum import StrEnum
 from typing import Final
 
 from app.core.time import UtcDateTime
-from app.market_data.models import Market
+from app.market_data.models import LoadProblem, Market
 
 MINUTE_LENGTH: Final = timedelta(minutes=1)
 MAX_CANDLES_PER_READ: Final = 1000
@@ -37,6 +37,7 @@ class TradingPair:
     symbol: str
     base_asset: str
     quote_asset: str
+    market: Market
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -65,14 +66,6 @@ class TimeframeCandle:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class SavedRange:
-    """The saved candles of an instrument are one unbroken stretch, so its two ends say what is left to load."""
-
-    oldest_open_time: UtcDateTime
-    newest_open_time: UtcDateTime
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class InstrumentSummary:
     """An instrument with the two ends of its history and its latest price: all None while it has no candles.
 
@@ -84,7 +77,40 @@ class InstrumentSummary:
     base_asset: str
     quote_asset: str
     market: Market
+    is_ready: bool
+    load_problem: LoadProblem | None
     oldest_open_time: UtcDateTime | None
     newest_open_time: UtcDateTime | None
     last_price: Decimal | None
     price_24h_ago: Decimal | None
+
+
+class WatchStatus(StrEnum):
+    NOT_UPDATING = "not_updating"
+    NOT_TRADING = "not_trading"
+    FAILED = "failed"
+    UP_TO_DATE = "up_to_date"
+    BEHIND = "behind"
+    WAITING = "waiting"
+    LOADING = "loading"
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class WatchedInstrument:
+    """An instrument on the watchlist, and how its updates are going.
+
+    `loaded_percent` is how much of the time from its first candle to now has candles. It is 0 without candles, and never
+    100, since the newest minutes are always missing. `is_trading` is what the worker last saw at Binance.
+    """
+
+    id: int
+    symbol: str
+    base_asset: str
+    quote_asset: str
+    market: Market
+    is_ready: bool
+    is_trading: bool
+    oldest_open_time: UtcDateTime | None
+    newest_open_time: UtcDateTime | None
+    status: WatchStatus
+    loaded_percent: int

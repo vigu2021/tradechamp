@@ -5,12 +5,12 @@ import sys
 from collections.abc import Sequence
 from typing import Final
 
-from app.cli.backfill import Backfill
 from app.cli.command import EXIT_INTERRUPTED, Command
 from app.cli.create_admin import CreateAdmin
 from app.cli.export_openapi import ExportOpenapi
+from app.cli.run_candle_worker import RunCandleWorker
 
-COMMANDS: Final[tuple[Command, ...]] = (Backfill(), CreateAdmin(), ExportOpenapi())
+COMMANDS: Final[tuple[Command, ...]] = (CreateAdmin(), ExportOpenapi(), RunCandleWorker())
 
 
 def main(argv: Sequence[str] | None = None) -> int:

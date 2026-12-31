@@ -3,7 +3,7 @@
 from decimal import Decimal
 from enum import StrEnum
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Identity, Numeric, Text, UniqueConstraint, func, true
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Identity, Numeric, Text, UniqueConstraint, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -11,12 +11,16 @@ from app.core.time import UtcDateTime
 
 
 class Market(StrEnum):
-    SPOT = "spot"
     PERP = "perp"
 
 
+class LoadProblem(StrEnum):
+    NOT_TRADING = "not_trading"
+    FAILED = "failed"
+
+
 class Instrument(Base):
-    """One thing you can trade, such as BTCUSDT on spot. Never deleted, only made inactive, so its candles stay."""
+    """One thing you can trade, such as the BTCUSDT perpetual. Never deleted, only made inactive, so its candles stay."""
 
     __tablename__ = "instruments"
     __table_args__ = (
@@ -30,6 +34,8 @@ class Instrument(Base):
     quote_asset: Mapped[str] = mapped_column(Text)
     market: Mapped[Market]
     is_active: Mapped[bool] = mapped_column(server_default=true())
+    is_ready: Mapped[bool] = mapped_column(server_default=false())
+    load_problem: Mapped[LoadProblem | None]
     created_at: Mapped[UtcDateTime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

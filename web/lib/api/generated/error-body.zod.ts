@@ -8,7 +8,7 @@ import * as zod from 'zod';
 
 export const ErrorBody = zod.object({
   "error": zod.object({
-  "code": zod.enum(['bad_request', 'email_taken', 'exchange_unavailable', 'forbidden', 'http_error', 'instrument_not_found', 'internal_error', 'invalid_credentials', 'method_not_allowed', 'not_authenticated', 'not_found', 'origin_not_allowed', 'service_unavailable', 'symbol_not_found', 'symbol_not_trading', 'too_many_attempts', 'validation_error']),
+  "code": zod.enum(['bad_request', 'email_taken', 'exchange_unavailable', 'forbidden', 'http_error', 'instrument_not_found', 'internal_error', 'invalid_credentials', 'method_not_allowed', 'not_authenticated', 'not_found', 'origin_not_allowed', 'service_unavailable', 'symbol_not_trading', 'too_many_attempts', 'validation_error']),
   "correlation_id": zod.union([zod.string(),zod.null()]),
   "fields": zod.union([zod.array(zod.object({
   "field": zod.string(),

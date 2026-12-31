@@ -11,13 +11,15 @@ Only what is built or in a GitHub issue goes here, because this repo is public. 
 
 ## Market data
 
-- **Binance only, called directly** (PR #53): spot and USD-M perpetual futures (`perp`), no dated futures. Its prices arrive as text and stay exact.
+- **Binance only, called directly** (PR #53): USD-M perpetual futures (`perp`), no dated futures. Spot was removed for now (owner, 2026-12-31), with its saved candles: adding it back takes `Market.SPOT`, its address, request spacing and own symbol filter in `binance/` (a spot symbol has no `contractType`), its name on the web, and a migration. Its prices arrive as text and stay exact.
 - **A coin's first load goes back 5 years**, or to its first candle if it is newer (#40).
 - **A coin's saved candles have no gaps of our own** (PR #53): loading only goes forwards, from the newest saved candle. Anything that saves candles must keep this, because a minute skipped once is never looked for again. Minutes that Binance itself lacks stay missing.
-- **A candle is saved at least 60 seconds after it ends** (PR #53), by Binance's clock. Binance can still change one just after its end, and a saved candle is never overwritten. #45 may shorten the wait.
+- **A candle is saved at least 60 seconds after it ends** (PR #53), by Binance's clock. Binance can still change one just after its end, and a saved candle is never overwritten.
 - **Only coins with the status `TRADING` load** (PR #53). Other coins keep the candles they have.
-- **Live candles will run in their own process**, separate from the API (#40; not built yet, planned in #45).
-- **The chart asks the API for news every 5 seconds** (#43): the coin list carries each coin's newest saved minute, and only a newer one makes the chart load candles. #45 can save candles without telling the web.
+- **A worker saves every coin's candles once a minute**, in its own process, separate from the API (#44): `tradechamp run-candle-worker`. Run one: a second only repeats its requests.
+- **The chart only gets ready coins** (#44). Ready means a coin's candles are complete up to its newest one, not that they are recent: whatever acts on prices, such as signals, must check that candle's time itself.
+- **A removed coin keeps its candles** (#44). Added back, it goes on from them, and stays hidden until it has caught up.
+- **The chart asks the API for news every 5 seconds** (#43): the coin list carries each coin's newest saved minute, and only a newer one makes the chart load candles. The worker saves candles without telling the web.
 - **The web loads history in fixed blocks counted from 1970** (#43): 1000 candles, 300 for 1d. A block is final once its last minute, or a later one, is saved, and never changes after that, so the web uses it again for as long as it remembers it: until a reload, or 5 minutes after it was loaded. This leans on the two rules above: no gaps of our own, and a saved candle never changes. A live price may be drawn, but must never count as saved.
 - **Times show in the viewer's local time, candles stay on UTC** (#43). Daily candles are UTC days and show only their date.
 

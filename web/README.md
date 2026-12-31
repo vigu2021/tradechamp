@@ -147,7 +147,7 @@ bun run e2e                                           # add --headed to watch (n
 web/
 ├── app/                # routes only: layout.tsx, providers.tsx, pages; pages stay thin
 │   ├── (public)/       #   pages anyone can open: landing (`/`), login, signup
-│   └── (protected)/    #   pages that need a login: home (`/home`), chart (`/chart`)
+│   └── (protected)/    #   pages that need a login: home (`/home`), chart (`/chart`), watchlist (`/watchlist`, only for an admin)
 ├── e2e/                # end-to-end tests (Playwright)
 ├── proxy.ts            # sends visitors without a session cookie to /login
 ├── features/<name>/    # one folder per feature, like the backend's app/<feature>/
@@ -155,7 +155,7 @@ web/
 │   ├── query-keys.ts   #   its TanStack Query keys
 │   ├── hooks.ts        #   its hooks; a long one can move to its own file
 │   ├── components/     #   its components (login-form.tsx)
-│   └── <page>/         #   only in a big feature: what belongs to one page (market-data/chart/)
+│   └── <page>/         #   only in a big feature: what belongs to one page (market-data/chart/, market-data/watchlist/)
 ├── components/         # shared UI, not tied to one feature, in folders by purpose (forms/, layout/, icons/, example-signal/)
 ├── hooks/              # shared hooks that more than one feature uses (none yet)
 ├── lib/                # plumbing with no business rules, like the backend's app/core/

@@ -13,7 +13,7 @@ export function ExampleCaption({ moment }: { moment: Moment }) {
           <b className="text-lg font-semibold tracking-tight text-ink">
             BTC/USDT
           </b>{" "}
-          Spot long, range breakout, 1h
+          Futures long, range breakout, 1h
         </p>
         <ExampleStatus moment={moment} />
       </div>

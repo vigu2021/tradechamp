@@ -7,48 +7,15 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import UtcDateTime, to_utc
-from app.market_data.models import Instrument, Market
-from app.market_data.service import find_or_create_instrument, read_candles, save_candles
-from app.market_data.types import MINUTE_LENGTH, MinuteCandle, Timeframe, TimeframeCandle
+from app.market_data.models import Instrument, LoadProblem, Market
+from app.market_data.service import _loaded_percent, _watch_status, read_candles, save_candles
+from app.market_data.types import MINUTE_LENGTH, InstrumentSummary, MinuteCandle, Timeframe, TimeframeCandle, WatchStatus
 from tests.market_data.instruments import add_usdt_instrument
 from tests.market_data.minute_candles import minute_candle
 
 pytestmark = pytest.mark.anyio
 
 MIDNIGHT: Final = to_utc(datetime(2026, 12, 1, tzinfo=UTC))
-
-
-@pytest.mark.parametrize("market", list(Market))
-async def test_a_new_instrument_is_active_with_a_trimmed_uppercase_symbol(database_session: AsyncSession, market: Market) -> None:
-    """Also fails if a market is added to `Market` without a migration updating the database's CHECK."""
-    instrument = await find_or_create_instrument(database_session, symbol=" btcusdt ", base_asset="BTC", quote_asset="USDT", market=market)
-
-    assert instrument.symbol == "BTCUSDT"
-    assert instrument.market is market
-    assert instrument.is_active is True
-
-
-async def test_a_symbol_can_have_letters_outside_a_to_z(database_session: AsyncSession) -> None:
-    """Binance trades some."""
-    instrument = await add_usdt_instrument(database_session, "币安人生", Market.SPOT)
-
-    assert instrument.symbol == "币安人生USDT"
-
-
-async def test_an_existing_instrument_is_found_again(database_session: AsyncSession, instrument: Instrument) -> None:
-    await add_usdt_instrument(database_session, "BTC", Market.PERP)
-
-    found_instrument = await find_or_create_instrument(
-        database_session, symbol="btcusdt", base_asset="BTC", quote_asset="USDT", market=Market.SPOT
-    )
-
-    assert found_instrument.id == instrument.id
-
-
-async def test_spot_and_perp_are_different_instruments(database_session: AsyncSession, instrument: Instrument) -> None:
-    perp = await add_usdt_instrument(database_session, "BTC", Market.PERP)
-
-    assert perp.id != instrument.id
 
 
 async def test_a_saved_candle_keeps_its_exact_values(database_session: AsyncSession, instrument: Instrument) -> None:
@@ -209,12 +176,12 @@ async def test_the_newest_candles_are_read_oldest_first(
 
 
 async def test_one_instrument_never_shows_anothers_candles(database_session: AsyncSession, instrument: Instrument) -> None:
-    perp = await add_usdt_instrument(database_session, "BTC", Market.PERP)
+    other_instrument = await add_usdt_instrument(database_session, "ETH", Market.PERP)
     await save_candles(database_session, instrument.id, [minute_candle(MIDNIGHT, price=100)])
     await save_candles(database_session, instrument.id, [minute_candle(MIDNIGHT + MINUTE_LENGTH, price=100)])
-    await save_candles(database_session, perp.id, [minute_candle(MIDNIGHT, price=200)])
+    await save_candles(database_session, other_instrument.id, [minute_candle(MIDNIGHT, price=200)])
 
-    candles = await _read(database_session, perp, until=MIDNIGHT + 2 * MINUTE_LENGTH)
+    candles = await _read(database_session, other_instrument, until=MIDNIGHT + 2 * MINUTE_LENGTH)
 
     assert [(candle.open_time, candle.open, candle.volume) for candle in candles] == [(MIDNIGHT, 200, 1)]
 
@@ -246,6 +213,42 @@ async def test_reading_across_a_clock_change_misses_nothing(database_session: As
     assert candles[0].open_time == first_open_time
 
 
+@pytest.mark.parametrize(
+    ("load_problem", "is_ready", "newest_minutes_ago", "status"),
+    [
+        (LoadProblem.NOT_TRADING, True, 2, WatchStatus.NOT_TRADING),
+        (LoadProblem.FAILED, False, None, WatchStatus.FAILED),
+        (None, True, 5, WatchStatus.UP_TO_DATE),
+        (None, True, 6, WatchStatus.BEHIND),
+        (None, False, None, WatchStatus.WAITING),
+        (None, False, 2, WatchStatus.LOADING),
+    ],
+)
+def test_the_status_is_the_first_that_fits(
+    load_problem: LoadProblem | None, is_ready: bool, newest_minutes_ago: int | None, status: WatchStatus
+) -> None:
+    newest_open_time = None if newest_minutes_ago is None else MIDNIGHT - newest_minutes_ago * MINUTE_LENGTH
+    instrument = _summary(is_ready=is_ready, load_problem=load_problem, newest_open_time=newest_open_time)
+
+    assert _watch_status(instrument, worker_is_running=True, now=MIDNIGHT) is status
+    assert _watch_status(instrument, worker_is_running=False, now=MIDNIGHT) is WatchStatus.NOT_UPDATING
+
+
+@pytest.mark.parametrize(
+    ("oldest_minutes_ago", "newest_minutes_ago", "percent"),
+    [(None, None, 0), (1000, 1000, 0), (1000, 601, 39), (1000, 600, 40), (1000, 2, 99), (100_000, 0, 99), (0, 0, 0)],
+    ids=["no candles", "first candle", "rounds down", "exact", "nearly done", "never 100", "clock behind"],
+)
+def test_the_percentage_counts_from_its_first_candle_to_now(
+    oldest_minutes_ago: int | None, newest_minutes_ago: int | None, percent: int
+) -> None:
+    oldest_open_time = None if oldest_minutes_ago is None else MIDNIGHT - oldest_minutes_ago * MINUTE_LENGTH
+    newest_open_time = None if newest_minutes_ago is None else MIDNIGHT - newest_minutes_ago * MINUTE_LENGTH
+    instrument = _summary(oldest_open_time=oldest_open_time, newest_open_time=newest_open_time)
+
+    assert _loaded_percent(instrument, now=MIDNIGHT) == percent
+
+
 async def _read(
     database_session: AsyncSession,
     instrument: Instrument,
@@ -255,3 +258,25 @@ async def _read(
     max_count: int = 10,
 ) -> list[TimeframeCandle]:
     return await read_candles(database_session, instrument.id, timeframe=timeframe, until=until, max_count=max_count)
+
+
+def _summary(
+    *,
+    is_ready: bool = False,
+    load_problem: LoadProblem | None = None,
+    oldest_open_time: UtcDateTime | None = None,
+    newest_open_time: UtcDateTime | None = None,
+) -> InstrumentSummary:
+    return InstrumentSummary(
+        id=1,
+        symbol="BTCUSDT",
+        base_asset="BTC",
+        quote_asset="USDT",
+        market=Market.PERP,
+        is_ready=is_ready,
+        load_problem=load_problem,
+        oldest_open_time=oldest_open_time,
+        newest_open_time=newest_open_time,
+        last_price=None,
+        price_24h_ago=None,
+    )

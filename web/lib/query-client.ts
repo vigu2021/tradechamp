@@ -26,7 +26,7 @@ export function getQueryClient(): QueryClient {
 /** A new QueryClient with the app's defaults. Use `getQueryClient()` in app code; tests make their own. */
 export function makeQueryClient(): QueryClient {
   return new QueryClient({
-    queryCache: new QueryCache({ onError: leaveIfLoggedOut }),
+    queryCache: new QueryCache({ onError: leaveIfNoLongerAllowed }),
     defaultOptions: {
       // When offline, try anyway, and fail within seconds. By default TanStack Query would wait without a word, and
       // send a login later.
@@ -44,10 +44,19 @@ export function shouldRetry(failureCount: number, error: unknown): boolean {
   return failureCount < MAX_RETRIES && isTemporaryFailure(error);
 }
 
-/** The login ran out while a page was open. Loading `/login` from scratch keeps none of the user's data in memory. */
-function leaveIfLoggedOut(error: unknown) {
-  if (error instanceof ApiError && error.code === "not_authenticated") {
+/**
+ * While a page was open, the login ran out, or another tab logged in as someone who may not see it. Loading the next
+ * page from scratch keeps none of the user's data in memory.
+ */
+function leaveIfNoLongerAllowed(error: unknown) {
+  if (!(error instanceof ApiError)) {
+    return;
+  }
+
+  if (error.code === "not_authenticated") {
     window.location.replace("/login");
+  } else if (error.code === "forbidden") {
+    window.location.replace("/home");
   }
 }
 

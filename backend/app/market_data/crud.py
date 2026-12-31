@@ -4,38 +4,65 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.dialects.postgresql import aggregate_order_by, array_agg, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import UNIX_EPOCH, UtcDateTime
-from app.market_data.models import Candle, Instrument, Market
-from app.market_data.types import MINUTE_LENGTH, InstrumentSummary, MinuteCandle, SavedRange, TimeframeCandle
+from app.market_data.models import Candle, Instrument, LoadProblem, Market
+from app.market_data.types import MINUTE_LENGTH, InstrumentSummary, MinuteCandle, TimeframeCandle
 
 
-async def insert_instrument_unless_it_exists(
+async def insert_or_reactivate_instrument_unless_active(
     database_session: AsyncSession, *, symbol: str, base_asset: str, quote_asset: str, market: Market
-) -> Instrument | None:
-    """Insert an instrument, or nothing if it is already there. Returns the new one, or None."""
+) -> int | None:
+    """Insert an instrument, or switch a removed one back on. Returns its ID, or None if it was already active."""
     statement = (
         insert(Instrument)
         .values(symbol=symbol, base_asset=base_asset, quote_asset=quote_asset, market=market)
-        .on_conflict_do_nothing(index_elements=[Instrument.symbol, Instrument.market])
-        .returning(Instrument)
+        .on_conflict_do_update(
+            index_elements=[Instrument.symbol, Instrument.market],
+            set_={"is_active": True, "is_ready": False, "load_problem": None},
+            where=Instrument.is_active.is_(False),
+        )
+        .returning(Instrument.id)
     )
     return await database_session.scalar(statement)
 
 
-async def select_existing_instrument(database_session: AsyncSession, *, symbol: str, market: Market) -> Instrument:
-    """Raises `NoResultFound` if there is none."""
-    statement = select(Instrument).select_from(Instrument).where(Instrument.symbol == symbol, Instrument.market == market)
-    rows = await database_session.execute(statement)
+async def update_instrument_to_inactive(database_session: AsyncSession, instrument_id: int) -> None:
+    statement = update(Instrument).where(Instrument.id == instrument_id).values(is_active=False)
+    await database_session.execute(statement)
 
-    return rows.scalar_one()
+
+async def update_load_problem(database_session: AsyncSession, instrument_id: int, load_problem: LoadProblem | None) -> None:
+    statement = update(Instrument).where(Instrument.id == instrument_id).values(load_problem=load_problem)
+    await database_session.execute(statement)
+
+
+async def update_instrument_to_ready(database_session: AsyncSession, instrument_id: int) -> None:
+    """Also clears its problem."""
+    statement = update(Instrument).where(Instrument.id == instrument_id).values(is_ready=True, load_problem=None)
+    await database_session.execute(statement)
+
+
+async def select_active_instruments(database_session: AsyncSession) -> list[Instrument]:
+    """In the order they were added."""
+    statement = select(Instrument).select_from(Instrument).where(Instrument.is_active).order_by(Instrument.id)
+    rows = await database_session.scalars(statement)
+
+    return list(rows)
 
 
 async def select_active_instrument(database_session: AsyncSession, instrument_id: int) -> Instrument | None:
-    statement = select(Instrument).select_from(Instrument).where(Instrument.id == instrument_id, Instrument.is_active)
+    statement = select(Instrument).select_from(Instrument).where(and_(Instrument.id == instrument_id, Instrument.is_active))
+    return await database_session.scalar(statement)
+
+
+async def select_ready_instrument(database_session: AsyncSession, instrument_id: int) -> Instrument | None:
+    statement = (
+        select(Instrument).select_from(Instrument).where(and_(Instrument.id == instrument_id, Instrument.is_active, Instrument.is_ready))
+    )
     return await database_session.scalar(statement)
 
 
@@ -58,6 +85,8 @@ async def select_active_instrument_summaries(database_session: AsyncSession) -> 
             Instrument.base_asset,
             Instrument.quote_asset,
             Instrument.market,
+            Instrument.is_ready,
+            Instrument.load_problem,
             oldest_open_time.scalar_subquery().label("oldest_open_time"),
             newest_open_time.scalar_subquery().label("newest_open_time"),
             last_price.scalar_subquery().label("last_price"),
@@ -80,16 +109,10 @@ async def insert_candles_unless_they_exist(database_session: AsyncSession, instr
     await database_session.execute(statement, new_rows)
 
 
-async def select_saved_range(database_session: AsyncSession, instrument_id: int) -> SavedRange | None:
-    statement = (
-        select(func.min(Candle.open_time), func.max(Candle.open_time)).select_from(Candle).where(Candle.instrument_id == instrument_id)
-    )
-    rows = await database_session.execute(statement)
-    oldest_open_time, newest_open_time = rows.one()
-
-    if oldest_open_time is None or newest_open_time is None:
-        return None
-    return SavedRange(oldest_open_time=oldest_open_time, newest_open_time=newest_open_time)
+async def select_newest_open_time(database_session: AsyncSession, instrument_id: int) -> UtcDateTime | None:
+    """None while it has no candles."""
+    statement = select(func.max(Candle.open_time)).select_from(Candle).where(Candle.instrument_id == instrument_id)
+    return await database_session.scalar(statement)
 
 
 async def select_timeframe_candles(
@@ -114,8 +137,7 @@ async def select_timeframe_candles(
             (func.count() == expected_minute_count).label("is_complete"),
         )
         .select_from(Candle)
-        .where(Candle.instrument_id == instrument_id)
-        .where(Candle.open_time >= start, Candle.open_time < end)
+        .where(and_(Candle.instrument_id == instrument_id, Candle.open_time >= start, Candle.open_time < end))
         .group_by(timeframe_open_time)
         .order_by(timeframe_open_time)
     )

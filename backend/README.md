@@ -113,23 +113,25 @@ uv run tradechamp create-admin you@example.com
 
 ## Price history
 
-Candles come from Binance. This loads up to 5 years of 1-minute candles for one symbol on one market (`spot`, or `perp` for perpetual futures):
+Candles come from Binance. The worker loads up to 5 years of 1-minute candles for each new coin, and saves every coin's new candles once a minute. It is a process of its own, next to the server:
 
 ```bash
-uv run tradechamp backfill BTCUSDT spot
+uv run tradechamp run-candle-worker
 ```
 
-- A full load takes about 11 minutes and 330 MB. A line shows how far it got, about every 13 seconds.
-- Stop it whenever you like (Ctrl+C) and run the same command again: it continues after the newest saved candle. A finished load only catches up.
-- It goes from 5 years ago towards now, so a new coin has no recent candles until its first load is done. It loads up to the last candle that was finished when it started; run it again for the minutes since.
-- Only symbols with the status `TRADING` on Binance load. If one stops trading, its saved candles stay.
-- Two routes read it, both only for logged-in users: `GET /market-data/instruments` lists the active coins with their latest price, and `GET /market-data/instruments/{instrument_id}/candles` gives up to 1000 candles in any timeframe.
+- It runs until you stop it (Ctrl+C), which is safe at any moment: the next start continues after the newest saved candle.
+- It updates every active coin at the start and 2 seconds after each minute. A coin that was just added starts at once: the server tells the worker through Valkey (`app/market_data/worker_signals.py`). If that message is lost, the coin starts at the next minute.
+- New coins load at the same time, and share how fast Binance may be asked. One full load takes about 11 minutes and 330 MB. Ten together are all done after about ten times that. Coins that already caught up are still updated every minute.
+- The chart shows a coin once it is ready: it has every candle up to the newest one. That doesn't mean its newest candle is recent.
 - A candle is saved once it ended 60 seconds ago by Binance's clock, since Binance can still change it just after its end.
-- Told to slow down, or if Binance fails, it waits and retries up to 5 times. If it still stops, run it again later.
-- Run one load at a time per market: two on `perp` use up Binance's whole request limit.
-- Exit codes: `0` nothing left to load, `1` refused by Binance or a database problem, `2` bad arguments, `130` Ctrl+C.
+- Only coins with the status `TRADING` on Binance load. If one stops trading, its saved candles stay.
+- If something goes wrong with a coin, it is logged and noted in `load_problem`, and tried again the next minute. The other coins go on. If Binance itself doesn't answer, that is only logged: nothing new is known about the coins, and once their newest candles are too old, the watchlist says "Behind".
+- Run one worker, and in only one folder at a time: two save nothing wrong, but share Binance's request limit without knowing it.
+- In production it needs a host that keeps it running and starts it again after a crash. In a container, it needs an init process (Docker's `init: true`) to notice the signal to stop.
+- Two routes read the candles, both only for logged-in users: `GET /market-data/instruments` lists the ready coins with their latest price, and `GET /market-data/instruments/{instrument_id}/candles` gives up to 1000 candles in any timeframe.
+- An admin decides which coins it follows, with the four routes under `/market-data/watchlist`. Removing a coin only stops its updates: its candles stay, and adding it again continues from them.
 
-The saved candles of an instrument are always one unbroken stretch, except for minutes Binance itself is missing. The load relies on that: it only looks at the newest one to know what is left. So any other code that saves candles must keep it.
+The saved candles of an instrument are always one unbroken stretch, except for minutes Binance itself is missing. The worker relies on that: it only looks at the newest one to know what is left. So any other code that saves candles must keep it.
 
 ## The API schema (`openapi.json`)
 
@@ -175,7 +177,7 @@ backend/
 ├── app/                # application code (installed as the `app` package)
 │   ├── main.py         # `create_app()`: the FastAPI app wrapped in tracing
 │   ├── models.py       # imports every table model, so Alembic sees them
-│   ├── cli/            # the `tradechamp` command, one module per command: `backfill`, `create-admin`, `export-openapi`
+│   ├── cli/            # the `tradechamp` command, one module per command: `create-admin`, `export-openapi`, `run-candle-worker`
 │   ├── core/           # shared plumbing: settings, Postgres and Valkey, times, errors, logging, middleware
 │   ├── auth/           # signup, login, sessions, rate limit; Lua scripts in auth/lua/
 │   ├── health/         # /health: checks Postgres and Valkey

@@ -56,7 +56,6 @@ const eth = instrument({
   baseAsset: "ETH",
   lastPrice: "2500.1",
 });
-const btcPerp = instrument({ id: 3, market: "perp" });
 
 /** Next.js can take a while to report a changed address. */
 let addressDelayMs: number;
@@ -73,11 +72,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function close() {
     this.open = false;
   };
-  vi.mocked(listInstruments).mockImplementation(async () => [
-    btc,
-    eth,
-    btcPerp,
-  ]);
+  vi.mocked(listInstruments).mockImplementation(async () => [btc, eth]);
   candlesAreSaved();
 });
 
@@ -99,19 +94,19 @@ describe("what it says", () => {
   });
 
   it("about a coin we don't have, with the list to choose another", async () => {
-    await openPage("/chart?coin=NOPE&market=spot");
+    await openPage("/chart?coin=NOPE&market=perp");
     expect(screen.getByText("We don't have this coin.")).toBeTruthy();
 
-    await click("ETH/USDT Spot");
+    await click("ETH/USDT Futures");
 
     expect(screen.getByRole("heading", { name: /ETH\/USDT/ })).toBeTruthy();
     expect(window.location.search).toContain("coin=ETHUSDT");
   });
 
   it("about a coin we don't have, and keeps the timeframe for the next one", async () => {
-    await openPage("/chart?coin=NOPE&market=spot&timeframe=1d");
+    await openPage("/chart?coin=NOPE&market=perp&timeframe=1d");
 
-    await click("ETH/USDT Spot");
+    await click("ETH/USDT Futures");
 
     expect(window.location.search).toContain("timeframe=1d");
   });
@@ -128,7 +123,7 @@ describe("what it says", () => {
     const newCoin = { ...eth, history: null, lastPrice: null };
     await openPage("/chart", [btc, newCoin]);
     await press("/");
-    await click("ETH/USDT Spot", screen.getByRole("dialog"));
+    await click("ETH/USDT Futures", screen.getByRole("dialog"));
     expect(document.title).toBe("ETH/USDT");
     expect(readValues()).toBe("No candles");
 
@@ -213,7 +208,7 @@ describe("what it says", () => {
   });
 
   it("when the coin on screen is removed", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=spot");
+    await openPage("/chart?coin=BTCUSDT&market=perp");
     vi.mocked(listInstruments).mockImplementation(async () => [eth]);
 
     await wait(REFRESH_MS);
@@ -223,7 +218,7 @@ describe("what it says", () => {
   });
 
   it("when candles are asked for of a coin that was removed", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=spot");
+    await openPage("/chart?coin=BTCUSDT&market=perp");
     vi.mocked(listInstruments).mockImplementation(async () => [eth]);
     vi.mocked(listCandles).mockRejectedValue(
       apiError(404, "instrument_not_found"),
@@ -238,7 +233,7 @@ describe("what it says", () => {
 
   it("when older candles are asked for of a coin that was removed", async () => {
     candlesAreSaved({ failBefore: NOW - 400 * HOUR });
-    await openPage("/chart?coin=BTCUSDT&market=spot");
+    await openPage("/chart?coin=BTCUSDT&market=perp");
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 
     vi.mocked(listInstruments).mockImplementation(async () => [eth]);
@@ -307,23 +302,8 @@ describe("using it", () => {
     );
   });
 
-  it("lists a coin once for each market it is in", async () => {
-    await openPage("/chart", [btc, btcPerp]);
-    await press("/");
-    const list = screen.getByRole("dialog");
-    const coins = within(list).getAllByRole("button", { name: /BTC/ });
-    expect(coins.map((coin) => coin.textContent)).toEqual([
-      "BTC/USDT Spot",
-      "BTC/USDT Futures",
-    ]);
-
-    await click("BTC/USDT Futures", list);
-
-    expect(window.location.search).toContain("market=perp");
-  });
-
   it("goes to a date, starting from the one at the left edge", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=spot&from=2025-03-01T00:00Z");
+    await openPage("/chart?coin=BTCUSDT&market=perp&from=2025-03-01T00:00Z");
     await click("Go to a date");
     const from = screen.getByLabelText<HTMLInputElement>("From");
     expect(from.value).toBe("2025-03-01");
@@ -387,7 +367,7 @@ describe("using it", () => {
   });
 
   it("keeps the place it has moved to when switching before it stands still", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=spot&from=2025-03-10T00:00Z");
+    await openPage("/chart?coin=BTCUSDT&market=perp&from=2025-03-10T00:00Z");
     await press("PageUp");
 
     await press("5");
@@ -409,7 +389,7 @@ describe("using it", () => {
   });
 
   it("isn't pulled back when Next.js reports an old address late", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=spot&from=2025-03-10T00:00Z");
+    await openPage("/chart?coin=BTCUSDT&market=perp&from=2025-03-10T00:00Z");
     addressDelayMs = 100;
     await press("PageUp");
     await wait(REST_MS);
@@ -422,7 +402,7 @@ describe("using it", () => {
   });
 
   it("makes a step for Back of a coin or a date, not of a timeframe", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=spot&timeframe=1h");
+    await openPage("/chart?coin=BTCUSDT&market=perp&timeframe=1h");
     const stepsBefore = window.history.length;
 
     await press("6");
@@ -435,18 +415,18 @@ describe("using it", () => {
     expect(window.history.length).toBe(stepsBefore + 1);
 
     await press("/");
-    await click("ETH/USDT Spot", screen.getByRole("dialog"));
+    await click("ETH/USDT Futures", screen.getByRole("dialog"));
     expect(window.history.length).toBe(stepsBefore + 2);
   });
 
   it("goes back to the date before", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=spot&from=2025-03-10T00:00Z");
+    await openPage("/chart?coin=BTCUSDT&market=perp&from=2025-03-10T00:00Z");
     const values = readValues();
     await goTo("2024-08-05");
     expect(readValues()).not.toBe(values);
 
     goToAddress(
-      "/chart?coin=BTCUSDT&market=spot&timeframe=1h&from=2025-03-10T00:00Z",
+      "/chart?coin=BTCUSDT&market=perp&timeframe=1h&from=2025-03-10T00:00Z",
     );
     await wait(0);
 
@@ -460,11 +440,11 @@ describe("using it", () => {
       baseAsset: "NEW",
       history: null,
     });
-    await openPage("/chart?coin=BTCUSDT&market=spot", [btc, newCoin]);
+    await openPage("/chart?coin=BTCUSDT&market=perp", [btc, newCoin]);
     await press("/");
-    await click("NEW/USDT Spot", screen.getByRole("dialog"));
+    await click("NEW/USDT Futures", screen.getByRole("dialog"));
     const newCoinAddress = window.location.search;
-    goToAddress("/chart?coin=BTCUSDT&market=spot&timeframe=1h");
+    goToAddress("/chart?coin=BTCUSDT&market=perp&timeframe=1h");
     await wait(REST_MS);
     expect(readValues()).toContain("close");
 
@@ -478,11 +458,11 @@ describe("using it", () => {
   });
 
   it("doesn't write over the address Back has just gone to", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=spot&from=2025-03-10T00:00Z");
+    await openPage("/chart?coin=BTCUSDT&market=perp&from=2025-03-10T00:00Z");
     await press("PageUp");
     addressDelayMs = 300;
 
-    goToAddress("/chart?coin=BTCUSDT&market=spot&timeframe=1h");
+    goToAddress("/chart?coin=BTCUSDT&market=perp&timeframe=1h");
     await wait(4 * REST_MS);
 
     expect(window.location.search).not.toContain("from=");
@@ -550,7 +530,7 @@ describe("using it", () => {
   });
 
   it("goes back to the newest candle with a button that is only there when needed", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=spot");
+    await openPage("/chart?coin=BTCUSDT&market=perp");
     expect(screen.queryByRole("button", { name: "Newest candle" })).toBeNull();
     await goTo("2024-08-05");
 
@@ -578,7 +558,7 @@ describe("using it", () => {
   });
 
   describe("while Next.js still reports the address before", () => {
-    const btcAddress = "/chart?coin=BTCUSDT&market=spot&timeframe=1h";
+    const btcAddress = "/chart?coin=BTCUSDT&market=perp&timeframe=1h";
 
     beforeEach(async () => {
       await openPage(btcAddress);
@@ -612,14 +592,14 @@ describe("using it", () => {
       await wait(3 * addressDelayMs);
 
       expect(window.location.search).toBe(
-        "?coin=ETHUSDT&market=spot&timeframe=1h",
+        "?coin=ETHUSDT&market=perp&timeframe=1h",
       );
     });
   });
 
   it("goes on writing the address after a link that says the same in another order", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=spot&timeframe=1h");
-    goToAddress("/chart?timeframe=1h&market=spot&coin=BTCUSDT");
+    await openPage("/chart?coin=BTCUSDT&market=perp&timeframe=1h");
+    goToAddress("/chart?timeframe=1h&market=perp&coin=BTCUSDT");
     await wait(REST_MS);
 
     await press("PageUp");
@@ -692,7 +672,7 @@ async function openYoungCoin(firstMinute: string): Promise<void> {
     history: { oldestOpenTime, newestOpenTime: NOW },
   });
   candlesAreSaved({ oldestOpenTime: Date.parse("2026-08-05T16:00Z") });
-  await openPage("/chart?coin=BTCUSDT&market=spot&timeframe=4h", [youngCoin]);
+  await openPage("/chart?coin=BTCUSDT&market=perp&timeframe=4h", [youngCoin]);
   await press("Home");
 }
 
@@ -717,7 +697,7 @@ async function pressReset(): Promise<void> {
 
 async function chooseEth(): Promise<void> {
   await press("/");
-  await click("ETH/USDT Spot", screen.getByRole("dialog"));
+  await click("ETH/USDT Futures", screen.getByRole("dialog"));
 }
 
 async function goTo(day: string): Promise<void> {

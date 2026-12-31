@@ -6,10 +6,12 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PlainSerialize
 
 from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.market_data.models import Market
-from app.market_data.types import MAX_CANDLES_PER_READ, Timeframe
+from app.market_data.types import MAX_CANDLES_PER_READ, Timeframe, WatchStatus
 
 # Python's dates end in the year 9999, and a time near either end can't be moved to UTC or counted back from.
 LATEST_UNTIL: Final = datetime(2100, 1, 1, tzinfo=UTC)
+# Binance's longest is about 20.
+MAX_SYMBOL_LENGTH: Final = 50
 
 
 def _plain_text(value: Decimal) -> str:
@@ -33,6 +35,36 @@ class InstrumentResponse(BaseModel):
     newest_open_time: UtcDateTime | None
     last_price: PlainDecimal | None
     price_24h_ago: PlainDecimal | None
+
+
+class WatchedInstrumentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    symbol: str
+    base_asset: str
+    quote_asset: str
+    market: Market
+    is_ready: bool
+    is_trading: bool
+    oldest_open_time: UtcDateTime | None
+    newest_open_time: UtcDateTime | None
+    status: WatchStatus
+    loaded_percent: int
+
+
+class TradingPairResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    symbol: str
+    base_asset: str
+    quote_asset: str
+    market: Market
+
+
+class AddToWatchlistRequest(BaseModel):
+    symbol: str = Field(min_length=1, max_length=MAX_SYMBOL_LENGTH)
+    market: Market
 
 
 class CandlesRequest(BaseModel):

@@ -25,16 +25,11 @@ class ListedSymbol(BaseModel):
     base_asset: str = Field(alias="baseAsset")
     quote_asset: str = Field(alias="quoteAsset")
     status: str
-    # Only futures have one.
-    contract_type: str | None = Field(alias="contractType", default=None)
+    contract_type: str = Field(alias="contractType")
 
 
 class SymbolList(BaseModel):
     symbols: list[ListedSymbol]
-
-    @property
-    def by_name(self) -> dict[str, ListedSymbol]:
-        return {listed_symbol.symbol: listed_symbol for listed_symbol in self.symbols}
 
 
 class CandleRow(NamedTuple):

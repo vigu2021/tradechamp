@@ -16,7 +16,7 @@ from app.core.config import Settings
 from app.core.db import create_database_engine, create_database_session_factory
 from app.core.time import to_utc
 from app.core.valkey import create_valkey_client
-from app.market_data.crud import insert_candles_unless_they_exist, insert_instrument_unless_it_exists
+from app.market_data.crud import insert_candles_unless_they_exist, insert_or_reactivate_instrument_unless_active, update_instrument_to_ready
 from app.market_data.models import Market
 from app.market_data.types import MinuteCandle
 from app.models import Base
@@ -85,16 +85,18 @@ async def _leave_one_account(settings: Settings) -> None:
 
 
 async def _add_coin(database_session: AsyncSession) -> None:
-    instrument = await insert_instrument_unless_it_exists(
-        database_session, symbol=COIN_SYMBOL, base_asset="BTC", quote_asset="USDT", market=Market.SPOT
+    instrument_id = await insert_or_reactivate_instrument_unless_active(
+        database_session, symbol=COIN_SYMBOL, base_asset="BTC", quote_asset="USDT", market=Market.PERP
     )
-    if instrument is None:
+    if instrument_id is None:
         message = f"{COIN_SYMBOL} is still there: the tables weren't emptied"
         raise RuntimeError(message)
 
     candles = _candles_until_now()
     for start in range(0, COIN_MINUTES, MINUTES_PER_INSERT):
-        await insert_candles_unless_they_exist(database_session, instrument.id, candles[start : start + MINUTES_PER_INSERT])
+        await insert_candles_unless_they_exist(database_session, instrument_id, candles[start : start + MINUTES_PER_INSERT])
+    # No worker runs in these tests, and the chart only shows a coin that is ready.
+    await update_instrument_to_ready(database_session, instrument_id)
 
 
 def _candles_until_now() -> list[MinuteCandle]:

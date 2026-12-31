@@ -1,5 +1,9 @@
 import { TIMEFRAME_RULES } from "@/features/market-data/chart/timeframes";
-import type { Candle, Instrument } from "@/features/market-data/types";
+import type {
+  Candle,
+  Instrument,
+  WatchedInstrument,
+} from "@/features/market-data/types";
 import type { CandleResponse, Timeframe } from "@/lib/api/generated";
 
 export function instrument(changes: Partial<Instrument> = {}): Instrument {
@@ -8,13 +12,32 @@ export function instrument(changes: Partial<Instrument> = {}): Instrument {
     symbol: "BTCUSDT",
     baseAsset: "BTC",
     quoteAsset: "USDT",
-    market: "spot",
+    market: "perp",
     history: {
       oldestOpenTime: Date.parse("2022-01-01T00:00Z"),
       newestOpenTime: Date.parse("2026-12-28T06:17Z"),
     },
     lastPrice: "48345.26",
     price24hAgo: "50000",
+    ...changes,
+  };
+}
+
+export function watchedInstrument(
+  changes: Partial<WatchedInstrument> = {},
+): WatchedInstrument {
+  const { id, symbol, baseAsset, quoteAsset, market, history } = instrument();
+  return {
+    id,
+    symbol,
+    baseAsset,
+    quoteAsset,
+    market,
+    history,
+    isReady: true,
+    isTrading: true,
+    status: "up_to_date",
+    loadedPercent: 99,
     ...changes,
   };
 }

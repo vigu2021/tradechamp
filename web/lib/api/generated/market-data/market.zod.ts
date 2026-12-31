@@ -6,7 +6,7 @@
  */
 import * as zod from 'zod';
 
-export const Market = zod.enum(['spot', 'perp'])
+export const Market = zod.enum(['perp'])
 
 export type Market = zod.input<typeof Market>;
 export type MarketOutput = zod.output<typeof Market>;

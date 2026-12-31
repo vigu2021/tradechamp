@@ -21,77 +21,74 @@ from app.market_data.errors import MarketDataError
 from app.market_data.models import Market
 from app.market_data.types import MINUTE_LENGTH, MinuteCandle, TradingPair
 
-BASE_URLS: Final[dict[Market, str]] = {Market.SPOT: "https://api.binance.com/api/v3", Market.PERP: "https://fapi.binance.com/fapi/v1"}
+BASE_URLS: Final[dict[Market, str]] = {Market.PERP: "https://fapi.binance.com/fapi/v1"}
 MAX_CANDLES_PER_PAGE: Final = 1000
 # Binance still changed candles up to 5.8 seconds after they ended.
 SETTLING_TIME: Final = timedelta(seconds=60)
 
-# 4 requests a second use half of the futures limit, which leaves room for the live worker.
-SECONDS_BETWEEN_REQUESTS: Final = 0.25
+# That uses half of the limit.
+SECONDS_BETWEEN_REQUESTS: Final[dict[Market, float]] = {Market.PERP: 0.25}
 REQUEST_TIMEOUT_SECONDS: Final = 10
-MAX_TRIES: Final = 6
 
 SLOW_DOWN_STATUSES: Final = frozenset({429, 418})
-RETRYABLE_STATUSES: Final = SLOW_DOWN_STATUSES | {httpx2.codes.REQUEST_TIMEOUT}
 MAX_SLOW_DOWN_WAIT_SECONDS: Final = 120
 # For an answer that doesn't say how long. Binance counts requests per minute.
 DEFAULT_SLOW_DOWN_WAIT_SECONDS: Final = 60
 
 TRADING_STATUS: Final = "TRADING"
-# Any other type is refused as unknown: dated futures, which end on a fixed day, and a perpetual being delisted.
+# Left out: dated futures, which end on a fixed day, and a perpetual being delisted.
 PERPETUAL_CONTRACT_TYPES: Final = frozenset({"PERPETUAL", "TRADIFI_PERPETUAL"})
-# "Invalid symbol", "illegal characters" (as in BTC/USDT) and "empty".
-UNKNOWN_SYMBOL_CODES: Final = frozenset({-1121, -1100, -1105})
 
 log = structlog.get_logger()
 
+type BinanceClients = Mapping[Market, BinanceClient]
+
+
+def create_binance_clients(http_client: httpx2.AsyncClient) -> BinanceClients:
+    """One for every market."""
+    return {market: BinanceClient(http_client, market) for market in Market}
+
 
 class BinanceClient:
-    """Spaces out its requests, so everything in a process that calls Binance should share one.
+    """Asks about one market, since each has a request limit of its own. It spaces out its requests, so everything in a
+    process that calls the same market should share one.
 
-    A symbol has to be normalized. Every method raises `AppError(MarketDataError.EXCHANGE_UNAVAILABLE)` if Binance gives
-    no usable answer. Candles come oldest first, at most `MAX_CANDLES_PER_PAGE` at once.
+    Every method raises `AppError(MarketDataError.EXCHANGE_UNAVAILABLE)` if Binance gives no usable answer, without trying
+    again: the caller knows better when to. Candles come oldest first, at most `MAX_CANDLES_PER_PAGE` at once.
     """
 
-    def __init__(self, http_client: httpx2.AsyncClient) -> None:
+    def __init__(self, http_client: httpx2.AsyncClient, market: Market) -> None:
         self._http_client = http_client
+        self._market = market
         self._next_request_time = 0.0
-        self._request_lock = Lock()
+        self._turn_lock = Lock()
 
-    async def fetch_trading_pair(self, symbol: str, market: Market) -> TradingPair:
-        """Raises `AppError(MarketDataError.SYMBOL_NOT_FOUND)` for an unknown symbol or a dated future, and
-        `AppError(MarketDataError.SYMBOL_NOT_TRADING)` for a symbol Binance has stopped or not started yet."""
-        # Spot answers for one symbol only. Futures ignores the filter and always sends its whole list.
-        response = await self._get(f"{BASE_URLS[market]}/exchangeInfo", {"symbol": symbol})
-        if _refusal_code(response) in UNKNOWN_SYMBOL_CODES:
-            raise AppError(MarketDataError.SYMBOL_NOT_FOUND)
-
+    async def fetch_trading_pairs(self) -> list[TradingPair]:
+        """Every perpetual that is trading now."""
+        response = await self._get("exchangeInfo", {})
         symbol_list = _read_answer(response, SymbolList)
-        found_symbol = symbol_list.by_name.get(symbol)
-        if found_symbol is None:
-            raise AppError(MarketDataError.SYMBOL_NOT_FOUND)
 
-        if (market is Market.PERP) and (found_symbol.contract_type not in PERPETUAL_CONTRACT_TYPES):
-            raise AppError(MarketDataError.SYMBOL_NOT_FOUND)
+        return [
+            TradingPair(
+                symbol=listed_symbol.symbol, base_asset=listed_symbol.base_asset, quote_asset=listed_symbol.quote_asset, market=self._market
+            )
+            for listed_symbol in symbol_list.symbols
+            if listed_symbol.status == TRADING_STATUS and listed_symbol.contract_type in PERPETUAL_CONTRACT_TYPES
+        ]
 
-        if found_symbol.status != TRADING_STATUS:
-            log.warning("symbol_not_trading", symbol=symbol, status=found_symbol.status)
-            raise AppError(MarketDataError.SYMBOL_NOT_TRADING)
-
-        return TradingPair(symbol=found_symbol.symbol, base_asset=found_symbol.base_asset, quote_asset=found_symbol.quote_asset)
-
-    async def fetch_last_finished_open_time(self, market: Market) -> UtcDateTime:
+    async def fetch_last_finished_open_time(self) -> UtcDateTime:
         """When the newest candle opened that is finished, by Binance's clock, and won't change any more.
 
         At 14:21:35 that is 14:19: the candle of 14:20 ended only 35 seconds ago.
         """
-        response = await self._get(f"{BASE_URLS[market]}/time", {})
+        # The list of symbols has a time too, but on futures that one can be hours old.
+        response = await self._get("time", {})
         clock = _read_answer(response, Clock)
 
         newest_possible_open_time = _from_milliseconds(clock.server_time_milliseconds) - SETTLING_TIME - MINUTE_LENGTH
         return newest_possible_open_time.replace(second=0, microsecond=0)
 
-    async def fetch_candles(self, symbol: str, market: Market, *, start: UtcDateTime, end: UtcDateTime) -> list[MinuteCandle]:
+    async def fetch_candles(self, symbol: str, *, start: UtcDateTime, end: UtcDateTime) -> list[MinuteCandle]:
         """The first candles that open from `start` up to and including `end`, which can't be before `start`."""
         query = {
             "symbol": symbol,
@@ -100,7 +97,7 @@ class BinanceClient:
             "startTime": _to_milliseconds(start),
             "endTime": _to_milliseconds(end),
         }
-        response = await self._get(f"{BASE_URLS[market]}/klines", query)
+        response = await self._get("klines", query)
         candle_page = _read_answer(response, CandlePage)
         candles = [_to_minute_candle(row) for row in candle_page.root]
 
@@ -111,60 +108,43 @@ class BinanceClient:
 
         return candles
 
-    async def _get(self, url: str, query: Mapping[str, str | int]) -> httpx2.Response:
-        """Returns the first answer that trying again wouldn't change, which can be a refusal."""
-        # One request and its retries at a time, so nobody asks while another caller was told to slow down.
-        async with self._request_lock:
-            for failed_tries in range(MAX_TRIES):
-                response = await self._get_unless_connection_fails(url, query)
-                if response is not None and not _is_temporary_failure(response):
-                    return response
-
-                # Our own wait doubles each time: 1, 2, 4, 8 and 16 seconds.
-                requested_wait_seconds = _requested_wait_seconds(response)
-                self._pause_requests(2**failed_tries if requested_wait_seconds is None else requested_wait_seconds)
-
-            log.error("binance_unavailable", requested_wait_seconds=requested_wait_seconds)
-            raise AppError(MarketDataError.EXCHANGE_UNAVAILABLE, retry_after_seconds=requested_wait_seconds)
-
-    async def _get_unless_connection_fails(self, url: str, query: Mapping[str, str | int]) -> httpx2.Response | None:
+    async def _get(self, endpoint: str, query: Mapping[str, str | int]) -> httpx2.Response:
+        """Returns any answer except one that tells us to slow down, so it can be a refusal."""
         await self._wait_for_turn()
 
         try:
-            response = await self._http_client.get(url, params=query, timeout=REQUEST_TIMEOUT_SECONDS)
+            response = await self._http_client.get(f"{BASE_URLS[self._market]}/{endpoint}", params=query, timeout=REQUEST_TIMEOUT_SECONDS)
         except (httpx2.TransportError, httpx2.DecodingError) as error:
-            log.warning("binance_connection_failed", exception_type=type(error).__name__)
-            return None
+            log.warning("binance_connection_failed", market=self._market, exception_type=type(error).__name__)
+            raise AppError(MarketDataError.EXCHANGE_UNAVAILABLE) from error
 
-        if _is_temporary_failure(response):
-            log.warning("binance_request_failed", http_status=response.status_code, retry_after=response.headers.get("Retry-After"))
+        if response.status_code in SLOW_DOWN_STATUSES:
+            requested_wait_seconds = _requested_wait_seconds(response)
+            log.warning("binance_slow_down", market=self._market, http_status=response.status_code, wait_seconds=requested_wait_seconds)
+            self._pause_requests(requested_wait_seconds)
+            raise AppError(MarketDataError.EXCHANGE_UNAVAILABLE, retry_after_seconds=requested_wait_seconds)
+
         return response
 
     async def _wait_for_turn(self) -> None:
         """Raises `AppError(MarketDataError.EXCHANGE_UNAVAILABLE)`, with the time left, if Binance's pause is too long to wait."""
-        wait_seconds = self._next_request_time - current_time()
-        if wait_seconds > MAX_SLOW_DOWN_WAIT_SECONDS:
-            log.error("binance_pause_too_long", wait_seconds=math.ceil(wait_seconds))
-            raise AppError(MarketDataError.EXCHANGE_UNAVAILABLE, retry_after_seconds=math.ceil(wait_seconds))
+        # Only the wait takes turns, not the request, or one slow answer would hold up everyone.
+        async with self._turn_lock:
+            # An earlier request can be told to slow down during this wait, so look again after it.
+            while (wait_seconds := self._next_request_time - current_time()) > 0:
+                if wait_seconds > MAX_SLOW_DOWN_WAIT_SECONDS:
+                    log.error("binance_pause_too_long", market=self._market, wait_seconds=math.ceil(wait_seconds))
+                    raise AppError(MarketDataError.EXCHANGE_UNAVAILABLE, retry_after_seconds=math.ceil(wait_seconds))
+                await sleep(wait_seconds)
 
-        if wait_seconds > 0:
-            await sleep(wait_seconds)
-        self._pause_requests(SECONDS_BETWEEN_REQUESTS)
+            self._pause_requests(SECONDS_BETWEEN_REQUESTS[self._market])
 
     def _pause_requests(self, wait_seconds: float) -> None:
         """Never shortens a longer pause, such as when Binance says to wait 0 seconds."""
         self._next_request_time = max(self._next_request_time, current_time() + wait_seconds)
 
 
-def _is_temporary_failure(response: httpx2.Response) -> bool:
-    return response.is_server_error or response.status_code in RETRYABLE_STATUSES
-
-
-def _requested_wait_seconds(response: httpx2.Response | None) -> int | None:
-    """How long Binance tells us to stay away, or None if it doesn't ask us to slow down."""
-    if response is None or response.status_code not in SLOW_DOWN_STATUSES:
-        return None
-
+def _requested_wait_seconds(response: httpx2.Response) -> int:
     retry_after = response.headers.get("Retry-After", "")
     return int(retry_after) if retry_after.isdecimal() else DEFAULT_SLOW_DOWN_WAIT_SECONDS
 
@@ -183,10 +163,7 @@ def _read_answer[Answer: BaseModel](response: httpx2.Response, answer_model: typ
 
 
 def _refusal_code(response: httpx2.Response) -> int | None:
-    """Binance's own error code. None for a normal answer, or a refusal from a server in front of Binance."""
-    if response.is_success:
-        return None
-
+    """Binance's own error code. None if a server in front of Binance refused."""
     try:
         return Refusal.model_validate_json(response.content).code
     except ValidationError:
