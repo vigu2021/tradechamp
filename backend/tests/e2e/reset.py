@@ -12,17 +12,17 @@ from alembic import command
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.passwords import hash_password
+from app.candles.crud import insert_candles_unless_they_exist
+from app.candles.types import MinuteCandle
 from app.core.config import Settings
 from app.core.db import create_database_engine, create_database_session_factory
 from app.core.time import to_utc
 from app.core.valkey import create_valkey_client
-from app.market_data.crud import insert_candles_unless_they_exist, insert_or_reactivate_instrument_unless_active, update_instrument_to_ready
-from app.market_data.models import Market
-from app.market_data.types import MinuteCandle
+from app.instruments.crud import insert_or_reactivate_instrument_unless_active, update_instrument_to_ready
+from app.instruments.models import Market
 from app.models import Base
 from app.users.models import Role
 from app.users.service import create_user
-from tests.market_data.minute_candles import minute_candle
 from tests.support.helpers import (
     MAIN_FOLDER_SLOT,
     REPO_FOLDER,
@@ -31,6 +31,7 @@ from tests.support.helpers import (
     refuse_unsafe_stores,
     worktree_slot,
 )
+from tests.support.minute_candles import minute_candle
 
 # Also in web/e2e/auth.spec.ts and chart.spec.ts, which log in with them.
 ACCOUNT_EMAIL: Final = "bob@example.com"

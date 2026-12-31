@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 
 import { SiteHeader } from "@/components/layout/site-header";
 import { requireUser } from "@/features/auth/current-user";
-import { WatchlistScreen } from "@/features/market-data/watchlist/components/watchlist-screen";
+import { WatchlistScreen } from "@/features/watchlist/components/watchlist-screen";
 
 export const metadata: Metadata = { title: "Watchlist | Tradechamp" };
 

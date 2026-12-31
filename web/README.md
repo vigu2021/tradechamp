@@ -88,22 +88,22 @@ Shared pieces in `components/`, each in a folder named after its purpose:
 
 ## The chart
 
-`features/market-data/chart/` is the page `/chart`. What sits above that folder is for every page about coins, so it never imports from `chart/`: that would make those pages download the chart library too. The address says what it shows, so reload, Back and a sent link work.
+`features/chart/` is the page `/chart`. What it shares with the watchlist about a coin is in `lib/coins.ts`, because features never import each other: importing the chart would make the watchlist download the chart library too. The address says what it shows, so reload, Back and a sent link work.
 
-`chart/engine/` is the chart itself. It lives outside React, because moving the chart changes it 60 times a second. `chart/hooks.ts` connects the two: a component reads one value of the chart with `useChartValue`.
+`engine/` is the chart itself. It lives outside React, because moving the chart changes it 60 times a second. `hooks.ts` connects the two: a component reads one value of the chart with `useChartValue`.
 
 - `chart-canvas.ts` is the only file that knows `lightweight-charts`, whose traps are explained there.
 - `candle-chart.ts` decides what is shown: the coin, the timeframe and the candle to read.
 - `chart-place.ts` knows where the chart belongs, and tells a move by hand from a shift the library made, which it corrects.
 - `loaded-candles.ts` gets the candles: what to load next, what to drop, and what to do when it fails.
 - `candle-blocks.ts` cuts the history into the blocks that are asked for.
-- `tests/features/market-data/fake-canvas.ts` stands in for `ChartCanvas` in most tests. `chart-canvas.test.ts` checks the real library, so a rule about how the chart moves or zooms belongs there too.
+- `tests/features/chart/fake-canvas.ts` stands in for `ChartCanvas` in most tests. `chart-canvas.test.ts` checks the real library, so a rule about how the chart moves or zooms belongs there too.
 
 The chart remembers one thing: the time at its left edge, or nothing while it follows the newest candles. That is why switching timeframe or coin keeps your place. If hardly any candles come after it, the screen fills with older ones instead, but the place is still remembered. The address only follows it: a change the page made itself never moves the chart.
 
 ## API types
 
-The API's types and Zod schemas (requests, responses and error codes) are generated from the backend's schema, `../backend/openapi.json`, into `lib/api/generated/` by [Orval](https://orval.dev) (`orval.config.ts`): one folder per backend router tag (`auth/`, `health/`, `market-data/`), and the models every feature shares, such as `ErrorBody`, at the root. Each file holds a Zod schema and its type under the same name (`ErrorBody`). Import them from `@/lib/api/generated`, and never edit them by hand.
+The API's types and Zod schemas (requests, responses and error codes) are generated from the backend's schema, `../backend/openapi.json`, into `lib/api/generated/` by [Orval](https://orval.dev) (`orval.config.ts`): one folder per backend router tag (`auth/`, `chart/`, `health/`, `watchlist/`), and the models several of them share, such as `ErrorBody` and `Market`, at the root. Each file holds a Zod schema and its type under the same name (`ErrorBody`). Import them from `@/lib/api/generated`, and never edit them by hand.
 
 `request.ts` checks every error answer against the generated `ErrorBody`. A successful answer isn't checked: its type comes from the backend's schema. A backend out of step with this build, such as one sending a code this build doesn't know, fails that check and comes back as `ApiUnavailableError`, with Zod's explanation as its `cause`. The fix is to regenerate and redeploy the web. After the backend's schema changes (`uv run tradechamp export-openapi` in `backend/`):
 
@@ -155,12 +155,13 @@ web/
 │   ├── query-keys.ts   #   its TanStack Query keys
 │   ├── hooks.ts        #   its hooks; a long one can move to its own file
 │   ├── components/     #   its components (login-form.tsx)
-│   └── <page>/         #   only in a big feature: what belongs to one page (market-data/chart/, market-data/watchlist/)
+│   └── <page>/         #   only in a big feature: what belongs to one page
 ├── components/         # shared UI, not tied to one feature, in folders by purpose (forms/, layout/, icons/, example-signal/)
 ├── hooks/              # shared hooks that more than one feature uses (none yet)
-├── lib/                # plumbing with no business rules, like the backend's app/core/
+├── lib/                # plumbing with no business rules, like the backend's app/core/, and what two features share
 │   ├── api/            #   apiFetch, apiSend, serverFetch, their errors, and the generated API types and schemas (generated/)
 │   ├── backend-url.ts  #   reads BACKEND_URL, and stops without it
+│   ├── coins.ts        #   what the chart and the watchlist both need about a coin, such as its name
 │   ├── query-client.ts #   the TanStack Query client, its retry rule and what it does when offline
 │   └── session-cookie.ts # whether a visitor has a session cookie
 ├── tests/              # every Vitest test, mirroring the folders above

@@ -25,7 +25,7 @@ for (const { device, screen } of [
   test.describe(() => {
     test.use(screen);
     test(`reading a coin's history on ${device}`, async ({ page }) => {
-      await page.route("**/api/market-data/**", async (route) => {
+      await page.route("**/api/chart/**", async (route) => {
         await new Promise((resolve) => setTimeout(resolve, NETWORK_DELAY_MS));
         await route.continue();
       });

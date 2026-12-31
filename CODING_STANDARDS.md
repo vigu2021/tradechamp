@@ -79,7 +79,7 @@ statement = (
 
 ```python
 # jobs.py
-newest_open_time = await crud.select_newest_open_time(database_session, instrument.id)
+newest_open_time = await read_newest_open_time(database_session, instrument.id)
 if newest_open_time is None:
     # Binance has no prices for it yet.
     return

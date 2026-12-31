@@ -1,0 +1,24 @@
+import { expect, it } from "vitest";
+
+import { coinsInView, FIRST_VIEW } from "@/features/watchlist/coin-view";
+import { watchedInstrument } from "@/tests/features/watchlist/builders";
+
+it("puts the longest history first, and coins without prices last", () => {
+  const waiting = watchedInstrument({ history: null });
+  const oneCandle = watchedInstrument({
+    history: { oldestOpenTime: 10, newestOpenTime: 10 },
+  });
+  const youngCoin = watchedInstrument({
+    history: { oldestOpenTime: 80, newestOpenTime: 100 },
+  });
+  const longest = watchedInstrument({
+    history: { oldestOpenTime: 0, newestOpenTime: 50 },
+  });
+
+  expect(
+    coinsInView([waiting, oneCandle, youngCoin, longest], {
+      ...FIRST_VIEW,
+      order: "history",
+    }),
+  ).toEqual([longest, youngCoin, oneCandle, waiting]);
+});
