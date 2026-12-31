@@ -1313,6 +1313,15 @@ describe("live candles", () => {
     expect(chart.getSnapshot().liveStatus).toBe("live");
   });
 
+  it("connect for another coin after one that was removed", async () => {
+    await open();
+    await chart.refresh(btc, true);
+
+    await open({ instrument: pepe });
+
+    expect(chart.getSnapshot().liveStatus).toBe("live");
+  });
+
   it("give way to newer saved ones while the connection is lost", async () => {
     await open({ timeframe: "1m" });
     binance.isUp = false;

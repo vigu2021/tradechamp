@@ -29,7 +29,7 @@ import { CHART_COINS_KEY } from "@/lib/coins";
 
 const subscribeToNothing = () => () => {};
 
-const REFRESH_MS = 60_000;
+const INSTRUMENTS_REFRESH_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 
 /**
@@ -41,7 +41,8 @@ export function useInstruments() {
     queryKey: CHART_COINS_KEY,
     queryFn: ({ signal }) => listInstruments(signal),
     // Without a list yet, asking again would swap the error message and its "Try again" for "Loading..." each time.
-    refetchInterval: ({ state }) => (state.data ? REFRESH_MS : false),
+    refetchInterval: ({ state }) =>
+      state.data ? INSTRUMENTS_REFRESH_MS : false,
     // A new object each time, even if nothing changed: that is what lets the chart try again after a failed update.
     structuralSharing: false,
   });
@@ -170,18 +171,18 @@ export function useNewestPrice(
   }
 
   const savedUntil = history.newestOpenTime + MINUTE_MS;
-  const isLiveNewest =
+  const isLivePriceNewest =
     livePrice?.instrumentId === id &&
     (livePrice.isLive || livePrice.knownUntil > savedUntil);
-  if (!isLiveNewest) {
+  if (!isLivePriceNewest) {
     return { price: lastPrice, price24hAgo, isLive: false };
   }
 
   // `price24hAgo` is a day before our newest saved candle. If that one is old, it isn't 24 hours before the live price.
-  const isDayBefore = Date.now() - savedUntil <= HOUR_MS;
+  const isSavedPriceRecent = Date.now() - savedUntil <= HOUR_MS;
   return {
     price: livePrice.price,
-    price24hAgo: isDayBefore ? price24hAgo : null,
+    price24hAgo: isSavedPriceRecent ? price24hAgo : null,
     isLive: livePrice.isLive,
   };
 }

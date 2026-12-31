@@ -69,7 +69,7 @@ export class LoadedCandles {
   view: LoadedView | null = null;
 
   private run: CandleRun | null = null;
-  private live: LiveCandles | null = null;
+  private liveCandles: LiveCandles | null = null;
   private sides: Record<Side, SideState> = { older: "idle", newer: "idle" };
   /** An answer only counts if this is still the number it was asked for under. */
   private loadNumber = 0;
@@ -124,17 +124,17 @@ export class LoadedCandles {
   }
 
   /** Null takes them off the chart. Kept, but not drawn, while the run doesn't go up to the newest saved candle. */
-  setLive(live: LiveCandles | null): void {
-    this.live = live;
+  setLiveCandles(liveCandles: LiveCandles | null): void {
+    this.liveCandles = liveCandles;
     if (this.run) {
       this.redraw(this.run);
     }
   }
 
   /** They stay on the chart until our server knows more. */
-  endLive(): void {
-    if (this.live?.status === "live") {
-      this.setLive({ ...this.live, status: "lost" });
+  markLiveCandlesAsLost(): void {
+    if (this.liveCandles?.status === "live") {
+      this.setLiveCandles({ ...this.liveCandles, status: "lost" });
     }
   }
 
@@ -190,15 +190,16 @@ export class LoadedCandles {
   replace(run: CandleRun): void {
     this.run = run;
     const savedCandles = run.blocks.flat();
-    this.candles =
-      this.live && this.view && this.hasNewest
-        ? withLiveCandles(
-            savedCandles,
-            this.live,
-            run.loadedUntil,
-            this.view.timeframe,
-          )
-        : savedCandles;
+    if (this.liveCandles && this.view && this.hasNewest) {
+      this.candles = withLiveCandles(
+        savedCandles,
+        this.liveCandles,
+        run.loadedUntil,
+        this.view.timeframe,
+      );
+    } else {
+      this.candles = savedCandles;
+    }
   }
 
   /** Lets the sides that failed load again. */
@@ -267,7 +268,7 @@ export class LoadedCandles {
     const lastBlockMinute = blockEnd(lastBlockOf(run), timeframe) - MINUTE_MS;
     // Live candles go on from the newest saved one: stopping at the end of a block would take them off the chart.
     const newestToLoad =
-      mustReachNewest || this.live
+      mustReachNewest || this.liveCandles
         ? history.newestOpenTime
         : Math.min(history.newestOpenTime, lastBlockMinute);
     const count =
@@ -367,11 +368,14 @@ export class LoadedCandles {
   private redraw(run: CandleRun): void {
     const earlierCandles = this.candles;
     this.replace(run);
-    const firstChange = firstDifference(earlierCandles, this.candles);
-    if (firstChange !== null) {
+    const firstChangedIndex = findFirstChangedIndex(
+      earlierCandles,
+      this.candles,
+    );
+    if (firstChangedIndex !== null) {
       this.events.onChange({
         kind: "updated",
-        newCandles: this.candles.slice(firstChange),
+        newCandles: this.candles.slice(firstChangedIndex),
         isSameCount: this.candles.length === earlierCandles.length,
       });
     }
@@ -456,17 +460,17 @@ export class LoadedCandles {
   }
 }
 
-/** The place of the first candle that isn't the same in both, or null. */
-function firstDifference(
+/** Just past the last candle if the only change is that some at the end are gone. Null if nothing changed. */
+function findFirstChangedIndex(
   earlierCandles: readonly Candle[],
   candles: readonly Candle[],
 ): number | null {
-  const index = candles.findIndex((candle, place) => {
-    const earlierCandle = earlierCandles[place];
+  const changedIndex = candles.findIndex((candle, index) => {
+    const earlierCandle = earlierCandles[index];
     return !earlierCandle || !hasSameValues(candle, earlierCandle);
   });
-  if (index >= 0) {
-    return index;
+  if (changedIndex !== -1) {
+    return changedIndex;
   }
   return candles.length < earlierCandles.length ? candles.length : null;
 }

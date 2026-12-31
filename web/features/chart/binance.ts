@@ -83,10 +83,22 @@ export function readStreamMessage(text: string): StreamMessage {
     return { kind: "heartbeat answer", id: message.id };
   }
 
-  const { t, o, h, l, c, v, n } = message.k;
+  const {
+    t: openTime,
+    o: open,
+    h: high,
+    l: low,
+    c: close,
+    v: volume,
+    n: tradeCount,
+  } = message.k;
   return {
     kind: "candle",
-    candle: binanceCandleFrom(t, [o, h, l, c, v], n),
+    candle: binanceCandleFrom(
+      openTime,
+      [open, high, low, close, volume],
+      tradeCount,
+    ),
     sentAt: message.E,
   };
 }
@@ -119,8 +131,18 @@ export async function listBinanceCandles(
 
   const rows = CandleRows.parse(await response.json());
   return rows.map(
-    ([openTime, open, high, low, close, volume, _closeTime, _quote, trades]) =>
-      binanceCandleFrom(openTime, [open, high, low, close, volume], trades),
+    ([
+      openTime,
+      open,
+      high,
+      low,
+      close,
+      volume,
+      _closeTime,
+      _quoteVolume,
+      tradeCount,
+    ]) =>
+      binanceCandleFrom(openTime, [open, high, low, close, volume], tradeCount),
   );
 }
 

@@ -9,11 +9,11 @@ import type {
   ChartCanvas,
 } from "@/features/chart/engine/chart-canvas";
 import { ChartPlace, type Zoom } from "@/features/chart/engine/chart-place";
-import type {
-  LiveCandles,
-  LiveStatus,
-} from "@/features/chart/engine/live-candles";
-import { type FeedMemory, LiveFeed } from "@/features/chart/engine/live-feed";
+import type { LiveStatus } from "@/features/chart/engine/live-candles";
+import {
+  type LivePrice,
+  LivePrices,
+} from "@/features/chart/engine/live-prices";
 import {
   type CandlesChange,
   LoadedCandles,
@@ -38,17 +38,6 @@ export type ChartView = {
   canLeaveSpace?: boolean;
   /** For "Reset chart": candles as wide as when the page opened, not as they are now. */
   hasNormalZoom?: boolean;
-};
-
-/** From Binance, however old the candles on screen are. */
-export type LivePrice = {
-  instrumentId: number;
-  /** Binance's exact text. */
-  price: string;
-  /** Every trade up to this moment is in it. */
-  knownUntil: number;
-  /** False once it can be an old one. A switch of timeframe has 3 seconds to connect again: the price is the same. */
-  isLive: boolean;
 };
 
 export type ChartSnapshot = {
@@ -96,24 +85,16 @@ export const EMPTY_SNAPSHOT: ChartSnapshot = {
 };
 
 /**
- * What the chart shows: which coin and timeframe, and the candle to read. `LoadedCandles` gets the candles, `LiveFeed`
+ * What the chart shows: which coin and timeframe, and the candle to read. `LoadedCandles` gets the candles, `LivePrices`
  * the live ones, and `ChartPlace` knows which part of them to show.
  */
 export class CandleChart {
   private readonly canvas: CandleCanvas;
   private readonly loaded: LoadedCandles;
   private readonly place: ChartPlace;
+  private readonly livePrices: LivePrices;
   private readonly listeners = new Set<() => void>();
   private snapshot = EMPTY_SNAPSHOT;
-
-  private feed: LiveFeed | null = null;
-  private readonly feedMemory: FeedMemory = {
-    patienceUntil: null,
-    slowDownUntil: 0,
-  };
-  private isRemoved = false;
-  /** The newest live candles, while the canvas isn't ready for them. */
-  private waitingLive: LiveCandles | null = null;
 
   private pointedTime: number | null = null;
   private keyboardTime: number | null = null;
@@ -142,11 +123,14 @@ export class CandleChart {
       onSideFailed: () => this.publishView(),
     });
     this.place = new ChartPlace(this.canvas, this.loaded);
+    this.livePrices = new LivePrices(this.loaded, this.place, (change) =>
+      this.publish(change),
+    );
   }
 
   destroy(): void {
     this.latestShowNumber += 1;
-    this.closeFeed();
+    this.livePrices.close();
     this.loaded.startOver(null);
     this.stopRestTimer();
     this.canvas.destroy();
@@ -200,7 +184,10 @@ export class CandleChart {
    * What our server knows about the coin by now. If a newer minute was saved, this loads what the chart doesn't have
    * yet, if it is near the newest candles.
    */
-  async refresh(instrument: Instrument, isRemoved: boolean): Promise<void> {
+  async refresh(
+    instrument: Instrument,
+    isInstrumentRemoved: boolean,
+  ): Promise<void> {
     const { view } = this;
     const { history } = instrument;
     if (view?.instrument.id !== instrument.id || !history) {
@@ -208,8 +195,7 @@ export class CandleChart {
     }
 
     this.loaded.view = { ...view, instrument, history };
-    this.isRemoved = isRemoved;
-    this.openOrCloseFeed();
+    this.livePrices.refresh(isInstrumentRemoved);
     const { isBehind } = this.loaded;
     if (isBehind === null) {
       return;
@@ -268,8 +254,7 @@ export class CandleChart {
     this.clearKeyboardPoint();
     this.stopRestTimer();
     if (isOtherChart || !history) {
-      this.closeFeed();
-      this.loaded.setLive(null);
+      this.livePrices.startOver();
     }
     if (!history) {
       this.place.startOver(null);
@@ -281,11 +266,9 @@ export class CandleChart {
     const leftEdgeTime = placeToRemember(chartView.leftEdgeTime, history);
     this.place.startOver(leftEdgeTime);
     if (isOtherInstrument) {
-      this.isRemoved = false;
-      this.feedMemory.patienceUntil = null;
+      this.livePrices.forgetInstrument();
       // The old picture stays until the new one is there, but its values aren't this coin's.
       this.publish({
-        livePrice: null,
         candleToRead: null,
         priceDecimals: decimalsIn(instrument.lastPrice ?? ""),
       });
@@ -296,7 +279,7 @@ export class CandleChart {
       isUpdatingFailed: false,
       restingLeftEdgeTime: leftEdgeTime,
     });
-    this.openOrCloseFeed();
+    this.livePrices.openOrTurnOff();
 
     const zoom = this.zoomFor(chartView, history, earlierZoom);
     let picture: { run: CandleRun; isFilledWithOlder: boolean };
@@ -315,85 +298,12 @@ export class CandleChart {
 
     this.place.isFilledWithOlder = picture.isFilledWithOlder;
     this.drawPicture(picture.run, zoom);
-    this.feed?.connect();
+    this.livePrices.connect();
     // Not before the new candles are on screen, or the old values would show as the new chart's.
     await this.place.settled();
     if (showNumber === this.latestShowNumber) {
       this.publish({ status: "ready", chartError: null });
       this.updateIfBehind();
-    }
-  }
-
-  /** It only connects once there are saved candles to go on from. */
-  private openOrCloseFeed(): void {
-    const { view } = this;
-    if (!view || this.isRemoved || !view.instrument.isTrading) {
-      this.closeFeed();
-      this.feedMemory.patienceUntil = null;
-      this.loaded.endLive();
-      const { livePrice } = this.snapshot;
-      this.publish({
-        liveStatus: "off",
-        livePrice: livePrice && { ...livePrice, isLive: false },
-      });
-      return;
-    }
-
-    if (!this.feed) {
-      const { instrument, timeframe } = view;
-      this.feed = new LiveFeed(
-        {
-          symbol: instrument.symbol,
-          timeframe,
-          newestSavedMinute: () => this.loaded.newestSavedMinute,
-        },
-        this.feedMemory,
-        (live) => this.onLive(live, instrument.id),
-      );
-      this.publish({ liveStatus: "connecting" });
-    }
-    if (this.loaded.isDrawn) {
-      this.feed.connect();
-    }
-  }
-
-  private closeFeed(): void {
-    this.feed?.close();
-    this.feed = null;
-    this.waitingLive = null;
-  }
-
-  /** The price doesn't wait for the canvas: in a hidden tab that stops drawing, and the tab's title has the price. */
-  private onLive(live: LiveCandles, instrumentId: number): void {
-    const newestCandle = live.candles.at(-1);
-    const isLive = live.status === "live";
-    const { livePrice } = this.snapshot;
-    this.publish({
-      liveStatus: live.status,
-      livePrice: newestCandle
-        ? {
-            instrumentId,
-            price: newestCandle.exact.close,
-            knownUntil: live.knownUntil,
-            isLive,
-          }
-        : livePrice && { ...livePrice, isLive },
-    });
-
-    const isWaitingAlready = this.waitingLive !== null;
-    this.waitingLive = live;
-    if (!isWaitingAlready) {
-      void this.drawLiveOnceSettled();
-    }
-  }
-
-  /** The library forgets where it was going if its candles change on the way. Only the newest version is drawn. */
-  private async drawLiveOnceSettled(): Promise<void> {
-    await this.place.settled();
-    const live = this.waitingLive;
-    this.waitingLive = null;
-    if (live) {
-      this.loaded.setLive(live);
     }
   }
 

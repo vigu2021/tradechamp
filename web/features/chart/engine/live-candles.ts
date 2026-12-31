@@ -27,16 +27,18 @@ export function withNewerVersions(
   candles: readonly BinanceCandle[],
   newCandles: readonly BinanceCandle[],
 ): BinanceCandle[] {
-  const byOpenTime = new Map(
+  const candlesByOpenTime = new Map(
     candles.map((candle) => [candle.openTime, candle]),
   );
   for (const candle of newCandles) {
-    const knownCandle = byOpenTime.get(candle.openTime);
+    const knownCandle = candlesByOpenTime.get(candle.openTime);
     if (!knownCandle || candle.tradeCount >= knownCandle.tradeCount) {
-      byOpenTime.set(candle.openTime, candle);
+      candlesByOpenTime.set(candle.openTime, candle);
     }
   }
-  return [...byOpenTime.values()].sort((a, b) => a.openTime - b.openTime);
+  return [...candlesByOpenTime.values()].sort(
+    (a, b) => a.openTime - b.openTime,
+  );
 }
 
 /**
@@ -60,13 +62,13 @@ export function withLiveCandles(
   const unsavedCandles = live.candles.filter(
     ({ openTime }) => openTime + lengthMs > savedUntil,
   );
-  const [firstUnsaved] = unsavedCandles;
-  return firstUnsaved
-    ? [
-        ...savedCandles.filter(
-          ({ openTime }) => openTime < firstUnsaved.openTime,
-        ),
-        ...unsavedCandles,
-      ]
-    : savedCandles;
+  const [firstUnsavedCandle] = unsavedCandles;
+  if (!firstUnsavedCandle) {
+    return savedCandles;
+  }
+
+  const candlesBefore = savedCandles.filter(
+    ({ openTime }) => openTime < firstUnsavedCandle.openTime,
+  );
+  return [...candlesBefore, ...unsavedCandles];
 }
