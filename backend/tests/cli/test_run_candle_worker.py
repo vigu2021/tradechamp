@@ -5,13 +5,13 @@ import pytest
 from app.cli.command import EXIT_INTERRUPTED
 from app.cli.main import main
 from app.core.valkey import VALKEY_TIMEOUT_SECONDS
-from app.market_data.jobs import CandleWorker
-from app.market_data.worker_signals import MAX_WAIT_SECONDS
+from app.instruments.jobs import CandleWorker
+from app.instruments.worker_signals import MAX_WAIT_SECONDS
 from tests.support.helpers import make_test_settings
 
 
 def test_the_worker_runs_until_ctrl_c(monkeypatch: pytest.MonkeyPatch) -> None:
-    """What it does is tested in `tests/market_data/test_jobs.py`."""
+    """What it does is tested in `tests/instruments/test_jobs.py`."""
     read_timeouts: list[float] = []
 
     async def look_and_press_ctrl_c(worker: CandleWorker) -> None:

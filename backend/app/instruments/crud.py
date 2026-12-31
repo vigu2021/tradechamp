@@ -1,0 +1,99 @@
+"""Database queries for instruments. No business rules: callers pass symbols already normalized."""
+
+from datetime import timedelta
+
+from sqlalchemy import and_, func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.candles.models import Candle
+from app.instruments.models import Instrument, LoadProblem, Market
+from app.instruments.types import InstrumentSummary
+
+
+async def insert_or_reactivate_instrument_unless_active(
+    database_session: AsyncSession, *, symbol: str, base_asset: str, quote_asset: str, market: Market
+) -> int | None:
+    """Insert an instrument, or switch a removed one back on. Returns its ID, or None if it was already active."""
+    statement = (
+        insert(Instrument)
+        .values(symbol=symbol, base_asset=base_asset, quote_asset=quote_asset, market=market)
+        .on_conflict_do_update(
+            index_elements=[Instrument.symbol, Instrument.market],
+            set_={"is_active": True, "is_ready": False, "load_problem": None},
+            where=Instrument.is_active.is_(False),
+        )
+        .returning(Instrument.id)
+    )
+    return await database_session.scalar(statement)
+
+
+async def update_instrument_to_inactive(database_session: AsyncSession, instrument_id: int) -> None:
+    statement = update(Instrument).where(Instrument.id == instrument_id).values(is_active=False)
+    await database_session.execute(statement)
+
+
+async def update_load_problem(database_session: AsyncSession, instrument_id: int, load_problem: LoadProblem | None) -> None:
+    statement = update(Instrument).where(Instrument.id == instrument_id).values(load_problem=load_problem)
+    await database_session.execute(statement)
+
+
+async def update_instrument_to_ready(database_session: AsyncSession, instrument_id: int) -> None:
+    """Also clears its problem."""
+    statement = update(Instrument).where(Instrument.id == instrument_id).values(is_ready=True, load_problem=None)
+    await database_session.execute(statement)
+
+
+async def select_active_instruments(database_session: AsyncSession) -> list[Instrument]:
+    """In the order they were added."""
+    statement = select(Instrument).select_from(Instrument).where(Instrument.is_active).order_by(Instrument.id)
+    rows = await database_session.scalars(statement)
+
+    return list(rows)
+
+
+async def select_active_instrument(database_session: AsyncSession, instrument_id: int) -> Instrument | None:
+    statement = select(Instrument).select_from(Instrument).where(and_(Instrument.id == instrument_id, Instrument.is_active))
+    return await database_session.scalar(statement)
+
+
+async def select_ready_instrument(database_session: AsyncSession, instrument_id: int) -> Instrument | None:
+    statement = (
+        select(Instrument).select_from(Instrument).where(and_(Instrument.id == instrument_id, Instrument.is_active, Instrument.is_ready))
+    )
+    return await database_session.scalar(statement)
+
+
+async def select_active_instrument_summaries(database_session: AsyncSession) -> list[InstrumentSummary]:
+    """In the order they were added."""
+    own_candles = Candle.instrument_id == Instrument.id
+    oldest_open_time = select(func.min(Candle.open_time)).select_from(Candle).where(own_candles).correlate(Instrument)
+    newest_open_time = select(func.max(Candle.open_time)).select_from(Candle).where(own_candles).correlate(Instrument)
+    last_price = (
+        select(Candle.close).select_from(Candle).where(own_candles).order_by(Candle.open_time.desc()).limit(1).correlate(Instrument)
+    )
+
+    a_day_before_newest = newest_open_time.scalar_subquery() - timedelta(hours=24)
+    price_24h_ago = last_price.where(Candle.open_time <= a_day_before_newest)
+
+    statement = (
+        select(
+            Instrument.id,
+            Instrument.symbol,
+            Instrument.base_asset,
+            Instrument.quote_asset,
+            Instrument.market,
+            Instrument.is_ready,
+            Instrument.load_problem,
+            oldest_open_time.scalar_subquery().label("oldest_open_time"),
+            newest_open_time.scalar_subquery().label("newest_open_time"),
+            last_price.scalar_subquery().label("last_price"),
+            price_24h_ago.scalar_subquery().label("price_24h_ago"),
+        )
+        .select_from(Instrument)
+        .where(Instrument.is_active)
+        .order_by(Instrument.id)
+    )
+    rows = await database_session.execute(statement)
+
+    return [InstrumentSummary(**row) for row in rows.mappings()]

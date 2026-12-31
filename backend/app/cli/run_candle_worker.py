@@ -12,7 +12,7 @@ from app.core.config import Settings, get_settings
 from app.core.db import create_database_engine, create_database_session_factory
 from app.core.logging import configure_logging
 from app.core.valkey import create_valkey_client
-from app.market_data.jobs import CandleWorker
+from app.instruments.jobs import CandleWorker
 
 # Longer than the worker waits for one added coin.
 WAITING_READ_TIMEOUT_SECONDS: Final = 70

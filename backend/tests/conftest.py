@@ -14,6 +14,7 @@ from app.core.config import LogFormat, Settings
 from app.core.db import create_database_engine
 from app.core.logging import configure_logging
 from app.core.valkey import create_valkey_client
+from app.instruments.models import Instrument, Market
 from app.main import build_api, wrap_with_tracing
 from tests.support.api_test_routes import add_test_routes
 from tests.support.helpers import (
@@ -25,6 +26,7 @@ from tests.support.helpers import (
     refuse_a_valkey_that_saves_to_disk,
     sign_up,
 )
+from tests.support.instruments import add_usdt_instrument
 
 
 @pytest.fixture
@@ -78,6 +80,11 @@ async def database_session(database_connection: AsyncConnection) -> AsyncIterato
 def database_session_factory(database_connection: AsyncConnection) -> async_sessionmaker[AsyncSession]:
     """For code that opens its own short sessions: they join the test's transaction, like `database_session`."""
     return _session_factory_joining(database_connection)
+
+
+@pytest.fixture
+async def instrument(database_session: AsyncSession) -> Instrument:
+    return await add_usdt_instrument(database_session, "BTC", Market.PERP)
 
 
 @pytest.fixture

@@ -120,7 +120,7 @@ uv run tradechamp run-candle-worker
 ```
 
 - It runs until you stop it (Ctrl+C), which is safe at any moment: the next start continues after the newest saved candle.
-- It updates every active coin at the start and 2 seconds after each minute. A coin that was just added starts at once: the server tells the worker through Valkey (`app/market_data/worker_signals.py`). If that message is lost, the coin starts at the next minute.
+- It updates every active coin at the start and 2 seconds after each minute. A coin that was just added starts at once: the server tells the worker through Valkey (`app/instruments/worker_signals.py`). If that message is lost, the coin starts at the next minute.
 - New coins load at the same time, and share how fast Binance may be asked. One full load takes about 11 minutes and 330 MB. Ten together are all done after about ten times that. Coins that already caught up are still updated every minute.
 - The chart shows a coin once it is ready: it has every candle up to the newest one. That doesn't mean its newest candle is recent.
 - A candle is saved once it ended 60 seconds ago by Binance's clock, since Binance can still change it just after its end.
@@ -180,8 +180,10 @@ backend/
 │   ├── cli/            # the `tradechamp` command, one module per command: `create-admin`, `export-openapi`, `run-candle-worker`
 │   ├── core/           # shared plumbing: settings, Postgres and Valkey, times, errors, logging, middleware
 │   ├── auth/           # signup, login, sessions, rate limit; Lua scripts in auth/lua/
+│   ├── candles/        # the saved 1-minute candles: saving them, reading them in any timeframe
+│   ├── chart/          # the routes of the chart page: the ready coins and their candles
 │   ├── health/         # /health: checks Postgres and Valkey
-│   ├── market_data/    # instruments and their candles: loading 1-minute ones from Binance, reading them in any timeframe
+│   ├── instruments/    # the coins we follow: the watchlist's routes, and the worker that loads their candles from Binance
 │   └── users/          # the users table, its queries (crud.py), and creating and finding users
 ├── migrations/         # Alembic: `env.py`, and `versions/` with one file per database change
 ├── openapi.json        # the API's schema, written by `export-openapi`; the web generates its types from it

@@ -10,6 +10,7 @@ from fastapi.routing import APIRoute
 from starlette.types import ASGIApp
 
 from app.auth.router import router as auth_router
+from app.chart.router import router as chart_router
 from app.core.config import Settings, get_settings
 from app.core.db import create_database_engine, create_database_session_factory
 from app.core.errors.codes import CoreError
@@ -19,7 +20,7 @@ from app.core.logging import configure_logging
 from app.core.middleware import OriginCheckMiddleware, TracingMiddleware
 from app.core.valkey import create_valkey_client
 from app.health.router import router as health_router
-from app.market_data.router import router as market_data_router
+from app.instruments.router import router as instruments_router
 
 MAX_REQUEST_BODY_BYTES: Final = 64 * 1024
 BODY_TOO_LARGE_RESPONSE: Final[dict[str, Any]] = {
@@ -61,7 +62,8 @@ def build_api(settings: Settings) -> FastAPI:
     register_error_handlers(api)
     api.include_router(health_router)
     api.include_router(auth_router)
-    api.include_router(market_data_router)
+    api.include_router(chart_router)
+    api.include_router(instruments_router)
     return api
 
 
