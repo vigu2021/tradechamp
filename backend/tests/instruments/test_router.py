@@ -6,7 +6,6 @@ import httpx2
 import pytest
 from fastapi import FastAPI
 from redis.asyncio import Redis
-from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -80,9 +79,7 @@ async def test_only_usdt_pairs_are_available(admin_client: httpx2.AsyncClient, f
     assert response.json() == [{"symbol": "ETHUSDT", "base_asset": "ETH", "quote_asset": "USDT", "market": "perp"}]
 
 
-async def test_adding_follows_the_instrument_and_tells_the_worker_once(
-    admin_client: httpx2.AsyncClient, database_session: AsyncSession, valkey_client: Redis
-) -> None:
+async def test_adding_follows_the_instrument_once(admin_client: httpx2.AsyncClient, database_session: AsyncSession) -> None:
     """Adding it again changes nothing."""
     for _ in range(2):
         assert (await _add(admin_client, "BTCUSDT", "perp")).status_code == 204
@@ -91,11 +88,10 @@ async def test_adding_follows_the_instrument_and_tells_the_worker_once(
     instrument = instruments.one()
     assert (instrument.symbol, instrument.base_asset, instrument.quote_asset) == ("BTCUSDT", "BTC", "USDT")
     assert (instrument.market, instrument.is_active, instrument.is_ready) == (Market.PERP, True, False)
-    assert await valkey_client.lrange("candle_worker:added_instruments", 0, -1) == [str(instrument.id)]
 
 
 async def test_an_instrument_added_back_is_hidden_again_until_it_caught_up(
-    admin_client: httpx2.AsyncClient, database_session: AsyncSession, valkey_client: Redis, instrument: Instrument
+    admin_client: httpx2.AsyncClient, database_session: AsyncSession, instrument: Instrument
 ) -> None:
     await save_candles(database_session, instrument.id, [minute_candle(MIDNIGHT)])
     await database_session.commit()
@@ -108,7 +104,6 @@ async def test_an_instrument_added_back_is_hidden_again_until_it_caught_up(
     assert (listed_instrument["id"], listed_instrument["is_ready"]) == (instrument.id, False)
     assert listed_instrument["oldest_open_time"] == "2026-12-01T00:00:00Z"
     assert (await admin_client.get("/chart/instruments")).json() == []
-    assert await valkey_client.lrange("candle_worker:added_instruments", 0, -1) == [str(instrument.id)]
 
 
 @pytest.mark.parametrize(
@@ -126,19 +121,6 @@ async def test_only_an_available_pair_can_be_added(
     assert_error(await _add(admin_client, symbol, "perp"), 409, "symbol_not_trading")
 
     assert (await database_session.scalars(select(Instrument))).all() == []
-
-
-async def test_adding_works_while_valkey_cannot_take_the_message(
-    admin_client: httpx2.AsyncClient, database_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async def fail_in_valkey(*_: object) -> None:
-        raise RedisConnectionError
-
-    monkeypatch.setattr("app.instruments.worker_signals.announce_added_instrument", fail_in_valkey)
-
-    assert (await _add(admin_client, "BTCUSDT", "perp")).status_code == 204
-
-    assert (await database_session.scalars(select(Instrument.symbol))).all() == ["BTCUSDT"]
 
 
 @pytest.mark.parametrize("is_adding", [True, False], ids=["add", "list"])

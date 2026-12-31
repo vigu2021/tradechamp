@@ -14,7 +14,7 @@ from app.auth.schemas import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from app.auth.service import create_admin
 from app.cli.command import EXIT_BAD_INPUT, EXIT_FAILED, EXIT_OK, Command, fail
 from app.core.config import Settings, get_settings
-from app.core.db import create_database_engine, create_database_session_factory, is_postgres_unavailable
+from app.core.db import create_database_session_factory, is_postgres_unavailable, open_database_engine
 from app.core.errors.codes import AppError
 from app.core.logging import configure_logging
 from app.users.models import User
@@ -87,12 +87,11 @@ def _ask_hidden(prompt: str) -> str:
 
 
 async def _create_admin_in_database(settings: Settings, email: str, password: str) -> User:
-    database_engine = create_database_engine(settings.database_url)
-    try:
-        async with create_database_session_factory(database_engine)() as database_session:
-            return await create_admin(database_session, email=email, password=password)
-    finally:
-        await database_engine.dispose()
+    async with (
+        open_database_engine(settings.database_url) as database_engine,
+        create_database_session_factory(database_engine)() as database_session,
+    ):
+        return await create_admin(database_session, email=email, password=password)
 
 
 def _report_database_error(database_error: sqlalchemy.exc.SQLAlchemyError) -> int:

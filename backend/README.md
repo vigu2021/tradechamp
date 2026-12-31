@@ -120,7 +120,7 @@ uv run tradechamp run-candle-worker
 ```
 
 - It runs until you stop it (Ctrl+C), which is safe at any moment: the next start continues after the newest saved candle.
-- It updates every active coin at the start and 2 seconds after each minute. A coin that was just added starts at once: the server tells the worker through Valkey (`app/instruments/worker_signals.py`). If that message is lost, the coin starts at the next minute.
+- It updates every active coin at the start and 2 seconds after each minute. A coin that was just added starts then too, so within about a minute.
 - New coins load at the same time, and share how fast Binance may be asked. One full load takes about 11 minutes and 330 MB. Ten together are all done after about ten times that. Coins that already caught up are still updated every minute.
 - The chart shows a coin once it is ready: it has every candle up to the newest one. That doesn't mean its newest candle is recent.
 - A candle is saved once it ended 60 seconds ago by Binance's clock, since Binance can still change it just after its end.

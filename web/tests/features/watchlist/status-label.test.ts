@@ -49,7 +49,7 @@ describe("statusDetail", () => {
   });
 
   it.each<[string | null, WatchedInstrument["status"]]>([
-    ["Starts in a moment", "waiting"],
+    ["Starts within a minute", "waiting"],
     [null, "failed"],
   ])("without prices: %s", (detail, status) => {
     const coin = watchedInstrument({ status, history: null });

@@ -30,7 +30,7 @@ export function statusDetail(
   now: number,
 ): string | null {
   if (status === "waiting") {
-    return "Starts in a moment";
+    return "Starts within a minute";
   }
   if (status === "loading") {
     return "Chart opens when done";

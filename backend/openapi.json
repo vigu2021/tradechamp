@@ -1218,7 +1218,7 @@
         ]
       },
       "post": {
-        "description": "Follow an instrument. The worker starts loading its candles at once. Succeeds if we already follow it.",
+        "description": "Follow an instrument. The worker starts loading its candles within a minute. Succeeds if we already follow it.",
         "operationId": "watchlist-add_to_watchlist",
         "requestBody": {
           "content": {

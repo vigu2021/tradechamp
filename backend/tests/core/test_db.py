@@ -3,11 +3,11 @@ import psycopg.errors
 import pytest
 import sqlalchemy.exc
 from pydantic import SecretStr
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core import db
-from app.core.db import create_database_engine
+from app.core.db import create_database_engine, open_database_engine
 
 pytestmark = pytest.mark.anyio
 
@@ -47,11 +47,22 @@ async def test_api_connections_have_query_timeouts(database_engine: AsyncEngine)
 
 
 async def test_migration_connections_have_no_query_timeouts(migrated_test_database_url: SecretStr) -> None:
-    migration_engine = create_database_engine(migrated_test_database_url, with_query_timeouts=False)
-    try:
+    async with open_database_engine(migrated_test_database_url, with_query_timeouts=False) as migration_engine:
         assert await _timeouts(migration_engine) == ("0", "0", "0")
-    finally:
-        await migration_engine.dispose()
+
+
+async def test_an_opened_engine_is_closed_at_the_end_also_after_an_error(migrated_test_database_url: SecretStr) -> None:
+    closed_engines: list[object] = []
+
+    async def fail_with_an_open_engine() -> None:
+        async with open_database_engine(migrated_test_database_url) as database_engine:
+            event.listen(database_engine.sync_engine, "engine_disposed", closed_engines.append)
+            raise ZeroDivisionError
+
+    with pytest.raises(ZeroDivisionError):
+        await fail_with_an_open_engine()
+
+    assert len(closed_engines) == 1
 
 
 @pytest.mark.parametrize("with_query_timeouts", [True, False])

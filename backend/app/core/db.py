@@ -1,7 +1,8 @@
 """Postgres: the async SQLAlchemy engine (timeouts, SQL values kept out of errors and logs) and telling "unavailable" from failed queries."""
 
 import enum
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated, ClassVar, Final
 
 import anyio
@@ -67,6 +68,16 @@ def create_database_engine(database_url: SecretStr, *, with_query_timeouts: bool
         pool_pre_ping=True,
         hide_parameters=True,
     )
+
+
+@asynccontextmanager
+async def open_database_engine(database_url: SecretStr, *, with_query_timeouts: bool = True) -> AsyncGenerator[AsyncEngine]:
+    """`create_database_engine`, closed at the end."""
+    database_engine = create_database_engine(database_url, with_query_timeouts=with_query_timeouts)
+    try:
+        yield database_engine
+    finally:
+        await database_engine.dispose()
 
 
 async def postgres_is_reachable(database_engine: AsyncEngine, *, timeout_seconds: float) -> bool:

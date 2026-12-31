@@ -56,14 +56,10 @@ async def list_available_pairs(_admin_user: AdminUser, binance_clients: BinanceC
     ),
 )
 async def add_to_watchlist(
-    _admin_user: AdminUser,
-    add_request: AddToWatchlistRequest,
-    database_session: DatabaseSession,
-    binance_clients: BinanceClientsForRequest,
-    valkey_client: ValkeyClient,
+    _admin_user: AdminUser, add_request: AddToWatchlistRequest, database_session: DatabaseSession, binance_clients: BinanceClientsForRequest
 ) -> None:
-    """Follow an instrument. The worker starts loading its candles at once. Succeeds if we already follow it."""
-    await service.add_to_watchlist(database_session, binance_clients, valkey_client, symbol=add_request.symbol, market=add_request.market)
+    """Follow an instrument. The worker starts loading its candles within a minute. Succeeds if we already follow it."""
+    await service.add_to_watchlist(database_session, binance_clients, symbol=add_request.symbol, market=add_request.market)
 
 
 @router.delete(

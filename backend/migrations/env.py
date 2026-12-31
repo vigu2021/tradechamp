@@ -12,7 +12,7 @@ from pydantic import SecretStr
 from sqlalchemy.engine import Connection
 
 from app.core.config import get_settings
-from app.core.db import create_database_engine
+from app.core.db import open_database_engine
 from app.core.logging import configure_logging
 from app.models import Base
 
@@ -30,12 +30,8 @@ def run_migrations() -> None:
 
 
 async def _run_migrations_async(database_url: SecretStr) -> None:
-    database_engine = create_database_engine(database_url, with_query_timeouts=False)
-    try:
-        async with database_engine.connect() as connection:
-            await connection.run_sync(_run_migrations_on)
-    finally:
-        await database_engine.dispose()
+    async with open_database_engine(database_url, with_query_timeouts=False) as database_engine, database_engine.connect() as connection:
+        await connection.run_sync(_run_migrations_on)
 
 
 def _run_migrations_on(connection: Connection) -> None:
