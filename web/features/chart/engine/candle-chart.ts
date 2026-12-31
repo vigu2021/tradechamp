@@ -269,6 +269,7 @@ export class CandleChart {
       this.livePrices.forgetInstrument();
       // The old picture stays until the new one is there, but its values aren't this coin's.
       this.publish({
+        livePrice: null,
         candleToRead: null,
         priceDecimals: decimalsIn(instrument.lastPrice ?? ""),
       });

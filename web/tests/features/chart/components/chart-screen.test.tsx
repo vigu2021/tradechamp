@@ -390,17 +390,25 @@ describe("the live price", () => {
   });
 
   it("has no 24h change when our newest candle is over an hour old", async () => {
+    const savedMinute = NEWEST_HOUR - 50 * MINUTE_MS;
     binance.answerCandles = async () =>
-      candlesAnswer(
-        openTimes("1h", NEWEST_HOUR - 2 * HOUR, NOW).map((time) =>
-          candle(time, "50500.5"),
-        ),
-      );
+      candlesAnswer([
+        candle(NEWEST_HOUR - HOUR, "50400"),
+        candle(NEWEST_HOUR, "50500.5"),
+      ]);
 
     // Also before the first message, when only the candle's opening time is known.
-    await openPage("/chart", [coinSavedUntil(NOW - 2 * HOUR)]);
-
+    await openPage("/chart", [coinSavedUntil(savedMinute)]);
     expect(priceOnTop("50,500.50")).toBeTruthy();
+    expect(screen.queryByText("24h")).toBeNull();
+  });
+
+  it("has none for an old saved price either", async () => {
+    binance.isUp = false;
+
+    await openPage("/chart", [coinSavedUntil(NEWEST_HOUR - 50 * MINUTE_MS)]);
+
+    expect(priceOnTop("48,345.26")).toBeTruthy();
     expect(screen.queryByText("24h")).toBeNull();
   });
 

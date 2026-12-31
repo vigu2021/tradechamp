@@ -73,6 +73,38 @@ describe("connecting", () => {
     expect(knownUntil()).toBe(NOON + MINUTE_MS);
   });
 
+  it("knows how far an answer goes, also without a message", async () => {
+    const newest = NOON + 2 * MINUTE_MS;
+    binance.answerCandles = async () =>
+      candlesAnswer([
+        candle(NOON, "100"),
+        candle(NOON + MINUTE_MS, "101"),
+        candle(newest, "102"),
+      ]);
+
+    await connect();
+
+    expect(knownUntil()).toBe(newest);
+  });
+
+  it("knows as much when a candle's last message comes after the next one's first", async () => {
+    let answer = (_response: Response) => {};
+    binance.answerCandles = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    await connect();
+    const nextMinute = NOON + MINUTE_MS;
+    const { socket } = binance;
+    socket.sendCandle(candle(nextMinute, "102"), 1, nextMinute + 500);
+    socket.sendCandle(candle(NOON, "101"), 6, nextMinute + 600);
+
+    answer(candlesAnswer([candle(NOON, "100")]));
+    await wait(0);
+
+    expect(knownUntil()).toBe(nextMinute + 500);
+  });
+
   it("says it isn't live after 3 seconds, and stays silent until then", async () => {
     binance.isUp = false;
     await connect();
@@ -96,11 +128,14 @@ describe("connecting", () => {
   it.each([
     ["nothing", []],
     ["a later start", [candle(NOON + MINUTE_MS, "102")]],
-  ])("isn't live after an answer with %s", async (_what, candles) => {
+  ])("asks again after an answer with %s", async (_what, candles) => {
     binance.answerCandles = async () => candlesAnswer(candles);
     await connect();
+    expect(binance.openSockets).toHaveLength(0);
 
-    await wait(3000);
+    await wait(1000);
+    expect(binance.requests).toHaveLength(2);
+    await wait(2000);
 
     expect(changes.map((live) => live.status)).toEqual(["lost"]);
   });

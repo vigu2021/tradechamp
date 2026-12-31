@@ -146,7 +146,8 @@ export class LiveConnection {
     const knownUntil = Math.min(sentAt, candle.openTime + lengthMs);
     if (this.heldCandles) {
       this.heldCandles.push(candle);
-      this.heldKnownUntil = knownUntil;
+      // The last message of a candle can come after the first one of the next.
+      this.heldKnownUntil = Math.max(this.heldKnownUntil, knownUntil);
     } else {
       this.events.onCandle(candle, knownUntil);
     }

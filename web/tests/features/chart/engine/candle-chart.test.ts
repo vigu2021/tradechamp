@@ -1275,6 +1275,20 @@ describe("live candles", () => {
     expect(chart.getSnapshot().liveStatus).toBe("connecting");
   });
 
+  it("leave with the last coin's candle and decimals, all at once", async () => {
+    await open();
+    const firstSnapshots: ReturnType<typeof chart.getSnapshot>[] = [];
+    chart.subscribe(() => firstSnapshots.push(chart.getSnapshot()));
+
+    void chart.show(viewOf({ instrument: pepe }));
+
+    expect(firstSnapshots[0]).toMatchObject({
+      livePrice: null,
+      candleToRead: null,
+      priceDecimals: 8,
+    });
+  });
+
   it("never show the last coin's price", async () => {
     await open();
     binance.isUp = false;

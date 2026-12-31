@@ -54,7 +54,6 @@ export class LivePrices {
     this.isInstrumentRemoved = false;
     this.feedMemory.patienceUntil = null;
     this.livePrice = null;
-    this.onChange({ livePrice: null });
   }
 
   refresh(isInstrumentRemoved: boolean): void {

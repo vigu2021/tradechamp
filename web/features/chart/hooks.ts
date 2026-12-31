@@ -171,18 +171,23 @@ export function useNewestPrice(
   }
 
   const savedUntil = history.newestOpenTime + MINUTE_MS;
+  // `price24hAgo` is a day before our newest saved candle. If that one is old, it isn't 24 hours ago any more.
+  const isSavedPriceRecent = Date.now() - savedUntil <= HOUR_MS;
+  const recentPrice24hAgo = isSavedPriceRecent ? price24hAgo : null;
   const isLivePriceNewest =
     livePrice?.instrumentId === id &&
     (livePrice.isLive || livePrice.knownUntil > savedUntil);
   if (!isLivePriceNewest) {
-    return { price: lastPrice, price24hAgo, isLive: false };
+    return {
+      price: lastPrice,
+      price24hAgo: recentPrice24hAgo,
+      isLive: false,
+    };
   }
 
-  // `price24hAgo` is a day before our newest saved candle. If that one is old, it isn't 24 hours before the live price.
-  const isSavedPriceRecent = Date.now() - savedUntil <= HOUR_MS;
   return {
     price: livePrice.price,
-    price24hAgo: isSavedPriceRecent ? price24hAgo : null,
+    price24hAgo: recentPrice24hAgo,
     isLive: livePrice.isLive,
   };
 }
