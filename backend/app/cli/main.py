@@ -8,9 +8,9 @@ from typing import Final
 from app.cli.command import EXIT_INTERRUPTED, Command
 from app.cli.create_admin import CreateAdmin
 from app.cli.export_openapi import ExportOpenapi
-from app.cli.worker import Worker
+from app.cli.run_candle_worker import RunCandleWorker
 
-COMMANDS: Final[tuple[Command, ...]] = (CreateAdmin(), ExportOpenapi(), Worker())
+COMMANDS: Final[tuple[Command, ...]] = (CreateAdmin(), ExportOpenapi(), RunCandleWorker())
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -116,7 +116,7 @@ uv run tradechamp create-admin you@example.com
 Candles come from Binance. The worker loads up to 5 years of 1-minute candles for each new coin, and saves every coin's new candles once a minute. It is a process of its own, next to the server:
 
 ```bash
-uv run tradechamp worker
+uv run tradechamp run-candle-worker
 ```
 
 - It runs until you stop it (Ctrl+C), which is safe at any moment: the next start continues after the newest saved candle.
@@ -177,7 +177,7 @@ backend/
 ├── app/                # application code (installed as the `app` package)
 │   ├── main.py         # `create_app()`: the FastAPI app wrapped in tracing
 │   ├── models.py       # imports every table model, so Alembic sees them
-│   ├── cli/            # the `tradechamp` command, one module per command: `create-admin`, `export-openapi`, `worker`
+│   ├── cli/            # the `tradechamp` command, one module per command: `create-admin`, `export-openapi`, `run-candle-worker`
 │   ├── core/           # shared plumbing: settings, Postgres and Valkey, times, errors, logging, middleware
 │   ├── auth/           # signup, login, sessions, rate limit; Lua scripts in auth/lua/
 │   ├── health/         # /health: checks Postgres and Valkey

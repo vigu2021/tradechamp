@@ -1,4 +1,4 @@
-"""`tradechamp worker`: keep every coin's candles up to date, until it is stopped."""
+"""`tradechamp run-candle-worker`: keep every coin's candles up to date, until it is stopped."""
 
 import argparse
 from contextlib import AsyncExitStack
@@ -18,8 +18,8 @@ from app.market_data.jobs import CandleWorker
 WAITING_READ_TIMEOUT_SECONDS: Final = 70
 
 
-class Worker(Command):
-    name = "worker"
+class RunCandleWorker(Command):
+    name = "run-candle-worker"
     help = "load new coins and save every coin's new candles once a minute, until it is stopped"
 
     @override
@@ -31,11 +31,11 @@ class Worker(Command):
         """Raises `KeyboardInterrupt` on Ctrl+C, and a validation error if a setting is missing."""
         settings = get_settings()
         configure_logging(settings.log_format, settings.log_level)
-        anyio.run(_run_worker, settings)
+        anyio.run(_run_candle_worker, settings)
         return EXIT_OK
 
 
-async def _run_worker(settings: Settings) -> None:
+async def _run_candle_worker(settings: Settings) -> None:
     """Each store's close is registered as soon as it exists, so it runs even if a later step fails."""
     async with AsyncExitStack() as close_on_exit:
         database_engine = create_database_engine(settings.database_url)

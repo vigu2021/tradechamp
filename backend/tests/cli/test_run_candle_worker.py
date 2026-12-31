@@ -1,4 +1,4 @@
-"""`tradechamp worker`, run through `main`. These tests are not async: `main` starts its own event loop."""
+"""`tradechamp run-candle-worker`, run through `main`. These tests are not async: `main` starts its own event loop."""
 
 import pytest
 
@@ -19,10 +19,10 @@ def test_the_worker_runs_until_ctrl_c(monkeypatch: pytest.MonkeyPatch) -> None:
         read_timeouts.extend(client.connection_pool.connection_kwargs["socket_timeout"] for client in clients)
         raise KeyboardInterrupt
 
-    monkeypatch.setattr("app.cli.worker.get_settings", make_test_settings)
+    monkeypatch.setattr("app.cli.run_candle_worker.get_settings", make_test_settings)
     monkeypatch.setattr(CandleWorker, "run", look_and_press_ctrl_c)
 
-    assert main(["worker"]) == EXIT_INTERRUPTED
+    assert main(["run-candle-worker"]) == EXIT_INTERRUPTED
     usual_timeout, waiting_timeout = read_timeouts
     assert usual_timeout == VALKEY_TIMEOUT_SECONDS
     assert waiting_timeout > MAX_WAIT_SECONDS

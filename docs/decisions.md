@@ -16,7 +16,7 @@ Only what is built or in a GitHub issue goes here, because this repo is public. 
 - **A coin's saved candles have no gaps of our own** (PR #53): loading only goes forwards, from the newest saved candle. Anything that saves candles must keep this, because a minute skipped once is never looked for again. Minutes that Binance itself lacks stay missing.
 - **A candle is saved at least 60 seconds after it ends** (PR #53), by Binance's clock. Binance can still change one just after its end, and a saved candle is never overwritten.
 - **Only coins with the status `TRADING` load** (PR #53). Other coins keep the candles they have.
-- **A worker saves every coin's candles once a minute**, in its own process, separate from the API (#44): `tradechamp worker`. Run one: a second only repeats its requests.
+- **A worker saves every coin's candles once a minute**, in its own process, separate from the API (#44): `tradechamp run-candle-worker`. Run one: a second only repeats its requests.
 - **The chart only gets ready coins** (#44). Ready means a coin's candles are complete up to its newest one, not that they are recent: whatever acts on prices, such as signals, must check that candle's time itself.
 - **A removed coin keeps its candles** (#44). Added back, it goes on from them, and stays hidden until it has caught up.
 - **The chart asks the API for news every 5 seconds** (#43): the coin list carries each coin's newest saved minute, and only a newer one makes the chart load candles. The worker saves candles without telling the web.
