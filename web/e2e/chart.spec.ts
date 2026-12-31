@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 
 /** The account and coin `backend/tests/e2e/reset.py` creates before each run. */
 const EMAIL = "bob@example.com";
@@ -7,6 +7,14 @@ const COIN = "BTC/USDT";
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
+const TIMEFRAME_LENGTHS_MS: Record<string, number> = {
+  "1m": MINUTE_MS,
+  "5m": 5 * MINUTE_MS,
+  "15m": 15 * MINUTE_MS,
+  "1h": 60 * MINUTE_MS,
+  "4h": 240 * MINUTE_MS,
+  "1d": DAY_MS,
+};
 const NETWORK_DELAY_MS = 300;
 /** More than two requests of 1000 candles, so the chart has to load more on the way. */
 const MINUTES_TO_DRAG_BACK = 2500;
@@ -25,6 +33,7 @@ for (const { device, screen } of [
   test.describe(() => {
     test.use(screen);
     test(`reading a coin's history on ${device}`, async ({ page }) => {
+      const binance = await pretendBinance(page);
       await page.route("**/api/chart/**", async (route) => {
         await new Promise((resolve) => setTimeout(resolve, NETWORK_DELAY_MS));
         await route.continue();
@@ -33,6 +42,17 @@ for (const { device, screen } of [
       await page.getByRole("link", { name: "Open chart" }).click();
       await expect(chartOf(page)).toHaveAttribute("aria-valuetext", /close/);
       await expect(page.getByRole("button", { name: COIN })).toBeVisible();
+
+      await test.step("the price moves live, and says so when it can't", async () => {
+        await expect.poll(() => binance.sendPrice("50000.5")).toBe(true);
+        await expect(page).toHaveTitle(/^50,000\.5/);
+
+        await binance.goDown();
+
+        await expect(page.getByText("Not live.")).toBeVisible();
+        binance.comeBack();
+        await expect(page.getByText("Not live.")).toBeHidden();
+      });
 
       await test.step("dragging back always shows older candles", async () => {
         await switchTo(page, "1m");
@@ -100,6 +120,64 @@ for (const { device, screen } of [
       });
     });
   });
+}
+
+/** So the tests never depend on the real one. Its price stays the one last sent. */
+async function pretendBinance(page: Page) {
+  let isDown = false;
+  let tradeCount = 1;
+  let connection: { socket: WebSocketRoute; candleStart: () => number } | null =
+    null;
+
+  await page.route("https://fapi.binance.com/**", (route) =>
+    route.fulfill({
+      json: [],
+      headers: { "access-control-allow-origin": "*" },
+    }),
+  );
+  await page.routeWebSocket(/fstream\.binance\.com/, async (socket) => {
+    if (isDown) {
+      await socket.close();
+      return;
+    }
+    const timeframe = socket.url().split("_").at(-1) ?? "";
+    const lengthMs = TIMEFRAME_LENGTHS_MS[timeframe] ?? MINUTE_MS;
+    const candleStart = () => Date.now() - (Date.now() % lengthMs);
+    connection = { socket, candleStart };
+    socket.onMessage((message) => {
+      const { id } = JSON.parse(String(message));
+      socket.send(JSON.stringify({ result: [], id }));
+    });
+  });
+
+  return {
+    /** False while the chart isn't connected. */
+    sendPrice(price: string): boolean {
+      if (!connection) {
+        return false;
+      }
+      tradeCount += 1;
+      const candle = {
+        t: connection.candleStart(),
+        o: price,
+        h: price,
+        l: price,
+        c: price,
+        v: "1",
+        n: tradeCount,
+      };
+      connection.socket.send(JSON.stringify({ E: Date.now(), k: candle }));
+      return true;
+    },
+    async goDown() {
+      isDown = true;
+      await connection?.socket.close();
+      connection = null;
+    },
+    comeBack() {
+      isDown = false;
+    },
+  };
 }
 
 async function logIn(page: Page) {

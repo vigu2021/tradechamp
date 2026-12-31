@@ -197,9 +197,16 @@ export class ChartCanvas {
     this.reportViewAfterFrame();
   }
 
-  /** The same candles, except that the newest `changedCount` are new or have grown. */
+  /** The same candles, except that the newest `changedCount` are new or have other values. */
   updateNewest(candles: readonly Candle[], changedCount: number): void {
-    if (changedCount > MAX_SINGLE_UPDATES) {
+    const oldNewest = this.candles.at(-1);
+    const addedCount = candles.length - this.candles.length;
+    // The library only takes a newer candle, or another version of its newest one.
+    const isAtTheEnd =
+      changedCount <= addedCount ||
+      (changedCount === addedCount + 1 &&
+        candles.at(-changedCount)?.openTime === oldNewest?.openTime);
+    if (!isAtTheEnd || changedCount > MAX_SINGLE_UPDATES) {
       this.addCandles(candles);
       return;
     }
@@ -209,7 +216,9 @@ export class ChartCanvas {
       this.candleSeries.update(barFrom(candle));
       this.volumeSeries.update(this.volumeBarFrom(candle));
     }
-    this.reportViewAfterFrame();
+    if (addedCount > 0) {
+      this.reportViewAfterFrame();
+    }
   }
 
   /** Keep only part of the candles. The ones on screen stay where they are. */

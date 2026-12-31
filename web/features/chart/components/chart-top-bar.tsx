@@ -5,7 +5,7 @@ import Link from "next/link";
 import { LogoMark } from "@/components/layout/logo-mark";
 import { TimeframeButtons } from "@/features/chart/components/timeframe-buttons";
 import type { CandleChart } from "@/features/chart/engine/candle-chart";
-import { useChartValue } from "@/features/chart/hooks";
+import { useChartValue, useNewestPrice } from "@/features/chart/hooks";
 import { formatChange, formatExactPrice } from "@/features/chart/price-format";
 import type { Instrument } from "@/features/chart/types";
 import type { Timeframe } from "@/lib/api/generated";
@@ -84,22 +84,23 @@ function LastPrice({
   instrument: Instrument;
 }) {
   const decimals = useChartValue(chart, "priceDecimals");
-  const { lastPrice, price24hAgo } = instrument;
-  if (lastPrice === null) {
+  const newestPrice = useNewestPrice(chart, instrument);
+  if (!newestPrice) {
     return null;
   }
 
-  const isUp = Number(lastPrice) >= Number(price24hAgo);
+  const { price, price24hAgo, isLive } = newestPrice;
+  const isUp = Number(price) >= Number(price24hAgo);
   return (
     <p className="ml-auto flex flex-wrap items-baseline justify-end gap-x-2 text-right leading-tight tabular-nums md:ml-0">
-      <span className="font-semibold md:text-lg">
-        {formatExactPrice(lastPrice, decimals)}
+      <span className={`font-semibold md:text-lg ${isLive ? "" : "text-soft"}`}>
+        {formatExactPrice(price, decimals)}
       </span>
       {price24hAgo !== null && (
         <span
           className={`text-sm font-medium ${isUp ? "text-target" : "text-stop"}`}
         >
-          {formatChange(Number(price24hAgo), Number(lastPrice))}{" "}
+          {formatChange(Number(price24hAgo), Number(price))}{" "}
           <span className="hidden font-normal text-soft min-[22rem]:inline">
             24h
           </span>

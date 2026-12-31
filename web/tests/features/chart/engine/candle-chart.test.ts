@@ -14,6 +14,10 @@ import {
 import type { Candle, Instrument } from "@/features/chart/types";
 import { makeQueryClient } from "@/lib/query-client";
 import { candle, openTimes } from "@/tests/features/chart/builders";
+import {
+  candlesAnswer,
+  FakeBinance,
+} from "@/tests/features/chart/fake-binance";
 import { FakeCanvas } from "@/tests/features/chart/fake-canvas";
 import { apiError } from "@/tests/support/api-error";
 import { instrument } from "@/tests/support/coins";
@@ -28,11 +32,15 @@ const newCoin = instrument({ id: 2, history: null, lastPrice: null });
 const pepe = instrument({ id: 3, lastPrice: "0.00000381" });
 const NEWEST = btc.history?.newestOpenTime ?? 0;
 const OLDEST = btc.history?.oldestOpenTime ?? 0;
+/** The blocks 1m candles are loaded in. */
+const BLOCK_MS = 1000 * MINUTE_MS;
 const AUGUST = Date.parse("2024-08-05T07:00Z");
 
 /** What the API has saved. Tests change it. */
 let saved: { newestOpenTime: number; missing: [number, number] };
 let requests: CandlesRequest[];
+let binance: FakeBinance;
+let tradeCount: number;
 let canvas: FakeCanvas;
 let chart: CandleChart;
 
@@ -40,6 +48,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   saved = { newestOpenTime: NEWEST, missing: [0, 0] };
   requests = [];
+  binance = new FakeBinance();
+  tradeCount = 1;
   answerWith(async (request) => savedCandles(request));
   chart = new CandleChart((events) => {
     canvas = new FakeCanvas(events);
@@ -50,6 +60,7 @@ beforeEach(() => {
 afterEach(() => {
   chart.destroy();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("opening", () => {
@@ -971,6 +982,292 @@ describe("reading candles", () => {
   });
 });
 
+describe("live candles", () => {
+  /** Half a minute after the newest saved one ended. */
+  const NOW = NEWEST + 1.5 * MINUTE_MS;
+
+  beforeEach(() => {
+    vi.setSystemTime(NOW);
+    binance.isUp = true;
+    binance.answerCandles = async () => {
+      const { searchParams } = binance.requests.at(-1)?.url ?? new URL("x:");
+      const timeframe = searchParams.get("interval") as ChartView["timeframe"];
+      const start = Number(searchParams.get("startTime"));
+      return candlesAnswer(
+        openTimes(timeframe, start, NOW).map((time) => candle(time, "200")),
+      );
+    };
+  });
+
+  it("connect only once the first saved candles are there", async () => {
+    const answers = holdAnswers();
+    void chart.show(viewOf());
+    await settle();
+    expect(binance.sockets).toHaveLength(0);
+
+    answers.release("1h");
+    await settle();
+
+    expect(binance.sockets).toHaveLength(1);
+    expect(chart.getSnapshot().liveStatus).toBe("live");
+  });
+
+  it("don't connect when those can't be loaded, until Try again works", async () => {
+    answerWith(failing);
+    void chart.show(viewOf());
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(chart.getSnapshot().status).toBe("failed");
+    expect(binance.sockets).toHaveLength(0);
+
+    answerWith(savedLater);
+    await chart.tryAgain();
+    await settle();
+
+    expect(binance.sockets).toHaveLength(1);
+  });
+
+  it.each(
+    TIMEFRAMES,
+  )("move the newest candle and start the next one, %s", async (timeframe) => {
+    const { lengthMs } = TIMEFRAME_RULES[timeframe];
+    const newest = startOfCandle(NOW, timeframe);
+    await open({ timeframe });
+    expect(closeAt(newest)).toBe(200);
+    expect(isUnbroken()).toBe(true);
+
+    await tick(newest, "205.5");
+    expect(closeAt(newest)).toBe(205.5);
+    expect(chart.getSnapshot()).toMatchObject({
+      candleToRead: { openTime: newest, close: 205.5 },
+      livePrice: { price: "205.5", isLive: true },
+    });
+
+    await tick(newest + lengthMs, "206");
+
+    expect(closeAt(newest)).toBe(205.5);
+    expect(canvas.edges.right).toBe(newest + lengthMs);
+    expect(isUnbroken()).toBe(true);
+  });
+
+  it("show a candle as finished before our server saved it, also after a switch", async () => {
+    // The 5-minute candle of 06:15 ended, and our server has it up to 06:17.
+    vi.setSystemTime(Date.parse("2026-12-28T06:20:10Z"));
+    const finished = Date.parse("2026-12-28T06:15Z");
+    await open({ timeframe: "15m" });
+    binance.answerCandles = async () =>
+      candlesAnswer([
+        candle(finished, "300"),
+        candle(finished + 5 * MINUTE_MS, "301"),
+      ]);
+
+    await open({ timeframe: "5m" });
+
+    expect(closeAt(finished)).toBe(300);
+    expect(closeAt(finished + 5 * MINUTE_MS)).toBe(301);
+  });
+
+  it("give way to the saved ones", async () => {
+    await open({ timeframe: "1m" });
+    expect(closeAt(NEWEST + MINUTE_MS)).toBe(200);
+
+    await refreshWith(NEWEST + MINUTE_MS);
+    await tick(NEWEST + 2 * MINUTE_MS, "207");
+
+    expect(closeAt(NEWEST + MINUTE_MS)).toBe(101.5);
+    expect(closeAt(NEWEST + 2 * MINUTE_MS)).toBe(207);
+  });
+
+  it("aren't drawn again when the saved one is the same", async () => {
+    await open({ timeframe: "1m" });
+    await tick(NEWEST + MINUTE_MS, "101.5");
+    canvas.changes.length = 0;
+
+    await refreshWith(NEWEST + MINUTE_MS);
+
+    expect(canvas.changes).toEqual([]);
+  });
+
+  it("stay while older candles load and far ones are dropped", async () => {
+    await open({ timeframe: "1m" });
+    for (let i = 0; i < 40 && !canvas.changes.includes("drop"); i++) {
+      canvas.drag(-900);
+      await settle();
+      canvas.drag(900);
+      await vi.advanceTimersByTimeAsync(REST_MS);
+      canvas.drag(-500);
+      await settle();
+    }
+
+    expect(canvas.changes).toContain("drop");
+    await press("End");
+
+    expect(closeAt(NEWEST + MINUTE_MS)).toBe(200);
+    expect(isUnbroken()).toBe(true);
+  });
+
+  it("stay when a new block starts while the newest is just off screen", async () => {
+    const blockStart = Math.ceil(NEWEST / BLOCK_MS) * BLOCK_MS;
+    saved.newestOpenTime = blockStart - MINUTE_MS;
+    vi.setSystemTime(blockStart + MINUTE_MS);
+    binance.answerCandles = async () =>
+      candlesAnswer([
+        candle(blockStart - MINUTE_MS),
+        candle(blockStart, "200"),
+      ]);
+    await open({
+      instrument: btcSavedUntil(blockStart - MINUTE_MS),
+      timeframe: "1m",
+    });
+    canvas.drag(-30);
+    await vi.advanceTimersByTimeAsync(REST_MS);
+    await tick(blockStart + MINUTE_MS, "201");
+    canvas.changes.length = 0;
+
+    await refreshWith(blockStart);
+
+    // Once, so they weren't gone for a moment.
+    expect(canvas.changes).toEqual(["update"]);
+    expect(closeAt(blockStart)).toBe(101.5);
+    expect(closeAt(blockStart + MINUTE_MS)).toBe(201);
+  });
+
+  it("wait while the chart is at an old date, and join once it is back", async () => {
+    await open({ timeframe: "1m", leftEdgeTime: AUGUST });
+    await tick(NEWEST + MINUTE_MS, "209");
+    expect(chart.getSnapshot().livePrice?.price).toBe("209");
+    expect(closeAt(NEWEST + MINUTE_MS)).toBeUndefined();
+
+    await press("End");
+
+    expect(closeAt(NEWEST + MINUTE_MS)).toBe(209);
+    expect(isUnbroken()).toBe(true);
+    expect(binance.sockets).toHaveLength(1);
+  });
+
+  it("only change the price while the canvas can't draw", async () => {
+    await open();
+    canvas.settled = () => new Promise(() => {});
+    // As if a move is under way in a hidden tab.
+    chart.handleKey("End");
+    binance.socket.sendCandle(candle(hourOf(NOW), "210"), 9);
+
+    expect(chart.getSnapshot().livePrice?.price).toBe("210");
+  });
+
+  it("don't count as a move, so the chart comes to rest while prices tick", async () => {
+    await open();
+    canvas.drag(-300);
+
+    for (let i = 0; i < 10; i++) {
+      await tick(hourOf(NOW), String(210 + i));
+      await vi.advanceTimersByTimeAsync(REST_MS / 4);
+    }
+
+    expect(chart.getSnapshot().restingLeftEdgeTime).not.toBeNull();
+  });
+
+  it("belong to one coin and timeframe", async () => {
+    await open();
+    const { socket } = binance;
+    await open({ instrument: pepe, timeframe: "1m" });
+    expect(socket.isClosed).toBe(true);
+
+    socket.sendCandle(candle(hourOf(NOW), "999"), 9);
+    await settle();
+
+    expect(chart.getSnapshot().livePrice).toMatchObject({
+      instrumentId: pepe.id,
+      price: "200",
+    });
+    expect(binance.openSockets).toHaveLength(1);
+  });
+
+  it("keep the price live for 3 seconds after a switch of timeframe", async () => {
+    await open();
+    binance.isUp = false;
+
+    await open({ timeframe: "5m" });
+    expect(chart.getSnapshot().livePrice?.isLive).toBe(true);
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(chart.getSnapshot().livePrice?.isLive).toBe(false);
+    expect(chart.getSnapshot().liveStatus).toBe("lost");
+  });
+
+  it("never show the last coin's price", async () => {
+    await open();
+    binance.isUp = false;
+
+    await open({ instrument: pepe });
+
+    expect(chart.getSnapshot().livePrice).toBeNull();
+  });
+
+  it.each([
+    ["was removed", btc, true],
+    ["stopped trading", { ...btc, isTrading: false }, false],
+  ])("stop for a coin that %s, and start again when it is back", async (_what, coin, isRemoved) => {
+    await open();
+    await tick(hourOf(NOW), "208");
+
+    await chart.refresh(coin, isRemoved);
+    expect(binance.openSockets).toHaveLength(0);
+    expect(chart.getSnapshot()).toMatchObject({
+      liveStatus: "off",
+      livePrice: { isLive: false },
+    });
+    expect(closeAt(hourOf(NOW))).toBe(208);
+
+    await chart.refresh(btc, false);
+    await settle();
+    expect(chart.getSnapshot().liveStatus).toBe("live");
+  });
+
+  it("give way to newer saved ones while the connection is lost", async () => {
+    await open({ timeframe: "1m" });
+    binance.isUp = false;
+    binance.socket.drop();
+
+    await refreshWith(NEWEST + 5 * MINUTE_MS);
+
+    expect(closeAt(NEWEST + MINUTE_MS)).toBe(101.5);
+    expect(canvas.candles.at(-1)?.openTime).toBe(NEWEST + 5 * MINUTE_MS);
+  });
+});
+
+describe("news while candles are loading", () => {
+  it("is loaded once the first picture is there", async () => {
+    const history = {
+      oldestOpenTime: NEWEST - 50 * MINUTE_MS,
+      newestOpenTime: NEWEST,
+    };
+    const youngCoin = { ...btc, history };
+    const answers = holdAnswers();
+    void chart.show(viewOf({ instrument: youngCoin, timeframe: "1m" }));
+    await settle();
+    await refreshWith(NEWEST + 2 * MINUTE_MS, history.oldestOpenTime);
+
+    answers.release("1m");
+    await settle();
+
+    expect(canvas.candles.at(-1)?.openTime).toBe(NEWEST + 2 * MINUTE_MS);
+  });
+
+  it("is loaded once the newer candles are there", async () => {
+    await open({ timeframe: "1m", leftEdgeTime: NEWEST - 2500 * MINUTE_MS });
+    expect(isHoldingNewest()).toBe(false);
+    const answers = holdAnswers();
+    canvas.drag(900);
+    await settle();
+    await refreshWith(NEWEST + 2 * MINUTE_MS);
+
+    answers.release("1m");
+    await settle();
+
+    expect(canvas.candles.at(-1)?.openTime).toBe(NEWEST + 2 * MINUTE_MS);
+  });
+});
+
 function viewOf(changes: Partial<ChartView> = {}): ChartView {
   return { instrument: btc, timeframe: "1h", leftEdgeTime: null, ...changes };
 }
@@ -981,13 +1278,26 @@ async function open(changes: Partial<ChartView> = {}): Promise<void> {
   await settle();
 }
 
-async function refreshWith(newestOpenTime: number): Promise<void> {
+async function refreshWith(
+  newestOpenTime: number,
+  oldestOpenTime = OLDEST,
+): Promise<void> {
   saved.newestOpenTime = newestOpenTime;
-  const refreshed: Instrument = {
-    ...btc,
-    history: { oldestOpenTime: OLDEST, newestOpenTime },
-  };
-  await chart.refresh(refreshed);
+  await chart.refresh(
+    { ...btc, history: { oldestOpenTime, newestOpenTime } },
+    false,
+  );
+  await settle();
+}
+
+function btcSavedUntil(newestOpenTime: number): Instrument {
+  return { ...btc, history: { oldestOpenTime: OLDEST, newestOpenTime } };
+}
+
+/** Binance sends a newer version of this candle. */
+async function tick(openTime: number, close: string): Promise<void> {
+  tradeCount += 1;
+  binance.socket.sendCandle(candle(openTime, close), tradeCount);
   await settle();
 }
 
@@ -1058,6 +1368,11 @@ function startOfCandle(time: number, timeframe: ChartView["timeframe"]) {
 }
 
 const hourOf = (time: number) => startOfCandle(time, "1h");
+
+const isHoldingNewest = () => canvas.candles.at(-1)?.openTime === NEWEST;
+
+const closeAt = (time: number) =>
+  canvas.candles.find(({ openTime }) => openTime === time)?.close;
 
 const candlesBefore = (time: number) =>
   canvas.candles.filter(({ openTime }) => openTime < time).length;

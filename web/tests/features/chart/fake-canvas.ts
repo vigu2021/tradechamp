@@ -74,7 +74,10 @@ export class FakeCanvas implements CandleCanvas {
     this.changes.push("update");
     const newCount = candles.length - this.candles.length;
     this.candles = candles;
-    this.shift(this.rules?.isFollowingNewest ? newCount : 0);
+    // Like the real one, it doesn't report a view when only values changed.
+    if (newCount !== 0) {
+      this.shift(this.rules?.isFollowingNewest ? newCount : 0);
+    }
   }
 
   dropCandles(candles: readonly Candle[], droppedAtStartCount: number): void {

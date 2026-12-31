@@ -1,4 +1,4 @@
-import type { IChartApiBase } from "lightweight-charts";
+import type { IChartApiBase, ISeriesApi } from "lightweight-charts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listCandles } from "@/features/chart/api";
@@ -12,6 +12,10 @@ import { MINUTE_MS, TIMEFRAME_RULES } from "@/features/chart/timeframes";
 import type { Instrument } from "@/features/chart/types";
 import { makeQueryClient } from "@/lib/query-client";
 import { candle, openTimes } from "@/tests/features/chart/builders";
+import {
+  candlesAnswer,
+  FakeBinance,
+} from "@/tests/features/chart/fake-binance";
 import {
   closeScreen,
   nextFrames,
@@ -33,6 +37,7 @@ const NEWEST_DAY = NEWEST - (NEWEST % DAY);
 const MARCH = Date.parse("2025-03-10T07:35Z");
 
 let screen: Screen;
+let binance: FakeBinance;
 let canvas: ChartCanvas;
 let chart: CandleChart;
 let newestSaved: number;
@@ -43,6 +48,7 @@ let expensiveFrom: number;
 
 beforeEach(async () => {
   screen = openScreen();
+  binance = new FakeBinance();
   newestSaved = NEWEST;
   missing = [0, 0];
   preciseFrom = 0;
@@ -180,10 +186,13 @@ it("keeps the place after a turn of the wheel that moved nothing", async () => {
 
   newestSaved = NEWEST + MINUTE_MS;
   await drawn(
-    chart.refresh({
-      ...roundCoin,
-      history: { oldestOpenTime: oldestSaved, newestOpenTime: newestSaved },
-    }),
+    chart.refresh(
+      {
+        ...roundCoin,
+        history: { oldestOpenTime: oldestSaved, newestOpenTime: newestSaved },
+      },
+      false,
+    ),
   );
 
   expect(canvas.width).toBeLessThan(width);
@@ -297,7 +306,7 @@ describe("new candles", () => {
     const blockEnd = Math.ceil(MARCH / (1000 * HOUR)) * 1000 * HOUR;
     vi.mocked(listCandles).mockClear();
 
-    const refreshed = chart.refresh(grown);
+    const refreshed = chart.refresh(grown, false);
     const shown = chart.show(
       viewOf({
         instrument: grown,
@@ -397,6 +406,63 @@ function viewOf(changes: Partial<ChartView>): ChartView {
   return { instrument: btc, timeframe: "1h", leftEdgeTime: null, ...changes };
 }
 
+describe("live candles", () => {
+  const openLive = async () => {
+    binance.isUp = true;
+    binance.answerCandles = async () =>
+      candlesAnswer(
+        [0, 1, 2].map((i) => candle(NEWEST + i * MINUTE_MS, `4920${i}`)),
+      );
+    await open({ timeframe: "1m" });
+  };
+
+  it("give way to a saved one that isn't the newest", async () => {
+    await openLive();
+    const from = canvas.visibleRange?.from;
+    expect(drawnCloses().slice(-3)).toEqual([48345.26, 49201, 49202]);
+
+    await saveUntil(NEWEST + MINUTE_MS);
+
+    expect(drawnCloses().slice(-3)).toEqual([48345.26, 48345.26, 49202]);
+    expect(canvas.visibleRange?.from).toBeCloseTo(from ?? 0);
+  });
+
+  it("go on with the next one, and the chart follows", async () => {
+    await openLive();
+    const from = canvas.visibleRange?.from ?? 0;
+
+    binance.socket.sendCandle(candle(NEWEST + 2 * MINUTE_MS, "49300"), 2);
+    binance.socket.sendCandle(candle(NEWEST + 3 * MINUTE_MS, "49301"), 1);
+    await nextFrames();
+
+    expect(drawnCloses().slice(-3)).toEqual([49201, 49300, 49301]);
+    expect(canvas.visibleRange?.from).toBeCloseTo(from + 1);
+  });
+
+  it("let a scroll finish on a slow phone while prices tick", async () => {
+    await openLive();
+    useSlowFrames();
+    scrollSideways();
+
+    for (let i = 0; i < 20; i++) {
+      binance.socket.sendCandle(
+        candle(NEWEST + 2 * MINUTE_MS, String(49300 + i)),
+        2 + i,
+      );
+      await vi.advanceTimersByTimeAsync(100);
+    }
+
+    expect(chart.getSnapshot().restingLeftEdgeTime).not.toBeNull();
+    expect(drawnCloses().at(-1)).toBe(49319);
+  });
+});
+
+/** What the library really holds. */
+function drawnCloses(): number[] {
+  const series: ISeriesApi<"Candlestick"> = Reflect.get(canvas, "candleSeries");
+  return series.data().map((bar) => ("close" in bar ? bar.close : 0));
+}
+
 async function open(changes: Partial<ChartView>): Promise<void> {
   await drawn(chart.show(viewOf(changes)));
 }
@@ -457,6 +523,6 @@ async function saveUntil(newestOpenTime: number): Promise<void> {
     ...btc,
     history: { oldestOpenTime: oldestSaved, newestOpenTime },
   };
-  const refreshed = chart.refresh(grown);
+  const refreshed = chart.refresh(grown, false);
   await drawn(refreshed);
 }

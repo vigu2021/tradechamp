@@ -21,10 +21,11 @@ Only what is built or in a GitHub issue goes here, because this repo is public. 
 - **The worker finds new coins by reading Postgres once a minute** (#72), so an added coin starts within about a minute. There was also a message through Valkey, which only made that start sooner: not worth a second path that has to be tested too.
 - **The chart only gets ready coins** (#44). Ready means a coin's candles are complete up to its newest one, not that they are recent: whatever acts on prices, such as signals, must check that candle's time itself.
 - **A removed coin keeps its candles** (#44). Added back, it goes on from them, and stays hidden until it has caught up.
-- **The chart asks the API for news every 5 seconds** (#43): the coin list carries each coin's newest saved minute, and only a newer one makes the chart load candles. The worker saves candles without telling the web.
+- **The chart asks the API for news every minute** (#43, #45): the coin list carries each coin's newest saved minute, and only a newer one makes the chart load candles. The worker saves candles without telling the web.
 - **The web loads history in fixed blocks counted from 1970** (#43): 1000 candles, 300 for 1d. A block is final once its last minute, or a later one, is saved, and never changes after that, so the web uses it again for as long as it remembers it: until a reload, or 5 minutes after it was loaded. This leans on the two rules above: no gaps of our own, and a saved candle never changes. A live price may be drawn, but must never count as saved.
 - **Times show in the viewer's local time, candles stay on UTC** (#43). Daily candles are UTC days and show only their date.
 
 ## Web
 
-- **The browser only talks to the web app,** which passes `/api/...` on to the backend (#28). The login cookie then belongs to one site, and CORS isn't needed.
+- **The browser only talks to the web app,** which passes `/api/...` on to the backend (#28). The login cookie then belongs to one site, and CORS isn't needed. Except for live prices, which the chart gets from Binance itself: public data, never saved (#45).
+- **The live price is only for looking at** (#45): signals and backtests read saved candles, and portfolios will need a price source of their own.

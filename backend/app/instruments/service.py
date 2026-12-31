@@ -64,7 +64,7 @@ async def list_watchlist(database_session: AsyncSession, valkey_client: Redis, *
             quote_asset=instrument.quote_asset,
             market=instrument.market,
             is_ready=instrument.is_ready,
-            is_trading=instrument.load_problem is not LoadProblem.NOT_TRADING,
+            is_trading=instrument.is_trading,
             oldest_open_time=instrument.oldest_open_time,
             newest_open_time=instrument.newest_open_time,
             status=_watch_status(instrument, worker_is_running=worker_is_running, now=now),

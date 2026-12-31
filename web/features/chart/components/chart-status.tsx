@@ -33,6 +33,7 @@ export function ChartStatus({
   const chartError = useChartValue(chart, "chartError");
   const isLoadingMoreFailed = useChartValue(chart, "isLoadingMoreFailed");
   const isUpdatingFailed = useChartValue(chart, "isUpdatingFailed");
+  const liveStatus = useChartValue(chart, "liveStatus");
   const isOldestVisible = useChartValue(chart, "isOldestVisible");
   const tryAgain = () => void chart?.tryAgain();
 
@@ -56,6 +57,13 @@ export function ChartStatus({
   }
 
   const { oldestOpenTime } = instrument.history;
+  const liveNote = liveNoteFor({
+    isRemoved,
+    isTrading: instrument.isTrading,
+    isLive: liveStatus === "live",
+    isLost: liveStatus === "lost",
+    isServerFailing: isListFailing || isUpdatingFailed,
+  });
   return (
     <>
       {/* The delay keeps a quick switch from flashing. */}
@@ -68,8 +76,7 @@ export function ChartStatus({
         {isOldestVisible && (
           <Note>History starts {formatDay(oldestOpenTime, timeframe)}</Note>
         )}
-        {isRemoved && <Note>This coin is no longer updated.</Note>}
-        {(isListFailing || isUpdatingFailed) && <Note>Not updating.</Note>}
+        {liveNote && <Note>{liveNote}</Note>}
         {isLoadingMoreFailed && (
           <Note>
             Couldn't load more candles.
@@ -79,6 +86,31 @@ export function ChartStatus({
       </output>
     </>
   );
+}
+
+type LiveNoteFacts = {
+  isRemoved: boolean;
+  isTrading: boolean;
+  isLive: boolean;
+  isLost: boolean;
+  isServerFailing: boolean;
+};
+
+/** Why the price doesn't move, or null while it does, or is about to. */
+function liveNoteFor(facts: LiveNoteFacts): string | null {
+  if (facts.isRemoved) {
+    return "This coin is no longer updated.";
+  }
+  if (!facts.isTrading) {
+    return "Not trading on Binance.";
+  }
+  if (facts.isLive) {
+    return null;
+  }
+  if (facts.isServerFailing) {
+    return "Not updating.";
+  }
+  return facts.isLost ? "Not live. Reconnecting..." : null;
 }
 
 function Note({ children }: { children: ReactNode }) {

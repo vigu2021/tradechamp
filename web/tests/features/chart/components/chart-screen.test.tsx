@@ -14,6 +14,10 @@ import { MINUTE_MS, TIMEFRAME_RULES } from "@/features/chart/timeframes";
 import type { Instrument } from "@/features/chart/types";
 import { API_UNAVAILABLE_MESSAGE } from "@/lib/api/error-messages";
 import { candle, openTimes } from "@/tests/features/chart/builders";
+import {
+  candlesAnswer,
+  FakeBinance,
+} from "@/tests/features/chart/fake-binance";
 import { apiError } from "@/tests/support/api-error";
 import { instrument } from "@/tests/support/coins";
 import { renderWithQueryClient } from "@/tests/support/render-with-query-client";
@@ -39,7 +43,7 @@ vi.mock("next/navigation", () => ({
 
 const NOW = Date.parse("2026-12-28T06:18:30Z");
 const HOUR = 60 * MINUTE_MS;
-const REFRESH_MS = 5000;
+const REFRESH_MS = 60_000;
 const REST_MS = 200;
 const btc = instrument();
 const eth = instrument({
@@ -52,11 +56,13 @@ const eth = instrument({
 /** Next.js can take a while to report a changed address. */
 let addressDelayMs: number;
 let reportedAddress: string;
+let binance: FakeBinance;
 
 beforeEach(() => {
   addressDelayMs = 0;
   vi.useFakeTimers({ now: NOW });
   vi.stubEnv("TZ", "UTC");
+  binance = new FakeBinance();
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
   HTMLDialogElement.prototype.showModal = function showModal() {
     this.open = true;
@@ -146,8 +152,8 @@ describe("what it says", () => {
     await wait(4000);
     const tryAgain = screen.getByRole("button", { name: "Try again" });
 
-    for (let i = 0; i < 12; i++) {
-      await wait(1000);
+    for (let i = 0; i < 14; i++) {
+      await wait(5000);
       expect(screen.getByRole("button", { name: "Try again" })).toBe(tryAgain);
     }
   });
@@ -244,6 +250,110 @@ describe("what it says", () => {
     expect(screen.getByText("We no longer have this coin.")).toBeTruthy();
     expect(screen.queryByText(/No candles yet/)).toBeNull();
   });
+});
+
+describe("the live price", () => {
+  const NEWEST_HOUR = NOW - (NOW % HOUR);
+
+  beforeEach(() => {
+    binance.isUp = true;
+    binance.answerCandles = async () =>
+      candlesAnswer([candle(NEWEST_HOUR, "49000")]);
+  });
+
+  it("moves on the page, in the readout and in the browser tab", async () => {
+    await openPage("/chart");
+
+    await tick("50500.5");
+
+    const price = priceOnTop("50,500.50");
+    expect(price.className).not.toContain("text-soft");
+    expect(screen.getByText("+1.00%")).toBeTruthy();
+    expect(document.title).toBe("50,500.50 BTC/USDT");
+    expect(readValues()).toContain("close 50,500.50");
+    expect(screen.queryByText(/Not live/)).toBeNull();
+  });
+
+  it("goes grey with a note when the connection is lost, until it is back", async () => {
+    await openPage("/chart");
+    await tick("50500.5");
+    binance.isUp = false;
+
+    act(() => binance.socket.drop());
+    expect(priceOnTop("50,500.50").className).toContain("text-soft");
+    expect(screen.getByText("Not live. Reconnecting...")).toBeTruthy();
+    binance.isUp = true;
+    await wait(11_000);
+    await tick("50600", 3);
+
+    expect(priceOnTop("50,600.00").className).not.toContain("text-soft");
+    expect(screen.queryByText(/Not live/)).toBeNull();
+  });
+
+  it("falls back to our server's once that is newer", async () => {
+    await openPage("/chart");
+    await tick("50500.5");
+    binance.isUp = false;
+    act(() => binance.socket.drop());
+    const newerCoin = {
+      ...coinSavedUntil(NOW + MINUTE_MS),
+      lastPrice: "50700.25",
+    };
+    vi.mocked(listInstruments).mockImplementation(async () => [newerCoin]);
+
+    await wait(REFRESH_MS);
+
+    expect(priceOnTop("50,700.25").className).toContain("text-soft");
+  });
+
+  it("says nothing of our server failing while Binance goes on", async () => {
+    await openPage("/chart");
+    vi.mocked(listInstruments).mockRejectedValue(
+      apiError(500, "internal_error"),
+    );
+
+    await wait(REFRESH_MS + 10_000);
+
+    expect(screen.queryByText("Not updating.")).toBeNull();
+  });
+
+  it("isn't live for a coin that stopped trading", async () => {
+    await openPage("/chart", [{ ...btc, isTrading: false }]);
+
+    expect(screen.getByText("Not trading on Binance.")).toBeTruthy();
+    expect(priceOnTop("48,345.26").className).toContain("text-soft");
+    expect(binance.sockets).toHaveLength(0);
+  });
+
+  it("stops for a coin that is removed", async () => {
+    await openPage("/chart?coin=BTCUSDT&market=perp");
+    vi.mocked(listInstruments).mockImplementation(async () => [eth]);
+
+    await wait(REFRESH_MS);
+
+    expect(binance.openSockets).toHaveLength(0);
+    expect(screen.getByText("This coin is no longer updated.")).toBeTruthy();
+  });
+
+  it("has no 24h change when our newest candle is over an hour old", async () => {
+    await openPage("/chart", [coinSavedUntil(NOW - 2 * HOUR)]);
+
+    await tick("50500.5");
+
+    expect(priceOnTop("50,500.50")).toBeTruthy();
+    expect(screen.queryByText("24h")).toBeNull();
+  });
+
+  async function tick(close: string, tradeCount = 2): Promise<void> {
+    act(() =>
+      binance.socket.sendCandle(candle(NEWEST_HOUR, close), tradeCount),
+    );
+    await wait(0);
+  }
+
+  function priceOnTop(price: string): HTMLElement {
+    return within(screen.getByRole("banner")).getByText(price);
+  }
 });
 
 describe("using it", () => {

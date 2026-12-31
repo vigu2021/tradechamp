@@ -21,6 +21,7 @@ import {
   useCandleChart,
   useChartAddress,
   useChartValue,
+  useNewestPrice,
 } from "@/features/chart/hooks";
 import { formatExactPrice } from "@/features/chart/price-format";
 import { TIMEFRAMES } from "@/features/chart/timeframes";
@@ -89,7 +90,10 @@ export function OpenChart({
     );
   }
 
-  useEffect(() => void chart?.refresh(instrument), [chart, instrument]);
+  useEffect(
+    () => void chart?.refresh(instrument, isRemoved),
+    [chart, instrument, isRemoved],
+  );
 
   const handleKey = useEffectEvent((event: KeyboardEvent) => {
     if (isResetShortcut(event) && !openDialog) {
@@ -120,13 +124,13 @@ export function OpenChart({
     return () => window.removeEventListener("keydown", listener);
   }, []);
 
-  const { lastPrice } = instrument;
+  const price = useNewestPrice(chart, instrument)?.price;
   const tradingPair = formatTradingPair(instrument);
   useEffect(() => {
-    const price =
-      lastPrice === null ? "" : formatExactPrice(lastPrice, priceDecimals);
-    document.title = `${price} ${tradingPair}`.trim();
-  }, [lastPrice, priceDecimals, tradingPair]);
+    document.title = price
+      ? `${formatExactPrice(price, priceDecimals)} ${tradingPair}`
+      : tradingPair;
+  }, [price, priceDecimals, tradingPair]);
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden">

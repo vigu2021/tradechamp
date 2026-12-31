@@ -23,6 +23,7 @@ it("listInstruments reads each coin", async () => {
     base_asset: "SOL",
     quote_asset: "USDT",
     market: "perp",
+    is_trading: false,
     oldest_open_time: "2026-12-01T00:00:00Z",
     newest_open_time: "2026-12-01T00:01:00Z",
     last_price: "101.5",
@@ -33,6 +34,7 @@ it("listInstruments reads each coin", async () => {
   await expect(listInstruments(signal)).resolves.toEqual([
     {
       id: 7,
+      isTrading: false,
       symbol: "SOLUSDT",
       baseAsset: "SOL",
       quoteAsset: "USDT",

@@ -23,13 +23,19 @@ import {
   EMPTY_SNAPSHOT,
 } from "@/features/chart/engine/candle-chart";
 import { ChartCanvas } from "@/features/chart/engine/chart-canvas";
+import { MINUTE_MS } from "@/features/chart/timeframes";
+import type { Instrument } from "@/features/chart/types";
 import { CHART_COINS_KEY } from "@/lib/coins";
 
 const subscribeToNothing = () => () => {};
 
-const REFRESH_MS = 5000;
+const REFRESH_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
 
-/** The coins, asked for again every 5 seconds: a newer `history` is how the chart knows there are new candles. */
+/**
+ * The coins, asked for again every minute: a newer `history` is how the chart knows that live candles were saved. Also
+ * how it notices an added or removed coin, and that the login ended.
+ */
 export function useInstruments() {
   return useQuery({
     queryKey: CHART_COINS_KEY,
@@ -151,6 +157,33 @@ export function useChartValue<Key extends keyof ChartSnapshot>(
     getValue,
     getValue,
   );
+}
+
+/** The coin's last known price, wherever the chart is, or null for a coin without candles. */
+export function useNewestPrice(
+  chart: CandleChart | null,
+  { id, history, lastPrice, price24hAgo }: Instrument,
+): { price: string; price24hAgo: string | null; isLive: boolean } | null {
+  const livePrice = useChartValue(chart, "livePrice");
+  if (history === null || lastPrice === null) {
+    return null;
+  }
+
+  const savedUntil = history.newestOpenTime + MINUTE_MS;
+  const isLiveNewest =
+    livePrice?.instrumentId === id &&
+    (livePrice.isLive || livePrice.knownUntil >= savedUntil);
+  if (!isLiveNewest) {
+    return { price: lastPrice, price24hAgo, isLive: false };
+  }
+
+  // `price24hAgo` is a day before our newest saved candle. If that one is old, it isn't 24 hours before the live price.
+  const isDayBefore = livePrice.knownUntil - savedUntil <= HOUR_MS;
+  return {
+    price: livePrice.price,
+    price24hAgo: isDayBefore ? price24hAgo : null,
+    isLive: livePrice.isLive,
+  };
 }
 
 /**

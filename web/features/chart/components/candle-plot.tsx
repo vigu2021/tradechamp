@@ -40,9 +40,10 @@ export function CandlePlot({
     history?.oldestOpenTime ?? 0,
     drawnTimeframe,
   );
-  const newestCandleTime = candleStart(
-    history?.newestOpenTime ?? 0,
-    drawnTimeframe,
+  // The live candle can be newer than anything saved.
+  const newestCandleTime = Math.max(
+    candleStart(history?.newestOpenTime ?? 0, drawnTimeframe),
+    candle?.openTime ?? 0,
   );
 
   function openMenu(event: MouseEvent<HTMLDivElement>) {

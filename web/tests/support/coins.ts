@@ -3,6 +3,7 @@ import type { Instrument } from "@/features/chart/types";
 export function instrument(changes: Partial<Instrument> = {}): Instrument {
   return {
     id: 1,
+    isTrading: true,
     symbol: "BTCUSDT",
     baseAsset: "BTC",
     quoteAsset: "USDT",
