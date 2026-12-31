@@ -1,6 +1,6 @@
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from types import TracebackType
+from types import SimpleNamespace, TracebackType
 from typing import Final, override
 
 import anyio
@@ -14,14 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionm
 from app.candles.models import Candle
 from app.candles.service import save_candles
 from app.candles.types import MINUTE_LENGTH
-from app.core.config import Settings
-from app.core.db import create_database_engine, create_database_session_factory
+from app.core.db import create_database_session_factory, open_database_engine
 from app.core.time import UtcDateTime, to_utc
 from app.core.valkey import create_valkey_client
 from app.instruments.crud import insert_or_reactivate_instrument_unless_active, select_active_instrument_summaries, update_load_problem
 from app.instruments.jobs import CandleWorker, _seconds_until_next_update
 from app.instruments.models import Instrument, LoadProblem, Market
-from app.instruments.worker_signals import MAX_WAIT_SECONDS, announce_added_instrument, worker_is_running
+from app.instruments.worker_signals import worker_is_running
 from tests.support.fake_binance import FakeBinance, milliseconds
 from tests.support.helpers import UNREACHABLE_DATABASE_URL, UNREACHABLE_VALKEY_URL
 from tests.support.instruments import add_usdt_instrument
@@ -73,19 +72,10 @@ def turn_taking_session_factory(database_connection: AsyncConnection) -> async_s
 
 
 @pytest.fixture
-async def waiting_valkey_client(settings: Settings) -> AsyncIterator[Redis]:
-    async with create_valkey_client(settings.valkey_url, read_timeout_seconds=MAX_WAIT_SECONDS + 10) as waiting_client:
-        yield waiting_client
-
-
-@pytest.fixture
 def worker(
-    turn_taking_session_factory: async_sessionmaker[AsyncSession],
-    binance_http_client: httpx2.AsyncClient,
-    valkey_client: Redis,
-    waiting_valkey_client: Redis,
+    turn_taking_session_factory: async_sessionmaker[AsyncSession], binance_http_client: httpx2.AsyncClient, valkey_client: Redis
 ) -> CandleWorker:
-    return CandleWorker(turn_taking_session_factory, binance_http_client, valkey_client, waiting_valkey_client)
+    return CandleWorker(turn_taking_session_factory, binance_http_client, valkey_client)
 
 
 @pytest.fixture
@@ -104,11 +94,10 @@ async def test_a_first_load_saves_everything_and_makes_the_instrument_ready(
     assert await _is_ready_and_problem(database_session, new_instrument) == (True, None)
 
 
-async def test_a_first_load_starts_five_years_before_binances_time(
-    fake_binance: FakeBinance, worker: CandleWorker, new_instrument: Instrument
-) -> None:
+@pytest.mark.usefixtures("new_instrument")
+async def test_a_first_load_starts_five_years_before_binances_time(fake_binance: FakeBinance, worker: CandleWorker) -> None:
     """Counted as 5 times 365 days."""
-    await worker.update_instrument(new_instrument.id)
+    await worker.update_all_instruments()
 
     five_years_earlier = to_utc(datetime(2018, 3, 25, 14, 19, tzinfo=UTC))
     assert _start_times(fake_binance)[0] == milliseconds(five_years_earlier)
@@ -170,7 +159,7 @@ async def test_an_instrument_that_is_up_to_date_asks_for_no_candles(
 
     await worker.update_all_instruments()
 
-    assert [request.url.path.rsplit("/")[-1] for request in fake_binance.requests] == ["exchangeInfo", "time"]
+    assert _endpoints(fake_binance) == ["exchangeInfo", "time"]
 
 
 async def test_minutes_that_finish_during_a_long_load_are_saved_before_it_is_ready(
@@ -187,6 +176,23 @@ async def test_minutes_that_finish_during_a_long_load_are_saved_before_it_is_rea
 
     assert await _saved_open_times(database_session, new_instrument) == _open_times(fake_binance)
     assert await _is_ready_and_problem(database_session, new_instrument) == (True, None)
+    # The time is only asked for again at the end, and only after a long load.
+    assert _endpoints(fake_binance) == ["exchangeInfo", "time", "klines", "klines", "klines", "klines", "time", "klines"]
+
+
+async def test_a_load_of_exactly_one_page_counts_as_long(
+    database_session: AsyncSession, fake_binance: FakeBinance, worker: CandleWorker, new_instrument: Instrument
+) -> None:
+    fake_binance.now = FIRST_OPEN_TIME + (PAGE_SIZE + 1) * MINUTE_LENGTH
+
+    def let_two_minutes_pass() -> None:
+        fake_binance.now += 2 * MINUTE_LENGTH
+
+    fake_binance.before_answering = _at_candle_request(fake_binance, 1, let_two_minutes_pass)
+
+    await worker.update_all_instruments()
+
+    assert await _saved_open_times(database_session, new_instrument) == _open_times(fake_binance)[: PAGE_SIZE + 2]
 
 
 async def test_a_minute_that_ends_during_a_page_waits_for_the_next_update(
@@ -229,6 +235,25 @@ async def test_a_gap_at_binance_right_now_does_not_keep_an_instrument_from_being
     await worker.update_all_instruments()
 
     assert await _is_ready_and_problem(database_session, new_instrument) == (True, None)
+
+
+async def test_after_a_gap_at_the_end_of_a_load_the_next_update_gets_the_rest(
+    database_session: AsyncSession, fake_binance: FakeBinance, worker: CandleWorker, new_instrument: Instrument
+) -> None:
+    """The gap ends while the third page, which is empty, is on its way."""
+    fake_binance.now = IN_BINANCES_GAP
+
+    def let_the_gap_end() -> None:
+        fake_binance.now = AT_THE_RECORDED_END
+
+    fake_binance.before_answering = _at_candle_request(fake_binance, 3, let_the_gap_end)
+
+    await worker.update_all_instruments()
+    assert await _saved_open_times(database_session, new_instrument) == _open_times(fake_binance)[:20]
+    assert await _is_ready_and_problem(database_session, new_instrument) == (True, None)
+
+    await worker.update_all_instruments()
+    assert await _saved_open_times(database_session, new_instrument) == _open_times(fake_binance)
 
 
 @pytest.mark.parametrize("base_asset", ["NOPE", "FTT"], ids=["unknown", "stopped"])
@@ -296,8 +321,9 @@ async def test_a_problem_is_cleared_also_when_no_candle_was_missing(
     assert await _is_ready_and_problem(database_session, new_instrument) == (True, None)
 
 
+@pytest.mark.usefixtures("new_instrument")
 async def test_no_transaction_is_open_during_a_request(
-    database_connection: AsyncConnection, fake_binance: FakeBinance, worker: CandleWorker, new_instrument: Instrument
+    database_connection: AsyncConnection, fake_binance: FakeBinance, worker: CandleWorker
 ) -> None:
     """A session of the test's factory opens a savepoint, so an open one shows as a nested transaction."""
     was_open_during_request = []
@@ -307,7 +333,7 @@ async def test_no_transaction_is_open_during_a_request(
 
     fake_binance.before_answering = look_for_a_transaction
 
-    await worker.update_instrument(new_instrument.id)
+    await worker.update_all_instruments()
 
     assert was_open_during_request
     assert not any(was_open_during_request)
@@ -348,27 +374,25 @@ async def test_removing_and_adding_during_a_load_still_ends_complete(
     assert await _is_ready_and_problem(database_session, new_instrument) == (True, None)
 
 
-async def test_an_event_for_a_removed_instrument_starts_nothing(
+async def test_a_removed_instrument_gets_no_update(
     database_session: AsyncSession, fake_binance: FakeBinance, worker: CandleWorker, new_instrument: Instrument
 ) -> None:
     new_instrument.is_active = False
     await database_session.commit()
 
-    await worker.update_instrument(new_instrument.id)
+    await worker.update_all_instruments()
 
     assert fake_binance.requests == []
 
 
-async def test_an_instrument_that_is_already_loading_is_not_started_again(
-    fake_binance: FakeBinance, worker: CandleWorker, new_instrument: Instrument
-) -> None:
+@pytest.mark.usefixtures("new_instrument")
+async def test_an_instrument_that_is_already_loading_is_not_started_again(fake_binance: FakeBinance, worker: CandleWorker) -> None:
     request_counts: list[int] = []
 
     async def update_again() -> None:
         # Compared after the load, since the worker would log a failure in here and go on.
         request_counts.append(len(fake_binance.requests))
         await worker.update_all_instruments()
-        await worker.update_instrument(new_instrument.id)
         request_counts.append(len(fake_binance.requests))
 
     fake_binance.before_answering = _at_candle_request(fake_binance, 2, update_again)
@@ -400,7 +424,7 @@ async def test_two_updates_at_the_same_moment_load_an_instrument_once(
     with anyio.fail_after(5):
         async with anyio.create_task_group() as task_group:
             task_group.start_soon(worker.update_all_instruments)
-            task_group.start_soon(worker.update_instrument, new_instrument.id)
+            task_group.start_soon(worker.update_all_instruments)
 
     assert await _saved_open_times(database_session, new_instrument) == _open_times(fake_binance)
     assert len(_start_times(fake_binance)) == len(set(_start_times(fake_binance)))
@@ -497,28 +521,28 @@ async def test_a_failing_market_does_not_hide_that_an_instrument_stopped_trading
     assert await _is_ready_and_problem(database_session, stopped_instrument) == (False, LoadProblem.NOT_TRADING)
 
 
-async def test_an_event_starts_its_instrument_while_another_is_still_loading(
+async def test_an_added_instrument_starts_after_the_next_minute_while_another_is_still_loading(
     fake_binance: FakeBinance,
     worker: CandleWorker,
-    valkey_client: Redis,
     turn_taking_session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
     new_instrument: Instrument,
 ) -> None:
-    async def never_answer_for_the_first_two(request: httpx2.Request) -> None:
-        if request.url.params.get("symbol") in {new_instrument.symbol, "ETHUSDT"}:
-            await anyio.sleep_forever()
+    next_minute, minute_that_never_comes = anyio.Event(), anyio.Event()
+    minutes = iter([next_minute, minute_that_never_comes])
 
-    fake_binance.before_answering = never_answer_for_the_first_two
+    async def wait_for_the_next_minute(_seconds: float) -> None:
+        await next(minutes).wait()
+
+    monkeypatch.setattr("app.instruments.jobs.sleep", wait_for_the_next_minute)
+    fake_binance.before_answering = _hold_back_candles_of(new_instrument, until=anyio.Event())
 
     async with anyio.create_task_group() as task_group:
         task_group.start_soon(worker.run)
         await _wait_until(lambda: len(fake_binance.candle_requests()) == 1)
         async with turn_taking_session_factory() as database_session:
-            stuck_instrument = await add_usdt_instrument(database_session, "ETH", Market.PERP, is_ready=False)
             added_instrument = await add_usdt_instrument(database_session, "TSLA", Market.PERP, is_ready=False)
-        await announce_added_instrument(valkey_client, stuck_instrument.id)
-        await _wait_until(lambda: len(fake_binance.candle_requests()) == 2)
-        await announce_added_instrument(valkey_client, added_instrument.id)
+        next_minute.set()
 
         await _wait_until_caught_up(turn_taking_session_factory, added_instrument)
         task_group.cancel_scope.cancel()
@@ -528,6 +552,13 @@ async def test_it_updates_everything_at_the_start_and_after_every_minute(
     worker: CandleWorker, valkey_client: Redis, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Also while an earlier update is still busy."""
+    clock = iter(
+        [
+            datetime(2026, 12, 1, 14, 20, 45, tzinfo=UTC),
+            datetime(2026, 12, 1, 14, 21, 2, tzinfo=UTC),
+            datetime(2026, 12, 1, 14, 22, 2, tzinfo=UTC),
+        ]
+    )
     waits: list[float] = []
     updates: list[str] = []
 
@@ -542,6 +573,7 @@ async def test_it_updates_everything_at_the_start_and_after_every_minute(
 
     monkeypatch.setattr(worker, "update_all_instruments", start_an_endless_update)
     monkeypatch.setattr("app.instruments.jobs.sleep", let_two_minutes_pass)
+    monkeypatch.setattr("app.instruments.jobs.datetime", SimpleNamespace(now=lambda _time_zone: next(clock)))
 
     async with anyio.create_task_group() as task_group:
         task_group.start_soon(worker.run)
@@ -550,6 +582,7 @@ async def test_it_updates_everything_at_the_start_and_after_every_minute(
         task_group.cancel_scope.cancel()
 
     assert len(updates) == 3
+    assert waits == [17, 60, 60]
     assert await worker_is_running(valkey_client)
 
 
@@ -574,25 +607,29 @@ async def test_it_goes_on_without_valkey(
         fake_binance.open_http_client() as http_client,
         anyio.create_task_group() as task_group,
     ):
-        worker = CandleWorker(turn_taking_session_factory, http_client, unreachable_client, unreachable_client)
+        worker = CandleWorker(turn_taking_session_factory, http_client, unreachable_client)
         task_group.start_soon(worker.run)
         await _wait_until_caught_up(turn_taking_session_factory, new_instrument)
         task_group.cancel_scope.cancel()
 
 
 async def test_it_goes_on_without_postgres(
-    fake_binance: FakeBinance, valkey_client: Redis, waiting_valkey_client: Redis, caplog: pytest.LogCaptureFixture
+    fake_binance: FakeBinance, valkey_client: Redis, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    database_engine = create_database_engine(UNREACHABLE_DATABASE_URL)
-    async with fake_binance.open_http_client() as http_client, anyio.create_task_group() as task_group:
-        worker = CandleWorker(create_database_session_factory(database_engine), http_client, valkey_client, waiting_valkey_client)
+    async def let_a_minute_pass(_seconds: float) -> None:
+        await anyio.sleep(SECONDS_BETWEEN_POLLS)
+
+    monkeypatch.setattr("app.instruments.jobs.sleep", let_a_minute_pass)
+
+    async with (
+        open_database_engine(UNREACHABLE_DATABASE_URL) as database_engine,
+        fake_binance.open_http_client() as http_client,
+        anyio.create_task_group() as task_group,
+    ):
+        worker = CandleWorker(create_database_session_factory(database_engine), http_client, valkey_client)
         task_group.start_soon(worker.run)
-        await _wait_until(lambda: "update_failed" in caplog.text)
-        caplog.clear()
-        await announce_added_instrument(valkey_client, 1)
-        await _wait_until(lambda: "update_failed" in caplog.text)
+        await _wait_until(lambda: caplog.text.count("update_failed") >= 2)
         task_group.cancel_scope.cancel()
-    await database_engine.dispose()
 
 
 def _at_candle_request(fake_binance: FakeBinance, number: int, action: Callable[[], Awaitable[None] | None]) -> BeforeAnswering:
@@ -632,6 +669,10 @@ async def _wait_until_caught_up(database_session_factory: async_sessionmaker[Asy
         await anyio.sleep(SECONDS_BETWEEN_POLLS)
 
     pytest.fail(f"{instrument.symbol} never caught up")
+
+
+def _endpoints(fake_binance: FakeBinance) -> list[str]:
+    return [request.url.path.rsplit("/")[-1] for request in fake_binance.requests]
 
 
 def _start_times(fake_binance: FakeBinance) -> list[int]:

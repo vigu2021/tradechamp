@@ -66,11 +66,10 @@ async def get_current_user(
     return AuthenticatedUser(id=user.id, email=user.email, role=user.role)
 
 
-async def require_admin(current_user: CurrentUser) -> AuthenticatedUser:
-    """The logged-in user, if an admin. Raises `AppError(AuthError.FORBIDDEN)` for anyone else."""
+async def require_admin(current_user: CurrentUser) -> None:
+    """Raises `AppError(AuthError.FORBIDDEN)` for a logged-in user who isn't an admin."""
     if current_user.role is not Role.ADMIN:
         raise AppError(AuthError.FORBIDDEN)
-    return current_user
 
 
 async def get_session_token(request: Request, settings: AppSettings) -> str | None:
@@ -110,7 +109,6 @@ class SessionCookieWriter:
 # What routes put in their signatures. Annotations are read lazily (Python 3.14), so these can sit below their use.
 SessionToken = Annotated[str | None, Depends(get_session_token)]
 CurrentUser = Annotated[AuthenticatedUser, Depends(get_current_user)]
-AdminUser = Annotated[AuthenticatedUser, Depends(require_admin)]
 SessionCookie = Annotated[SessionCookieWriter, Depends()]
 BrowserMakingRequest = Annotated[Browser, Depends(browser_from_request)]
 

@@ -10,7 +10,6 @@ from typing import Final
 import anyio
 import structlog
 from redis.asyncio import Redis
-from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.candles.types import MINUTE_LENGTH
@@ -81,10 +80,8 @@ async def list_available_pairs(binance_clients: BinanceClients) -> list[TradingP
     return await _fetch_watchlist_pairs(binance_clients.values())
 
 
-async def add_to_watchlist(
-    database_session: AsyncSession, binance_clients: BinanceClients, valkey_client: Redis, *, symbol: str, market: Market
-) -> None:
-    """Commits, then tells the worker to start loading. Changes nothing if the instrument is already on the watchlist.
+async def add_to_watchlist(database_session: AsyncSession, binance_clients: BinanceClients, *, symbol: str, market: Market) -> None:
+    """Commits. The worker finds it within a minute. Changes nothing if the instrument is already on the watchlist.
 
     Raises `AppError(SYMBOL_NOT_TRADING)` for anything but a pair in `list_available_pairs`, and
     `AppError(EXCHANGE_UNAVAILABLE)` as that does.
@@ -94,7 +91,7 @@ async def add_to_watchlist(
     if trading_pair is None:
         raise AppError(InstrumentError.SYMBOL_NOT_TRADING)
 
-    added_instrument_id = await crud.insert_or_reactivate_instrument_unless_active(
+    await crud.insert_or_reactivate_instrument_unless_active(
         database_session,
         symbol=trading_pair.symbol,
         base_asset=trading_pair.base_asset,
@@ -102,15 +99,6 @@ async def add_to_watchlist(
         market=trading_pair.market,
     )
     await database_session.commit()
-
-    if added_instrument_id is None:
-        return
-
-    try:
-        await worker_signals.announce_added_instrument(valkey_client, added_instrument_id)
-    except RedisError:
-        # It is saved, so the worker finds it within a minute anyway.
-        log.exception("added_instrument_not_announced", instrument_id=added_instrument_id)
 
 
 async def remove_from_watchlist(database_session: AsyncSession, instrument_id: int) -> None:

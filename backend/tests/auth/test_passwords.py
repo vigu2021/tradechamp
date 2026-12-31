@@ -80,6 +80,22 @@ async def test_waiting_too_long_for_a_hashing_slot_answers_service_unavailable(m
     assert await password_matches("correct horse battery", await hash_password("correct horse battery"))
 
 
+async def test_a_hash_that_has_started_finishes_however_long_it_takes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the wait for a slot is limited."""
+    held_hasher = _HeldHasher()
+    monkeypatch.setattr(passwords, "_password_hasher", held_hasher)
+    monkeypatch.setattr(passwords, "MAX_HASHING_WAIT_SECONDS", SHORT_WAIT_SECONDS)
+
+    async def release_after_the_wait_limit() -> None:
+        assert await anyio.to_thread.run_sync(held_hasher.started.wait, HASHING_TIMEOUT_SECONDS)
+        await anyio.sleep(2 * SHORT_WAIT_SECONDS)
+        held_hasher.released.set()
+
+    async with anyio.create_task_group() as task_group:
+        task_group.start_soon(release_after_the_wait_limit)
+        assert await hash_password("a slow password") == "hash of a slow password"
+
+
 class _HeldHasher:
     """Stands in for the argon2 hasher: `hash` holds its thread until the test releases it."""
 

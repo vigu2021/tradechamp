@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app.auth.dependencies import AdminUser, get_current_user
+from app.auth.dependencies import get_current_user
 from app.core.db import DatabaseEngine, DatabaseSession
 from app.core.errors.codes import AppError, CoreError
 from app.core.valkey import ValkeyClient
@@ -54,10 +54,6 @@ def _add_store_routes(api: FastAPI) -> None:
                 pass
         finally:
             await single_connection_engine.dispose()
-
-    @api.get("/_test/admin")
-    async def admin_only(admin_user: AdminUser) -> dict[str, int]:
-        return {"admin_id": admin_user.id}
 
     @api.get("/_test/logged-in-transaction", dependencies=[Depends(get_current_user)])
     async def logged_in_transaction(database_session: DatabaseSession) -> dict[str, bool]:

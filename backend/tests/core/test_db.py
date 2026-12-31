@@ -1,13 +1,15 @@
+from contextlib import nullcontext
+
 import anyio
 import psycopg.errors
 import pytest
 import sqlalchemy.exc
 from pydantic import SecretStr
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core import db
-from app.core.db import create_database_engine
+from app.core.db import create_database_engine, open_database_engine
 
 pytestmark = pytest.mark.anyio
 
@@ -42,16 +44,27 @@ async def test_postgres_ends_an_idle_transaction_and_frees_its_lock(
     assert isinstance(raised.value.orig, psycopg.errors.IdleInTransactionSessionTimeout)
 
 
-async def test_api_connections_have_query_timeouts(database_engine: AsyncEngine) -> None:
-    assert await _timeouts(database_engine) == ("5s", "2s", "10s")
+async def test_api_connections_have_query_timeouts(migrated_test_database_url: SecretStr) -> None:
+    async with open_database_engine(migrated_test_database_url) as api_engine:
+        assert await _timeouts(api_engine) == ("5s", "2s", "10s")
 
 
 async def test_migration_connections_have_no_query_timeouts(migrated_test_database_url: SecretStr) -> None:
-    migration_engine = create_database_engine(migrated_test_database_url, with_query_timeouts=False)
-    try:
+    async with open_database_engine(migrated_test_database_url, with_query_timeouts=False) as migration_engine:
         assert await _timeouts(migration_engine) == ("0", "0", "0")
-    finally:
-        await migration_engine.dispose()
+
+
+@pytest.mark.parametrize("error", [None, ZeroDivisionError()], ids=["normally", "after-an-error"])
+async def test_an_opened_engine_is_closed_at_the_end(migrated_test_database_url: SecretStr, error: ZeroDivisionError | None) -> None:
+    closed_engines: list[object] = []
+
+    with nullcontext() if error is None else pytest.raises(ZeroDivisionError):
+        async with open_database_engine(migrated_test_database_url) as database_engine:
+            event.listen(database_engine.sync_engine, "engine_disposed", closed_engines.append)
+            if error is not None:
+                raise error
+
+    assert len(closed_engines) == 1
 
 
 @pytest.mark.parametrize("with_query_timeouts", [True, False])

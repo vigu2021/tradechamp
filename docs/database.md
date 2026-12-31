@@ -52,7 +52,6 @@ An instrument is one thing you can trade, such as the BTCUSDT perpetual; its mar
 | `login_attempts:email:<email_hash>` | counter | recent login attempts for that email from all IPs (not counted if any counter refused the attempt) | 15 minutes after the first attempt |
 | `signup_attempts:ip:<ip>` | counter | signup attempts from that IP, successful or not (counted before the password is hashed) | 1 hour after the first attempt |
 | `candle_worker:heartbeat` | string | `1`; without it, the candle worker isn't running | 2 minutes after the worker last renewed it, which it does every minute |
-| `candle_worker:added_instruments` | list | IDs of instruments just added, which the worker takes to load them at once | 2 minutes after the last one was added |
 
 `<token_hash>` is the SHA-256 of the cookie token: the raw token is never stored.
 

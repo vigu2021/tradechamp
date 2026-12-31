@@ -1,7 +1,7 @@
 """The Tradechamp API. Uvicorn serves `create_app()`: the FastAPI app (`build_api`) plus its outer layers."""
 
 from collections.abc import AsyncGenerator
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import asynccontextmanager
 from functools import partial
 from typing import Any, Final
 
@@ -12,7 +12,7 @@ from starlette.types import ASGIApp
 from app.auth.router import router as auth_router
 from app.chart.router import router as chart_router
 from app.core.config import Settings, get_settings
-from app.core.db import create_database_engine, create_database_session_factory
+from app.core.db import create_database_session_factory, open_database_engine
 from app.core.errors.codes import CoreError
 from app.core.errors.handlers import register_error_handlers
 from app.core.errors.response import documented_errors
@@ -78,13 +78,10 @@ def wrap_with_tracing(api: FastAPI) -> ASGIApp:
 
 @asynccontextmanager
 async def _open_and_close_stores(api: FastAPI, *, settings: Settings) -> AsyncGenerator[None]:
-    """Each store's close is registered as soon as it exists, so it runs even if a later step fails."""
-    async with AsyncExitStack() as close_on_exit:
-        api.state.database_engine = create_database_engine(settings.database_url)
-        close_on_exit.push_async_callback(api.state.database_engine.dispose)
-        api.state.database_session_factory = create_database_session_factory(api.state.database_engine)
-        api.state.valkey_client = create_valkey_client(settings.valkey_url)
-        close_on_exit.push_async_callback(api.state.valkey_client.aclose)
+    async with open_database_engine(settings.database_url) as database_engine, create_valkey_client(settings.valkey_url) as valkey_client:
+        api.state.database_engine = database_engine
+        api.state.database_session_factory = create_database_session_factory(database_engine)
+        api.state.valkey_client = valkey_client
         yield
 
 

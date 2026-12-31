@@ -15,7 +15,7 @@ from app.auth.passwords import hash_password
 from app.candles.crud import insert_candles_unless_they_exist
 from app.candles.types import MinuteCandle
 from app.core.config import Settings
-from app.core.db import create_database_engine, create_database_session_factory
+from app.core.db import create_database_session_factory, open_database_engine
 from app.core.time import to_utc
 from app.core.valkey import create_valkey_client
 from app.instruments.crud import insert_or_reactivate_instrument_unless_active, update_instrument_to_ready
@@ -73,16 +73,15 @@ async def _empty_valkey(settings: Settings) -> None:
 async def _leave_one_account(settings: Settings) -> None:
     """Empty every table, then add the account and a coin directly: a signup would use up one of the few allowed per IP."""
     password_hash = await hash_password(ACCOUNT_PASSWORD)
-    database_engine = create_database_engine(settings.database_url)
-    try:
-        async with create_database_session_factory(database_engine)() as database_session:
-            for table in reversed(Base.metadata.sorted_tables):
-                await database_session.execute(table.delete())
-            await create_user(database_session, email=ACCOUNT_EMAIL, password_hash=password_hash, role=Role.VIEWER)
-            await _add_coin(database_session)
-            await database_session.commit()
-    finally:
-        await database_engine.dispose()
+    async with (
+        open_database_engine(settings.database_url) as database_engine,
+        create_database_session_factory(database_engine)() as database_session,
+    ):
+        for table in reversed(Base.metadata.sorted_tables):
+            await database_session.execute(table.delete())
+        await create_user(database_session, email=ACCOUNT_EMAIL, password_hash=password_hash, role=Role.VIEWER)
+        await _add_coin(database_session)
+        await database_session.commit()
 
 
 async def _add_coin(database_session: AsyncSession) -> None:

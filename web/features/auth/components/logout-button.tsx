@@ -3,7 +3,6 @@
 import { authErrorMessage } from "@/features/auth/error-messages";
 import { useLogOut } from "@/features/auth/hooks";
 
-/** On success it loads `/login` from scratch, so no private data is kept. */
 export function LogoutButton() {
   const logOut = useLogOut();
 
@@ -13,11 +12,7 @@ export function LogoutButton() {
         type="button"
         // Still disabled after success, until the login page has loaded.
         disabled={logOut.isPending || logOut.isSuccess}
-        onClick={() =>
-          logOut.mutate(undefined, {
-            onSuccess: () => window.location.replace("/login"),
-          })
-        }
+        onClick={() => logOut.mutate()}
         className="min-h-11 rounded-lg border border-edge px-4 font-medium hover:bg-raised disabled:opacity-50"
       >
         Log out

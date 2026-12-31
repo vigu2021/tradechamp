@@ -1179,7 +1179,7 @@
                 }
               }
             },
-            "description": "`forbidden`: You don't have access to this."
+            "description": "`forbidden`: You don't have access to this. `origin_not_allowed`: Request origin not allowed."
           },
           "413": {
             "content": {
@@ -1209,7 +1209,7 @@
                 }
               }
             },
-            "description": "`service_unavailable`: A service we depend on is unavailable. Try again shortly."
+            "description": "`service_unavailable`: A service we depend on is unavailable. Try again shortly. `exchange_unavailable`: Couldn't get an answer from Binance. Try again later."
           }
         },
         "summary": "List Watchlist",
@@ -1218,7 +1218,7 @@
         ]
       },
       "post": {
-        "description": "Follow an instrument. The worker starts loading its candles at once. Succeeds if we already follow it.",
+        "description": "Follow an instrument. The worker starts loading its candles within a minute. Succeeds if we already follow it.",
         "operationId": "watchlist-add_to_watchlist",
         "requestBody": {
           "content": {
@@ -1262,7 +1262,7 @@
                 }
               }
             },
-            "description": "`origin_not_allowed`: Request origin not allowed. `forbidden`: You don't have access to this."
+            "description": "`forbidden`: You don't have access to this. `origin_not_allowed`: Request origin not allowed."
           },
           "409": {
             "content": {
@@ -1368,7 +1368,7 @@
                 }
               }
             },
-            "description": "`forbidden`: You don't have access to this."
+            "description": "`forbidden`: You don't have access to this. `origin_not_allowed`: Request origin not allowed."
           },
           "413": {
             "content": {
@@ -1456,7 +1456,7 @@
                 }
               }
             },
-            "description": "`origin_not_allowed`: Request origin not allowed. `forbidden`: You don't have access to this."
+            "description": "`forbidden`: You don't have access to this. `origin_not_allowed`: Request origin not allowed."
           },
           "413": {
             "content": {
@@ -1496,7 +1496,7 @@
                 }
               }
             },
-            "description": "`service_unavailable`: A service we depend on is unavailable. Try again shortly."
+            "description": "`service_unavailable`: A service we depend on is unavailable. Try again shortly. `exchange_unavailable`: Couldn't get an answer from Binance. Try again later."
           }
         },
         "summary": "Remove From Watchlist",

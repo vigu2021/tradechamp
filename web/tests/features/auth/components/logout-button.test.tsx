@@ -37,6 +37,21 @@ describe("LogoutButton", () => {
     expect(logOut).toHaveBeenCalledOnce();
   });
 
+  it("loads the login page also if another page was opened meanwhile", async () => {
+    const answer = Promise.withResolvers<void>();
+    vi.mocked(logOut).mockReturnValue(answer.promise);
+    const { unmount } = renderWithQueryClient(<LogoutButton />);
+
+    fireEvent.click(logoutButton());
+    await waitFor(() => expect(logOut).toHaveBeenCalledOnce());
+    unmount();
+    answer.resolve();
+
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledExactlyOnceWith("/login"),
+    );
+  });
+
   it("stays on the page and says so when it fails", async () => {
     vi.mocked(logOut).mockRejectedValue(apiError(503, "service_unavailable"));
     renderWithQueryClient(<LogoutButton />);
