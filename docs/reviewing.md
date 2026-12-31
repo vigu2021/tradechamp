@@ -18,7 +18,7 @@
 1. **Bugs:** wrong results, edge cases, what happens when something fails, security, slow queries.
 2. **Architecture:** each thing is in the right file, and the change follows the rules in the `CLAUDE.md` files that no test checks, such as "Queries across features" in `backend/CLAUDE.md`.
 3. **Consistency:** compare with older code that does the same kind of job. A new pattern needs a reason.
-4. **Code to cut:** anything unused, built for later, or already done by Python, Postgres or a library we have. Try a cut before suggesting it.
+4. **Code to cut:** anything unused, built for later, or already done by Python, Postgres or a library we have. Try a cut before suggesting it. For each query that writes, name every condition and what breaks without it. If one only saves a write, or an `if` in the caller does the same, propose the plain version. A condition stays in the query if another request could change the row between the `if` and the write, or if it checks who owns the row.
 5. **Slop:** anything that breaks `CODING_STANDARDS.md`, and checks for things that can't happen.
 
 **Report** every real problem, not only the first or the worst. For each: the file and line, what goes wrong, the proof, the fix, and **must fix** or **minor**. Prove it by running something, or by quoting the rule it breaks. If you can't, mark it "not proven" and say what would settle it. Skip taste that no rule covers, and tricks nobody would write by accident. If you find nothing, say what you tried. Leave the repo as you found it.

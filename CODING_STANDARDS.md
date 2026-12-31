@@ -58,6 +58,38 @@ oldest_candle_open_time = newest_candle_open_time - (max_count - 1) * timeframe_
 return await crud.select_timeframe_candles(..., start=oldest_candle_open_time, end=end)
 ```
 
+A plain update. Its rule is an `if` in the caller, and the conditions it didn't need are gone:
+
+```python
+has_candles = select(Candle.open_time).select_from(Candle).where(Candle.instrument_id == Instrument.id).correlate(Instrument).exists()
+statement = (
+    update(Instrument)
+    .where(
+        and_(
+            Instrument.id == instrument_id,
+            Instrument.is_active,
+            has_candles,
+            # Or every healthy instrument would be written once a minute.
+            or_(Instrument.is_ready.is_(False), Instrument.load_problem.is_not(None)),
+        )
+    )
+    .values(is_ready=True, load_problem=None)
+)
+```
+
+```python
+# jobs.py
+newest_open_time = await crud.select_newest_open_time(database_session, instrument.id)
+if newest_open_time is None:
+    # Binance has no prices for it yet.
+    return
+
+await crud.update_instrument_to_ready(database_session, instrument.id)
+
+# crud.py
+statement = update(Instrument).where(Instrument.id == instrument_id).values(is_ready=True, load_problem=None)
+```
+
 A name that says what comes back, so the line that uses it can be read without opening its file:
 
 ```tsx
