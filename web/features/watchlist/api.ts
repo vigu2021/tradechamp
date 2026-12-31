@@ -12,7 +12,7 @@ export async function listWatchlist(
   signal: AbortSignal,
 ): Promise<WatchedInstrument[]> {
   const instruments = await apiFetch<WatchedInstrumentResponse[]>(
-    "/market-data/watchlist",
+    "/watchlist",
     { signal },
   );
   return instruments.map((response) => ({
@@ -30,22 +30,21 @@ export async function listWatchlist(
 export async function listAvailablePairs(
   signal: AbortSignal,
 ): Promise<TradingPair[]> {
-  const pairs = await apiFetch<TradingPairResponse[]>(
-    "/market-data/watchlist/available",
-    { signal },
-  );
+  const pairs = await apiFetch<TradingPairResponse[]>("/watchlist/available", {
+    signal,
+  });
   return pairs.map(tradingPairFrom);
 }
 
 /** Succeeds if the coin is already there. Throws what `apiSend` throws. */
 export function addToWatchlist({ symbol, market }: TradingPair): Promise<void> {
   const body: AddToWatchlistRequest = { symbol, market };
-  return apiSend("/market-data/watchlist", { method: "POST", body });
+  return apiSend("/watchlist", { method: "POST", body });
 }
 
 /** The coin's candles stay. Succeeds if it is already gone. Throws what `apiSend` throws. */
 export function removeFromWatchlist(instrumentId: number): Promise<void> {
-  return apiSend(`/market-data/watchlist/${instrumentId}`, {
+  return apiSend(`/watchlist/${instrumentId}`, {
     method: "DELETE",
   });
 }

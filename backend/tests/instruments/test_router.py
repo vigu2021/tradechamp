@@ -38,7 +38,7 @@ async def test_the_watchlist_has_every_followed_instrument_and_its_progress(
     await database_session.commit()
     await renew_heartbeat(valkey_client)
 
-    response = await admin_client.get("/market-data/watchlist")
+    response = await admin_client.get("/watchlist")
 
     assert response.headers["Cache-Control"] == "no-store"
     [listed_waiting, listed_ready] = response.json()
@@ -65,7 +65,7 @@ async def test_the_watchlist_says_when_no_worker_is_running(admin_client: httpx2
     instrument.load_problem = LoadProblem.NOT_TRADING
     await database_session.commit()
 
-    [listed_instrument] = (await admin_client.get("/market-data/watchlist")).json()
+    [listed_instrument] = (await admin_client.get("/watchlist")).json()
 
     assert (listed_instrument["status"], listed_instrument["is_trading"]) == ("not_updating", False)
 
@@ -75,7 +75,7 @@ async def test_only_usdt_pairs_are_available(admin_client: httpx2.AsyncClient, f
     usdt_pair = {"symbol": "ETHUSDT", "baseAsset": "ETH", "quoteAsset": "USDT", "status": "TRADING", "contractType": "PERPETUAL"}
     fake_binance.failures = [httpx2.Response(200, json={"symbols": [other_pair, usdt_pair]})]
 
-    response = await admin_client.get("/market-data/watchlist/available")
+    response = await admin_client.get("/watchlist/available")
 
     assert response.json() == [{"symbol": "ETHUSDT", "base_asset": "ETH", "quote_asset": "USDT", "market": "perp"}]
 
@@ -101,13 +101,13 @@ async def test_an_instrument_added_back_is_hidden_again_until_it_caught_up(
     await database_session.commit()
 
     assert (await _remove(admin_client, instrument.id)).status_code == 204
-    assert (await admin_client.get("/market-data/watchlist")).json() == []
+    assert (await admin_client.get("/watchlist")).json() == []
     assert (await _add(admin_client, "BTCUSDT", "perp")).status_code == 204
 
-    [listed_instrument] = (await admin_client.get("/market-data/watchlist")).json()
+    [listed_instrument] = (await admin_client.get("/watchlist")).json()
     assert (listed_instrument["id"], listed_instrument["is_ready"]) == (instrument.id, False)
     assert listed_instrument["oldest_open_time"] == "2026-12-01T00:00:00Z"
-    assert (await admin_client.get("/market-data/instruments")).json() == []
+    assert (await admin_client.get("/chart/instruments")).json() == []
     assert await valkey_client.lrange("candle_worker:added_instruments", 0, -1) == [str(instrument.id)]
 
 
@@ -151,7 +151,7 @@ async def test_a_slow_binance_is_given_up_on(
     monkeypatch.setattr("app.instruments.service.MAX_BINANCE_WAIT_SECONDS", 0.05)
     fake_binance.before_answering = never_answer
 
-    response = await (_add(admin_client, "BTCUSDT", "perp") if is_adding else admin_client.get("/market-data/watchlist/available"))
+    response = await (_add(admin_client, "BTCUSDT", "perp") if is_adding else admin_client.get("/watchlist/available"))
 
     assert_error(response, 503, "exchange_unavailable")
 
@@ -159,7 +159,7 @@ async def test_a_slow_binance_is_given_up_on(
 async def test_told_to_slow_down_the_answer_says_how_long(admin_client: httpx2.AsyncClient, fake_binance: FakeBinance) -> None:
     fake_binance.failures = [httpx2.Response(429, headers={"Retry-After": "30"})]
 
-    response = await admin_client.get("/market-data/watchlist/available")
+    response = await admin_client.get("/watchlist/available")
 
     assert_error(response, 503, "exchange_unavailable")
     assert response.headers["Retry-After"] == "30"
@@ -186,7 +186,7 @@ async def test_only_an_admin_can_use_any_watchlist_route(api: FastAPI, client: h
     routes = [
         (method.upper(), path.format(instrument_id=1))
         for path, methods in api.openapi()["paths"].items()
-        if path.startswith("/market-data/watchlist")
+        if path.startswith("/watchlist")
         for method in methods
     ]
     assert len(routes) == 4
@@ -197,8 +197,7 @@ async def test_only_an_admin_can_use_any_watchlist_route(api: FastAPI, client: h
 
 
 @pytest.mark.parametrize(
-    ("path", "error_statuses"),
-    [("/market-data/watchlist", {"401", "403", "503"}), ("/market-data/watchlist/available", {"401", "403", "503"})],
+    ("path", "error_statuses"), [("/watchlist", {"401", "403", "503"}), ("/watchlist/available", {"401", "403", "503"})]
 )
 async def test_the_api_docs_list_the_errors(api: FastAPI, path: str, error_statuses: set[str]) -> None:
     documented_statuses = set(api.openapi()["paths"][path]["get"]["responses"])
@@ -207,8 +206,8 @@ async def test_the_api_docs_list_the_errors(api: FastAPI, path: str, error_statu
 
 
 async def _add(client: httpx2.AsyncClient, symbol: str, market: str) -> httpx2.Response:
-    return await client.post("/market-data/watchlist", json={"symbol": symbol, "market": market}, headers=ORIGIN_HEADERS)
+    return await client.post("/watchlist", json={"symbol": symbol, "market": market}, headers=ORIGIN_HEADERS)
 
 
 async def _remove(client: httpx2.AsyncClient, instrument_id: int) -> httpx2.Response:
-    return await client.delete(f"/market-data/watchlist/{instrument_id}", headers=ORIGIN_HEADERS)
+    return await client.delete(f"/watchlist/{instrument_id}", headers=ORIGIN_HEADERS)

@@ -2,8 +2,8 @@ import type { Candle, Instrument } from "@/features/chart/types";
 import { apiFetch } from "@/lib/api/browser-fetch";
 import type {
   CandleResponse,
+  ChartListCandlesParams,
   InstrumentResponse,
-  MarketDataListCandlesParams,
   Timeframe,
 } from "@/lib/api/generated";
 import { historyFrom, tradingPairFrom } from "@/lib/coins";
@@ -20,7 +20,7 @@ export async function listInstruments(
   signal: AbortSignal,
 ): Promise<Instrument[]> {
   const instruments = await apiFetch<InstrumentResponse[]>(
-    "/market-data/instruments",
+    "/chart/instruments",
     { signal },
   );
   return instruments.map(instrumentFrom);
@@ -35,9 +35,9 @@ export async function listCandles(
     timeframe,
     until: new Date(until).toISOString(),
     count: String(count),
-  } satisfies Record<keyof MarketDataListCandlesParams, string>);
+  } satisfies Record<keyof ChartListCandlesParams, string>);
   const candles = await apiFetch<CandleResponse[]>(
-    `/market-data/instruments/${instrumentId}/candles?${query}`,
+    `/chart/instruments/${instrumentId}/candles?${query}`,
     { signal },
   );
   return candles.map(candleFrom);

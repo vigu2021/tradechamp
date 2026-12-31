@@ -17,8 +17,8 @@ from app.instruments.errors import InstrumentError
 from app.instruments.service import list_ready_instruments
 
 router = APIRouter(
-    prefix="/market-data",
-    tags=["market-data"],
+    prefix="/chart",
+    tags=["chart"],
     dependencies=[Depends(get_current_user)],
     responses=documented_errors(AuthError.NOT_AUTHENTICATED, CoreError.SERVICE_UNAVAILABLE),
 )

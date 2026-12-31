@@ -103,7 +103,7 @@ The chart remembers one thing: the time at its left edge, or nothing while it fo
 
 ## API types
 
-The API's types and Zod schemas (requests, responses and error codes) are generated from the backend's schema, `../backend/openapi.json`, into `lib/api/generated/` by [Orval](https://orval.dev) (`orval.config.ts`): one folder per backend router tag (`auth/`, `health/`, `market-data/`), and the models every feature shares, such as `ErrorBody`, at the root. Each file holds a Zod schema and its type under the same name (`ErrorBody`). Import them from `@/lib/api/generated`, and never edit them by hand.
+The API's types and Zod schemas (requests, responses and error codes) are generated from the backend's schema, `../backend/openapi.json`, into `lib/api/generated/` by [Orval](https://orval.dev) (`orval.config.ts`): one folder per backend router tag (`auth/`, `chart/`, `health/`, `watchlist/`), and the models several of them share, such as `ErrorBody` and `Market`, at the root. Each file holds a Zod schema and its type under the same name (`ErrorBody`). Import them from `@/lib/api/generated`, and never edit them by hand.
 
 `request.ts` checks every error answer against the generated `ErrorBody`. A successful answer isn't checked: its type comes from the backend's schema. A backend out of step with this build, such as one sending a code this build doesn't know, fails that check and comes back as `ApiUnavailableError`, with Zod's explanation as its `cause`. The fix is to regenerate and redeploy the web. After the backend's schema changes (`uv run tradechamp export-openapi` in `backend/`):
 

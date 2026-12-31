@@ -23,7 +23,7 @@ LARGEST_POSTGRES_BIGINT: Final = 9_223_372_036_854_775_807
 API_WIDE_ERROR_STATUSES: Final = {"400", "413", "500"}
 
 
-@pytest.mark.parametrize("path", ["/market-data/instruments", "/market-data/instruments/1/candles"])
+@pytest.mark.parametrize("path", ["/chart/instruments", "/chart/instruments/1/candles"])
 async def test_both_routes_need_a_login(client: httpx2.AsyncClient, path: str) -> None:
     assert_error(await client.get(path, params=_candle_params()), 401, "not_authenticated")
 
@@ -41,7 +41,7 @@ async def test_the_list_has_each_instruments_history_and_prices(
     ]
     await save_candles(database_session, instrument.id, candles)
 
-    response = await logged_in_client.get("/market-data/instruments")
+    response = await logged_in_client.get("/chart/instruments")
 
     assert response.json() == [
         {
@@ -68,7 +68,7 @@ async def test_a_missing_minute_24h_ago_falls_back_to_the_one_before(
     ]
     await save_candles(database_session, instrument.id, candles)
 
-    [listed_instrument] = (await logged_in_client.get("/market-data/instruments")).json()
+    [listed_instrument] = (await logged_in_client.get("/chart/instruments")).json()
 
     assert listed_instrument["price_24h_ago"] == "100"
 
@@ -79,7 +79,7 @@ async def test_an_instrument_younger_than_a_day_has_no_price_24h_ago(
     candles = [minute_candle(MIDNIGHT), minute_candle(MIDNIGHT + A_DAY - MINUTE_LENGTH, price=200)]
     await save_candles(database_session, instrument.id, candles)
 
-    [listed_instrument] = (await logged_in_client.get("/market-data/instruments")).json()
+    [listed_instrument] = (await logged_in_client.get("/chart/instruments")).json()
 
     assert listed_instrument["last_price"] == "200"
     assert listed_instrument["price_24h_ago"] is None
@@ -103,7 +103,7 @@ async def test_the_list_keeps_the_order_and_leaves_out_instruments_the_chart_can
     first.is_active = True
     await database_session.commit()
 
-    listed_instruments = (await logged_in_client.get("/market-data/instruments")).json()
+    listed_instruments = (await logged_in_client.get("/chart/instruments")).json()
 
     assert [(listed["symbol"], listed["market"], listed["last_price"], listed["newest_open_time"]) for listed in listed_instruments] == [
         ("BTCUSDT", "perp", None, None),
@@ -158,7 +158,7 @@ async def test_an_unknown_inactive_or_unready_instrument_is_not_found(
 ) -> None:
     unknown_id = instrument.id + 1
     assert_error(
-        await logged_in_client.get(f"/market-data/instruments/{unknown_id}/candles", params=_candle_params()), 404, "instrument_not_found"
+        await logged_in_client.get(f"/chart/instruments/{unknown_id}/candles", params=_candle_params()), 404, "instrument_not_found"
     )
 
     setattr(instrument, missing_column, False)
@@ -216,14 +216,14 @@ async def test_inputs_past_the_limits_are_refused(
 async def test_an_id_postgres_cannot_hold_is_refused(
     logged_in_client: httpx2.AsyncClient, instrument_id: int, http_status: int, code: str
 ) -> None:
-    response = await logged_in_client.get(f"/market-data/instruments/{instrument_id}/candles", params=_candle_params())
+    response = await logged_in_client.get(f"/chart/instruments/{instrument_id}/candles", params=_candle_params())
 
     assert_error(response, http_status, code)
 
 
 @pytest.mark.parametrize(
     ("path", "error_statuses"),
-    [("/market-data/instruments", {"401", "503"}), ("/market-data/instruments/{instrument_id}/candles", {"401", "404", "422", "503"})],
+    [("/chart/instruments", {"401", "503"}), ("/chart/instruments/{instrument_id}/candles", {"401", "404", "422", "503"})],
 )
 async def test_the_api_docs_list_the_errors(api: FastAPI, path: str, error_statuses: set[str]) -> None:
     documented_statuses = set(api.openapi()["paths"][path]["get"]["responses"])
@@ -232,7 +232,7 @@ async def test_the_api_docs_list_the_errors(api: FastAPI, path: str, error_statu
 
 
 async def _get_candles(client: httpx2.AsyncClient, instrument: Instrument, **changed_params: str | int) -> httpx2.Response:
-    return await client.get(f"/market-data/instruments/{instrument.id}/candles", params=_candle_params(**changed_params))
+    return await client.get(f"/chart/instruments/{instrument.id}/candles", params=_candle_params(**changed_params))
 
 
 def _candle_params(**changed_params: str | int) -> dict[str, str | int]:

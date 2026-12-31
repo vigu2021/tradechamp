@@ -64,16 +64,14 @@ it("listWatchlist reads each coin", async () => {
       loadedPercent: 40,
     },
   ]);
-  expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/market-data/watchlist");
+  expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/watchlist");
 });
 
 it("listAvailablePairs reads each pair", async () => {
   fetchMock.mockResolvedValue(Response.json([PAIR_RESPONSE]));
 
   await expect(listAvailablePairs(signal)).resolves.toEqual([PAIR]);
-  expect(fetchMock.mock.calls[0]?.[0]).toBe(
-    "/api/market-data/watchlist/available",
-  );
+  expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/watchlist/available");
 });
 
 it("addToWatchlist posts the symbol and the market", async () => {
@@ -82,7 +80,7 @@ it("addToWatchlist posts the symbol and the market", async () => {
   await addToWatchlist(PAIR);
 
   expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-    "/api/market-data/watchlist",
+    "/api/watchlist",
     expect.objectContaining({
       method: "POST",
       body: JSON.stringify({ symbol: "SOLUSDT", market: "perp" }),
@@ -96,7 +94,7 @@ it("removeFromWatchlist deletes that coin", async () => {
   await removeFromWatchlist(7);
 
   expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-    "/api/market-data/watchlist/7",
+    "/api/watchlist/7",
     expect.objectContaining({ method: "DELETE" }),
   );
 });

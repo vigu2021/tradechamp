@@ -17,14 +17,14 @@ from app.instruments.errors import InstrumentError
 from app.instruments.schemas import AddToWatchlistRequest, TradingPairResponse, WatchedInstrumentResponse
 
 router = APIRouter(
-    prefix="/market-data",
-    tags=["market-data"],
+    prefix="/watchlist",
+    tags=["watchlist"],
     dependencies=[Depends(get_current_user)],
     responses=documented_errors(AuthError.NOT_AUTHENTICATED, CoreError.SERVICE_UNAVAILABLE),
 )
 
 
-@router.get("/watchlist", responses=documented_errors(AuthError.FORBIDDEN))
+@router.get("", responses=documented_errors(AuthError.FORBIDDEN))
 async def list_watchlist(
     _admin_user: AdminUser, database_session: DatabaseSession, valkey_client: ValkeyClient
 ) -> list[WatchedInstrumentResponse]:
@@ -35,8 +35,7 @@ async def list_watchlist(
 
 # The router's own 503 is listed again, because a route's 503 replaces it.
 @router.get(
-    "/watchlist/available",
-    responses=documented_errors(AuthError.FORBIDDEN, CoreError.SERVICE_UNAVAILABLE, InstrumentError.EXCHANGE_UNAVAILABLE),
+    "/available", responses=documented_errors(AuthError.FORBIDDEN, CoreError.SERVICE_UNAVAILABLE, InstrumentError.EXCHANGE_UNAVAILABLE)
 )
 async def list_available_pairs(_admin_user: AdminUser, binance_clients: BinanceClientsForRequest) -> list[TradingPairResponse]:
     """Every USDT pair and perpetual that trades on Binance now, so can be added."""
@@ -45,7 +44,7 @@ async def list_available_pairs(_admin_user: AdminUser, binance_clients: BinanceC
 
 
 @router.post(
-    "/watchlist",
+    "",
     status_code=status.HTTP_204_NO_CONTENT,
     responses=documented_errors(
         CoreError.ORIGIN_NOT_ALLOWED,
@@ -68,7 +67,7 @@ async def add_to_watchlist(
 
 
 @router.delete(
-    "/watchlist/{instrument_id}",
+    "/{instrument_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     responses=documented_errors(CoreError.ORIGIN_NOT_ALLOWED, AuthError.FORBIDDEN, CoreError.VALIDATION_ERROR),
 )
