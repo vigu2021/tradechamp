@@ -126,10 +126,11 @@ function CoinList({ coins, shownAt, onRemove }: CoinListProps) {
         <>
           <TimelineHeader timeline={timeline} />
           <ul className="border-b border-line">
-            {shownCoins.map((coin) => (
+            {shownCoins.map((coin, rowIndex) => (
               <CoinRow
                 key={coin.id}
                 coin={coin}
+                rowIndex={rowIndex}
                 timeline={timeline}
                 onRemove={() => onRemove(coin.id)}
               />

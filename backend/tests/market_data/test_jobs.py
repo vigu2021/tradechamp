@@ -250,7 +250,7 @@ async def test_an_instrument_that_stopped_trading_keeps_its_candles_and_stays_re
     saved_before = await _saved_open_times(database_session, new_instrument)
 
     fake_binance.now = AT_THE_RECORDED_END
-    stopped_symbol = {"symbol": "BTCUSDT", "baseAsset": "BTC", "quoteAsset": "USDT", "status": "BREAK"}
+    stopped_symbol = {"symbol": "BTCUSDT", "baseAsset": "BTC", "quoteAsset": "USDT", "status": "SETTLING", "contractType": "PERPETUAL"}
     fake_binance.failures = [httpx2.Response(200, json={"symbols": [stopped_symbol]})]
     await worker.update_all_instruments()
 

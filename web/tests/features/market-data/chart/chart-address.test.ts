@@ -74,10 +74,10 @@ describe("findChart", () => {
   });
 
   it("opens the last chart when the address names no coin", () => {
-    const lastAddress = read("coin=ETHUSDT&timeframe=1d");
+    const lastAddress = read("coin=BTCUSDT&timeframe=1d");
 
     expect(findChart(read(""), list, lastAddress, null)).toEqual({
-      instrument: eth,
+      instrument: btc,
       timeframe: "1d",
       leftEdgeTime: null,
     });

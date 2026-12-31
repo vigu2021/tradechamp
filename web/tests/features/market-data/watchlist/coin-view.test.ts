@@ -11,17 +11,17 @@ it("puts the longest history first, and coins without prices last", () => {
   const oneCandle = watchedInstrument({
     history: { oldestOpenTime: 10, newestOpenTime: 10 },
   });
-  const stoppedEarly = watchedInstrument({
-    history: { oldestOpenTime: 0, newestOpenTime: 20 },
+  const youngCoin = watchedInstrument({
+    history: { oldestOpenTime: 80, newestOpenTime: 100 },
   });
   const longest = watchedInstrument({
-    history: { oldestOpenTime: 50, newestOpenTime: 100 },
+    history: { oldestOpenTime: 0, newestOpenTime: 50 },
   });
 
   expect(
-    coinsInView([waiting, oneCandle, stoppedEarly, longest], {
+    coinsInView([waiting, oneCandle, youngCoin, longest], {
       ...FIRST_VIEW,
       order: "history",
     }),
-  ).toEqual([longest, stoppedEarly, oneCandle, waiting]);
+  ).toEqual([longest, youngCoin, oneCandle, waiting]);
 });

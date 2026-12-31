@@ -153,13 +153,30 @@ it("closes a coin's menu when the page scrolls", async () => {
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+it("closes a coin's menu when a refresh moves the coin", async () => {
+  await openPage();
+  await click("Options for BTC/USDT Futures");
+
+  savedCoins = [btc, { ...sol, status: "up_to_date" }];
+  await wait(ONE_REFRESH_MS);
+
+  expect(coinNames()).toEqual(["BTC", "SOL"]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 it("marks where trading stopped, also while the worker is down", async () => {
-  savedCoins = [{ ...btc, isTrading: false, status: "not_updating" }];
+  savedCoins = [
+    { ...btc, isTrading: false, status: "not_updating" },
+    { ...sol, status: "not_updating" },
+  ];
   await openPage();
 
-  expect(
-    screen.getByRole("img", { name: /when trading stopped$/ }),
-  ).toBeTruthy();
+  const [stoppedBar, tradingBar] = screen.getAllByRole("img");
+  expect(stoppedBar?.getAttribute("aria-label")).toMatch(
+    /when trading stopped$/,
+  );
+  expect(stoppedBar?.querySelector(".bg-error")).toBeTruthy();
+  expect(tradingBar?.querySelector(".bg-error")).toBeNull();
 });
 
 describe("filtering and sorting", () => {

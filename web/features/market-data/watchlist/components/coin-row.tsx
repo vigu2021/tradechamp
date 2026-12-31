@@ -57,14 +57,22 @@ export function TimelineHeader({ timeline }: { timeline: Timeline }) {
   );
 }
 
+type OpenMenu = { place: CoinMenuPlace; rowIndex: number };
+
 type CoinRowProps = {
   coin: WatchedInstrument;
+  rowIndex: number;
   timeline: Timeline;
   onRemove: () => void;
 };
 
-export function CoinRow({ coin, timeline, onRemove }: CoinRowProps) {
-  const [menuPlace, setMenuPlace] = useState<CoinMenuPlace | null>(null);
+export function CoinRow({ coin, rowIndex, timeline, onRemove }: CoinRowProps) {
+  const [openMenu, setOpenMenu] = useState<OpenMenu | null>(null);
+  // A refresh can move the row, and the menu would stay behind, next to another coin.
+  if (openMenu !== null && openMenu.rowIndex !== rowIndex) {
+    setOpenMenu(null);
+  }
+
   const name = formatTradingPairAndMarket(coin);
   // The chart only has the coins that are ready.
   const chartAddress = coin.isReady
@@ -106,7 +114,7 @@ export function CoinRow({ coin, timeline, onRemove }: CoinRowProps) {
         aria-haspopup="dialog"
         onClick={(event) => {
           const { right, bottom } = event.currentTarget.getBoundingClientRect();
-          setMenuPlace({ right, top: bottom });
+          setOpenMenu({ place: { right, top: bottom }, rowIndex });
         }}
         className="grid size-11 place-items-center rounded-lg text-soft hover:bg-raised"
       >
@@ -121,13 +129,13 @@ export function CoinRow({ coin, timeline, onRemove }: CoinRowProps) {
           <circle cx="18" cy="2" r="2" />
         </svg>
       </button>
-      {menuPlace && (
+      {openMenu && (
         <CoinMenu
           coin={coin}
           chartAddress={chartAddress}
-          place={menuPlace}
+          place={openMenu.place}
           onRemove={onRemove}
-          onClose={() => setMenuPlace(null)}
+          onClose={() => setOpenMenu(null)}
         />
       )}
     </li>

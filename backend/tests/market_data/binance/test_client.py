@@ -95,6 +95,19 @@ async def test_the_trading_pairs_leave_out_stopped_symbols_and_dated_futures(bin
     ]
 
 
+async def test_a_symbol_without_its_contract_type_makes_the_answer_unusable(
+    binance_client: BinanceClient, fake_binance: FakeBinance
+) -> None:
+    """Left out instead, it would look as if it stopped trading."""
+    symbol = {"symbol": "BTCUSDT", "baseAsset": "BTC", "quoteAsset": "USDT", "status": "TRADING"}
+    fake_binance.failures = [httpx2.Response(200, json={"symbols": [symbol]})]
+
+    with pytest.raises(AppError) as raised:
+        await binance_client.fetch_trading_pairs()
+
+    assert raised.value.error_code is MarketDataError.EXCHANGE_UNAVAILABLE
+
+
 async def test_candles_are_asked_from_the_right_market_and_symbol(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
     await binance_client.fetch_candles("ETHUSDT", start=UNIX_EPOCH, end=NEWEST_OPEN_TIME)
 
