@@ -95,7 +95,7 @@ async def test_attempts_refused_during_an_outage_leave_no_lockout_once_taken_bac
         await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
 
     for login_attempt in let_through:
-        await take_back_login_attempt(valkey_client, login_attempt, email=EMAIL, ip=IP, succeeded=False)
+        await take_back_login_attempt(valkey_client, login_attempt, succeeded=False)
 
     assert (await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)).refusal is None
 
@@ -230,7 +230,7 @@ async def test_a_success_clears_its_ip_and_email_and_takes_one_attempt_back_from
     await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
     login_attempt = await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
 
-    await take_back_login_attempt(valkey_client, login_attempt, email=EMAIL, ip=IP, succeeded=True)
+    await take_back_login_attempt(valkey_client, login_attempt, succeeded=True)
 
     assert await valkey_client.exists(EMAIL_AND_IP_KEY) == 0
     assert (await valkey_client.get(IP_KEY), await valkey_client.get(EMAIL_KEY)) == ("2", "2")
@@ -240,7 +240,17 @@ async def test_an_attempt_that_could_not_be_checked_is_taken_back_from_every_cou
     await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
     login_attempt = await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
 
-    await take_back_login_attempt(valkey_client, login_attempt, email=EMAIL, ip=IP, succeeded=False)
+    await take_back_login_attempt(valkey_client, login_attempt, succeeded=False)
+
+    assert [await valkey_client.get(key) for key in LOGIN_KEYS] == ["1", "1", "1"]
+
+
+async def test_a_take_back_reaches_every_counter_when_their_windows_end_at_different_times(valkey_client: Redis) -> None:
+    for key, seconds_left in zip(LOGIN_KEYS, (300, 400, 500), strict=True):
+        await valkey_client.set(key, 1, ex=seconds_left)
+    login_attempt = await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
+
+    await take_back_login_attempt(valkey_client, login_attempt, succeeded=False)
 
     assert [await valkey_client.get(key) for key in LOGIN_KEYS] == ["1", "1", "1"]
 
@@ -249,7 +259,7 @@ async def test_a_take_back_after_the_counters_expired_creates_no_negative_counte
     login_attempt = await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
     await valkey_client.delete(*LOGIN_KEYS)
 
-    await take_back_login_attempt(valkey_client, login_attempt, email=EMAIL, ip=IP, succeeded=False)
+    await take_back_login_attempt(valkey_client, login_attempt, succeeded=False)
 
     assert await valkey_client.exists(*LOGIN_KEYS) == 0
 
@@ -262,7 +272,7 @@ async def test_a_take_back_checks_each_counters_window_on_its_own(valkey_client:
     await anyio.sleep(0.05)
     await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
 
-    await take_back_login_attempt(valkey_client, login_attempt, email=EMAIL, ip=IP, succeeded=succeeded)
+    await take_back_login_attempt(valkey_client, login_attempt, succeeded=succeeded)
 
     assert [await valkey_client.get(key) for key in LOGIN_KEYS] == ["1", "1", "1"]
 
@@ -275,7 +285,7 @@ async def test_a_take_back_never_takes_an_attempt_from_the_next_window(valkey_cl
     await anyio.sleep(0.05)
     await reserve_login_attempt(valkey_client, email=EMAIL, ip=IP)
 
-    await take_back_login_attempt(valkey_client, login_attempt, email=EMAIL, ip=IP, succeeded=False)
+    await take_back_login_attempt(valkey_client, login_attempt, succeeded=False)
 
     assert [await valkey_client.get(key) for key in LOGIN_KEYS] == ["1", "1", "1"]
 

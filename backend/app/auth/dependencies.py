@@ -110,7 +110,6 @@ class SessionCookieWriter:
 # What routes put in their signatures. Annotations are read lazily (Python 3.14), so these can sit below their use.
 SessionToken = Annotated[str | None, Depends(get_session_token)]
 CurrentUser = Annotated[AuthenticatedUser, Depends(get_current_user)]
-AdminUser = Annotated[AuthenticatedUser, Depends(require_admin)]
 SessionCookie = Annotated[SessionCookieWriter, Depends()]
 BrowserMakingRequest = Annotated[Browser, Depends(browser_from_request)]
 

@@ -86,7 +86,7 @@ async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email:
         # Always run the check, even for an unknown email (against a dummy hash), so both take the same time.
         password_verified = await password_matches(password, user.password_hash if user is not None else None)
     except Exception:
-        await take_back_login_attempt(valkey_client, login_attempt, email=normalized_email, ip=browser.ip, succeeded=False)
+        await take_back_login_attempt(valkey_client, login_attempt, succeeded=False)
         raise
 
     if user is None:
@@ -97,7 +97,7 @@ async def log_in(database_session: AsyncSession, valkey_client: Redis, *, email:
         log.info("login_failed", user_id=user.id, ip=browser.ip)
         raise AppError(AuthError.INVALID_CREDENTIALS)
 
-    await take_back_login_attempt(valkey_client, login_attempt, email=normalized_email, ip=browser.ip, succeeded=True)
+    await take_back_login_attempt(valkey_client, login_attempt, succeeded=True)
 
     # Before creating the new session: see `end_login_session`.
     await end_login_session(valkey_client, session_token=browser.session_token, ip=browser.ip)

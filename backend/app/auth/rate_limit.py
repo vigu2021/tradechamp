@@ -40,13 +40,12 @@ class Refusal:
 
 @dataclass(frozen=True)
 class LoginAttempt:
-    """One attempt: its refusal, if it was refused, and the window it was counted in for each counter, so a
-    take-back stays in it."""
+    """One attempt: its refusal, if it was refused, and the counters it was counted in, each with the end of its window,
+    so a take-back stays in them."""
 
     refusal: Refusal | None
-    ip_window_ends_at_ms: int
-    email_and_ip_window_ends_at_ms: int
-    email_window_ends_at_ms: int
+    counter_keys: list[str]
+    window_ends_at_ms: list[int]
 
 
 async def reserve_login_attempt(valkey_client: Redis, *, email: str, ip: str) -> LoginAttempt:
@@ -56,9 +55,9 @@ async def reserve_login_attempt(valkey_client: Redis, *, email: str, ip: str) ->
     guessing spread across IPs. A refused attempt never counts against the email counters.
     """
     reserve_script = valkey_client.register_script(RESERVE_LOGIN_ATTEMPT_SCRIPT)
+    counter_keys = _login_keys(email, ip)
     allowed, waits_ms, window_ends_at_ms = await reserve_script(
-        keys=_login_keys(email, ip),
-        args=[MAX_ATTEMPTS_PER_IP, MAX_ATTEMPTS_PER_EMAIL_AND_IP, MAX_ATTEMPTS_PER_EMAIL, ATTEMPT_WINDOW_SECONDS],
+        keys=counter_keys, args=[MAX_ATTEMPTS_PER_IP, MAX_ATTEMPTS_PER_EMAIL_AND_IP, MAX_ATTEMPTS_PER_EMAIL, ATTEMPT_WINDOW_SECONDS]
     )
 
     refusal = None
@@ -66,26 +65,14 @@ async def reserve_login_attempt(valkey_client: Redis, *, email: str, ip: str) ->
         longest_wait_ms, full_counter = max(zip(waits_ms, LoginCounter, strict=True))
         refusal = Refusal(full_counter=full_counter, retry_after_seconds=whole_seconds_to_wait(longest_wait_ms))
 
-    ip_window_ends_at_ms, email_and_ip_window_ends_at_ms, email_window_ends_at_ms = window_ends_at_ms
-    return LoginAttempt(
-        refusal=refusal,
-        ip_window_ends_at_ms=ip_window_ends_at_ms,
-        email_and_ip_window_ends_at_ms=email_and_ip_window_ends_at_ms,
-        email_window_ends_at_ms=email_window_ends_at_ms,
-    )
+    return LoginAttempt(refusal=refusal, counter_keys=counter_keys, window_ends_at_ms=window_ends_at_ms)
 
 
-async def take_back_login_attempt(valkey_client: Redis, login_attempt: LoginAttempt, *, email: str, ip: str, succeeded: bool) -> None:
+async def take_back_login_attempt(valkey_client: Redis, login_attempt: LoginAttempt, *, succeeded: bool) -> None:
     """Take the attempt back from each counter. After a success, also clear the email-and-IP counter; never the
     email-wide one, so a success can't reset guessing spread across IPs."""
     await valkey_client.register_script(TAKE_BACK_LOGIN_ATTEMPT_SCRIPT)(
-        keys=_login_keys(email, ip),
-        args=[
-            login_attempt.ip_window_ends_at_ms,
-            login_attempt.email_and_ip_window_ends_at_ms,
-            login_attempt.email_window_ends_at_ms,
-            int(succeeded),
-        ],
+        keys=login_attempt.counter_keys, args=[*login_attempt.window_ends_at_ms, int(succeeded)]
     )
 
 

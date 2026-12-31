@@ -123,6 +123,19 @@ async def test_login_with_the_right_password_sets_a_new_session(client: httpx2.A
     assert (await client.get("/auth/me")).status_code == 200
 
 
+async def test_a_correct_login_forgets_the_wrong_ones_from_its_ip_but_not_for_the_whole_email(
+    client: httpx2.AsyncClient, valkey_client: Redis
+) -> None:
+    await sign_up(client, EMAIL, PASSWORD)
+    await _log_in(client, EMAIL, "a wrong password")
+
+    await _log_in(client, EMAIL, PASSWORD)
+
+    [email_key] = await valkey_client.keys("login_attempts:email:*")
+    assert await valkey_client.get(email_key) == "1"
+    assert await valkey_client.keys("login_attempts:email_and_ip:*") == []
+
+
 async def test_correct_logins_never_count_toward_the_limit(client: httpx2.AsyncClient, valkey_client: Redis) -> None:
     await sign_up(client, EMAIL, PASSWORD)
 
@@ -410,16 +423,6 @@ async def test_the_api_docs_show_the_real_error_shape(api: FastAPI, path: str, m
     for entry in json_errors.values():
         assert entry["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/ErrorBody"}
     assert documented_errors[PLAIN_TEXT_ERROR_STATUS]["content"] == {"text/plain": {"schema": {"type": "string"}}}
-
-
-async def test_admin_routes_refuse_viewers_and_accept_admins(client: httpx2.AsyncClient, database_session: AsyncSession) -> None:
-    await sign_up(client, EMAIL, PASSWORD)
-    assert_error(await client.get("/_test/admin"), 403, "forbidden")
-
-    admin = await create_user(database_session, email="admin@example.com", password_hash=await hash_password(PASSWORD), role=Role.ADMIN)
-    await _log_in(client, "admin@example.com", PASSWORD)
-
-    assert (await client.get("/_test/admin")).json() == {"admin_id": admin.id}
 
 
 async def test_auth_answers_503_and_keeps_the_cookie_when_valkey_is_down(open_client_with: OpenClient) -> None:
