@@ -2,7 +2,7 @@ import type { CandleCanvas } from "@/features/chart/engine/candle-chart";
 import type {
   CanvasEvents,
   VisibleRange,
-} from "@/features/chart/engine/chart-canvas";
+} from "@/features/chart/engine/canvas/chart-canvas";
 import type { Candle } from "@/features/chart/types";
 
 /** Keeps what `CandleChart` draws, and moves like the real one: adding or dropping candles leaves the view in place. */

@@ -2,20 +2,20 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ChartTarget } from "@/features/chart/chart-address";
-import { CandlePlot } from "@/features/chart/components/candle-plot";
-import { CandleReadout } from "@/features/chart/components/candle-readout";
-import {
-  ChartMenu,
-  type MenuPlace,
-} from "@/features/chart/components/chart-menu";
-import { ChartStatus } from "@/features/chart/components/chart-status";
-import { ChartTopBar } from "@/features/chart/components/chart-top-bar";
 import {
   type ChosenDays,
   GoToDialog,
-} from "@/features/chart/components/go-to-dialog";
-import { InstrumentPicker } from "@/features/chart/components/instrument-picker";
-import { TimeframeButtons } from "@/features/chart/components/timeframe-buttons";
+} from "@/features/chart/components/dialogs/go-to-dialog";
+import { InstrumentPicker } from "@/features/chart/components/dialogs/instrument-picker";
+import { CandlePlot } from "@/features/chart/components/plot/candle-plot";
+import { CandleReadout } from "@/features/chart/components/plot/candle-readout";
+import {
+  ChartMenu,
+  type MenuPlace,
+} from "@/features/chart/components/plot/chart-menu";
+import { ChartStatus } from "@/features/chart/components/plot/chart-status";
+import { ChartTopBar } from "@/features/chart/components/top-bar/chart-top-bar";
+import { TimeframeButtons } from "@/features/chart/components/top-bar/timeframe-buttons";
 import { goToPeriod } from "@/features/chart/go-to-period";
 import {
   useCandleChart,

@@ -3,7 +3,7 @@
 import Link from "next/link";
 
 import { LogoMark } from "@/components/layout/logo-mark";
-import { TimeframeButtons } from "@/features/chart/components/timeframe-buttons";
+import { TimeframeButtons } from "@/features/chart/components/top-bar/timeframe-buttons";
 import type { CandleChart } from "@/features/chart/engine/candle-chart";
 import { useChartValue, useNewestPrice } from "@/features/chart/hooks";
 import { formatChange, formatExactPrice } from "@/features/chart/price-format";

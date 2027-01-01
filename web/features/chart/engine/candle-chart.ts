@@ -1,25 +1,27 @@
 import type { QueryClient } from "@tanstack/react-query";
-
-import {
-  type CandleRun,
-  candlesFrom,
-} from "@/features/chart/engine/candle-blocks";
 import type {
   CanvasEvents,
   ChartCanvas,
-} from "@/features/chart/engine/chart-canvas";
-import { ChartPlace, type Zoom } from "@/features/chart/engine/chart-place";
+} from "@/features/chart/engine/canvas/chart-canvas";
+import {
+  ChartPlace,
+  type Zoom,
+} from "@/features/chart/engine/canvas/chart-place";
 import type { LiveStatus } from "@/features/chart/engine/live/live-candles";
 import {
   type LivePrice,
   LivePrices,
 } from "@/features/chart/engine/live/live-prices";
 import {
+  type CandleRun,
+  candlesFrom,
+} from "@/features/chart/engine/saved/candle-blocks";
+import {
   type CandlesChange,
   LoadedCandles,
   type LoadedView,
   type NewestChange,
-} from "@/features/chart/engine/loaded-candles";
+} from "@/features/chart/engine/saved/loaded-candles";
 import { decimalsIn, mostDecimalsIn } from "@/features/chart/price-format";
 import { candleCountIn } from "@/features/chart/timeframes";
 import type { Candle, Instrument } from "@/features/chart/types";

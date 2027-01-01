@@ -1,4 +1,4 @@
-import type { ChartPlace } from "@/features/chart/engine/chart-place";
+import type { ChartPlace } from "@/features/chart/engine/canvas/chart-place";
 import type {
   LiveCandles,
   LiveStatus,
@@ -10,7 +10,7 @@ import {
 import type {
   LoadedCandles,
   LoadedView,
-} from "@/features/chart/engine/loaded-candles";
+} from "@/features/chart/engine/saved/loaded-candles";
 
 /** From Binance, however old the candles on screen are. */
 export type LivePrice = {

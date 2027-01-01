@@ -1,6 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import { type CandlesRequest, listCandles } from "@/features/chart/api";
+import type { VisibleRange } from "@/features/chart/engine/canvas/chart-canvas";
+import {
+  type LiveCandles,
+  withLiveCandles,
+} from "@/features/chart/engine/live/live-candles";
 import {
   type BlockRange,
   blockEnd,
@@ -14,12 +19,7 @@ import {
   lastBlockOf,
   reachesNewest,
   withNewestCandles,
-} from "@/features/chart/engine/candle-blocks";
-import type { VisibleRange } from "@/features/chart/engine/chart-canvas";
-import {
-  type LiveCandles,
-  withLiveCandles,
-} from "@/features/chart/engine/live/live-candles";
+} from "@/features/chart/engine/saved/candle-blocks";
 import { chartKeys } from "@/features/chart/query-keys";
 import { MINUTE_MS, TIMEFRAME_RULES } from "@/features/chart/timeframes";
 import type { Candle, Instrument } from "@/features/chart/types";

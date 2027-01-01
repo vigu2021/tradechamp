@@ -22,7 +22,7 @@ import {
   type ChartView,
   EMPTY_SNAPSHOT,
 } from "@/features/chart/engine/candle-chart";
-import { ChartCanvas } from "@/features/chart/engine/chart-canvas";
+import { ChartCanvas } from "@/features/chart/engine/canvas/chart-canvas";
 import { MINUTE_MS } from "@/features/chart/timeframes";
 import type { Instrument } from "@/features/chart/types";
 import { CHART_COINS_KEY } from "@/lib/coins";

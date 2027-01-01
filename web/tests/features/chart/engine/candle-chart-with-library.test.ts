@@ -6,7 +6,7 @@ import {
   CandleChart,
   type ChartView,
 } from "@/features/chart/engine/candle-chart";
-import { ChartCanvas } from "@/features/chart/engine/chart-canvas";
+import { ChartCanvas } from "@/features/chart/engine/canvas/chart-canvas";
 import { goToPeriod } from "@/features/chart/go-to-period";
 import { MINUTE_MS, TIMEFRAME_RULES } from "@/features/chart/timeframes";
 import type { Instrument } from "@/features/chart/types";

@@ -23,7 +23,7 @@ import { instrument } from "@/tests/support/coins";
 import { renderWithQueryClient } from "@/tests/support/render-with-query-client";
 
 vi.mock("@/features/chart/api");
-vi.mock("@/features/chart/engine/chart-canvas", async () => {
+vi.mock("@/features/chart/engine/canvas/chart-canvas", async () => {
   const { FakeCanvas } = await import("@/tests/features/chart/fake-canvas");
   return {
     MAX_CANDLE_WIDTH: 60,

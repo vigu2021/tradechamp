@@ -2,8 +2,8 @@ import {
   type ChartCanvas,
   MAX_CANDLE_WIDTH,
   type VisibleRange,
-} from "@/features/chart/engine/chart-canvas";
-import type { LoadedCandles } from "@/features/chart/engine/loaded-candles";
+} from "@/features/chart/engine/canvas/chart-canvas";
+import type { LoadedCandles } from "@/features/chart/engine/saved/loaded-candles";
 import { TIMEFRAME_RULES } from "@/features/chart/timeframes";
 import { clamp } from "@/lib/clamp";
 

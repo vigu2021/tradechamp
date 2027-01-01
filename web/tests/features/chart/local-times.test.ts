@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   formatTimeMark,
   LocalTimeScale,
-} from "@/features/chart/engine/local-time-scale";
+} from "@/features/chart/engine/canvas/local-time-scale";
 import { goToPeriod } from "@/features/chart/go-to-period";
 import {
   dayInputValue,

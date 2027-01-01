@@ -12,7 +12,7 @@ import {
 } from "@/features/chart/chart-address";
 import { CenteredMessage } from "@/features/chart/components/centered-message";
 import { ChartLoading } from "@/features/chart/components/chart-loading";
-import { InstrumentPicker } from "@/features/chart/components/instrument-picker";
+import { InstrumentPicker } from "@/features/chart/components/dialogs/instrument-picker";
 import { OpenChart } from "@/features/chart/components/open-chart";
 import { useChartSearch, useInstruments } from "@/features/chart/hooks";
 import type { Instrument } from "@/features/chart/types";
