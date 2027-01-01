@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChartTarget } from "@/features/chart/chart-address";
 import {
   type ChosenDays,
@@ -24,8 +24,8 @@ import {
   useNewestPrice,
 } from "@/features/chart/hooks";
 import { formatExactPrice } from "@/features/chart/price-format";
-import { TIMEFRAMES } from "@/features/chart/timeframes";
 import type { Instrument } from "@/features/chart/types";
+import { useChartKeys } from "@/features/chart/use-chart-keys";
 import type { Timeframe } from "@/lib/api/generated";
 import { formatTradingPair, formatTradingPairAndMarket } from "@/lib/coins";
 
@@ -87,34 +87,14 @@ export function OpenChart({
 
   useEffect(() => void chart?.refresh(instrument), [chart, instrument]);
 
-  const handleKey = useEffectEvent((event: KeyboardEvent) => {
-    if (isResetShortcut(event) && !openDialog) {
-      event.preventDefault();
-      resetChart();
-      return;
-    }
-
-    const isForChart =
-      event.target === document.body || event.target === plotRef.current;
-    if (!isForChart || event.ctrlKey || event.metaKey || event.altKey) {
-      return;
-    }
-
-    const timeframeOfKey = TIMEFRAMES[Number(event.key) - 1];
-    if (timeframeOfKey) {
-      openTimeframe(timeframeOfKey);
-    } else if (event.key === "/") {
-      setOpenDialog("coins");
-    } else if (!chart?.handleKey(event.key)) {
-      return;
-    }
-    event.preventDefault();
+  useChartKeys({
+    chart,
+    plotRef,
+    isDialogOpen: openDialog !== null,
+    onTimeframe: openTimeframe,
+    onOpenPicker: () => setOpenDialog("coins"),
+    onReset: resetChart,
   });
-  useEffect(() => {
-    const listener = (event: KeyboardEvent) => handleKey(event);
-    window.addEventListener("keydown", listener);
-    return () => window.removeEventListener("keydown", listener);
-  }, []);
 
   const price = useNewestPrice(chart, instrument)?.price;
   const tradingPair = formatTradingPair(instrument);
@@ -198,16 +178,5 @@ export function OpenChart({
         />
       )}
     </div>
-  );
-}
-
-/** By its place on the keyboard: on a Mac, Alt changes the letter. */
-function isResetShortcut(event: KeyboardEvent): boolean {
-  return (
-    event.code === "KeyR" &&
-    event.altKey &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    !event.shiftKey
   );
 }
