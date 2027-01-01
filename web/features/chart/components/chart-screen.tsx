@@ -43,7 +43,6 @@ export function ChartScreen() {
     return (
       <OpenChart
         target={target}
-        search={search}
         instruments={instruments.data}
         isListFailing={instruments.isError}
       />

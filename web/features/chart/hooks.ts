@@ -77,13 +77,13 @@ export function useCandleChart(
 
 /**
  * Keeps the chart and the address in step, both ways: a new address changes the chart, and moving the chart changes the
- * address. Returns how to open something else. `search` is the address `target` was read from.
+ * address. Returns how to open something else.
  */
 export function useChartAddress(
   chart: CandleChart | null,
   target: ChartTarget,
-  search: string,
 ) {
+  const search = useChartSearch();
   const writtenAddress = useRef<string | null>(null);
   const status = useChartValue(chart, "status");
   const restingLeftEdgeTime = useChartValue(chart, "restingLeftEdgeTime");

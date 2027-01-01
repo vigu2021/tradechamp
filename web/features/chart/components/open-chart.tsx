@@ -31,22 +31,19 @@ import { formatTradingPair, formatTradingPairAndMarket } from "@/lib/coins";
 
 type OpenChartProps = {
   target: ChartTarget;
-  /** The address the target was read from. */
-  search: string;
   instruments: Instrument[];
   isListFailing: boolean;
 };
 
 export function OpenChart({
   target,
-  search,
   instruments,
   isListFailing,
 }: OpenChartProps) {
   const { instrument, timeframe } = target;
   const plotRef = useRef<HTMLDivElement>(null);
   const chart = useCandleChart(plotRef);
-  const open = useChartAddress(chart, target, search);
+  const open = useChartAddress(chart, target);
   const [openDialog, setOpenDialog] = useState<"coins" | "go to" | null>(null);
   const [menuPlace, setMenuPlace] = useState<MenuPlace | null>(null);
   const status = useChartValue(chart, "status");
