@@ -5,6 +5,7 @@ import { Market, Timeframe } from "@/lib/api/generated";
 export const DEFAULT_TIMEFRAME: Timeframe = "1h";
 const CHART_PATH = "/chart";
 const LAST_CHART_KEY = "tradechamp.last-chart";
+const addressListeners = new Set<() => void>();
 
 /** What the address says to show. Null where it says nothing, or something we can't read. */
 export type ChartAddress = {
@@ -46,8 +47,9 @@ export function addressText(
 }
 
 /**
- * The chart to show, or null if we don't have the coin in the address. Without a coin there, it is the last chart, or
- * else the first coin. A coin that is gone from the list stays open if it is the one in `openInstrument`.
+ * The chart to show, or null if we don't have the coin in the address. A coin or timeframe the address leaves out is the
+ * last chart's, or else the first coin and 1h. A coin that is gone from the list stays open if it is the one in
+ * `openInstrument`.
  */
 export function findChart(
   address: ChartAddress,
@@ -55,22 +57,21 @@ export function findChart(
   lastAddress: ChartAddress | null,
   openInstrument: Instrument | null,
 ): ChartTarget | null {
+  const timeframe = address.timeframe ?? lastAddress?.timeframe ?? null;
   if (address.symbol !== null) {
     const knownInstruments = openInstrument
       ? [...instruments, openInstrument]
       : instruments;
-    return chartOf(instrumentAt(address, knownInstruments), address);
+    const instrument = instrumentAt(address, knownInstruments);
+    return chartOf(instrument, { ...address, timeframe });
   }
 
   const lastInstrument = lastAddress
     ? instrumentAt(lastAddress, instruments)
     : undefined;
   const instrument = lastInstrument ?? instruments[0];
-  const timeframe = address.timeframe ?? lastAddress?.timeframe ?? null;
   return chartOf(instrument, { ...address, timeframe });
 }
-
-const addressListeners = new Set<() => void>();
 
 /** The page's part of the browser's address, or null once the browser went to another page. */
 export function currentSearch(): string | null {

@@ -63,6 +63,23 @@ describe("findChart", () => {
     ).toEqual({ instrument: btc, timeframe: "1h", leftEdgeTime: null });
   });
 
+  it("opens the coin in the address on the last chart's timeframe if it names none", () => {
+    const lastAddress = read("coin=ETHUSDT&timeframe=4h");
+
+    expect(findChart(read("coin=BTCUSDT"), list, lastAddress, null)).toEqual({
+      instrument: btc,
+      timeframe: "4h",
+      leftEdgeTime: null,
+    });
+  });
+
+  it("opens the timeframe in the address, whatever the last chart's was", () => {
+    const address = read("coin=BTCUSDT&timeframe=5m");
+    const lastAddress = read("coin=ETHUSDT&timeframe=4h");
+
+    expect(findChart(address, list, lastAddress, null)?.timeframe).toBe("5m");
+  });
+
   it("finds nothing for a coin we don't have", () => {
     expect(findChart(read("coin=NOPE"), list, null, null)).toBeNull();
   });
