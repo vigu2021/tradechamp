@@ -13,6 +13,7 @@ import { ChartScreen } from "@/features/chart/components/chart-screen";
 import { MINUTE_MS, TIMEFRAME_RULES } from "@/features/chart/timeframes";
 import type { Instrument } from "@/features/chart/types";
 import { API_UNAVAILABLE_MESSAGE } from "@/lib/api/error-messages";
+import type { Timeframe } from "@/lib/api/generated";
 import { candle, openTimes } from "@/tests/features/chart/builders";
 import {
   candlesAnswer,
@@ -120,7 +121,7 @@ describe("what it says", () => {
   it("nothing of the last coin about one without candles, until it has some", async () => {
     const newCoin = { ...eth, history: null, lastPrice: null };
     await openPage("/chart", [btc, newCoin]);
-    await press("/");
+    await openPicker();
     await click("ETH/USDT Futures", screen.getByRole("dialog"));
     expect(document.title).toBe("ETH/USDT");
     expect(readValues()).toBe("No candles");
@@ -398,20 +399,19 @@ describe("using it", () => {
     expect(document.title).toBe("48,345.26 BTC/USDT");
   });
 
-  it("switches timeframe with the buttons and the keys 1 to 6", async () => {
+  it("switches timeframe with the buttons", async () => {
     await openPage("/chart");
 
-    await press("6");
+    await chooseTimeframe("1d");
     expect(window.location.search).toContain("timeframe=1d");
 
-    fireEvent.click(screen.getAllByRole("button", { name: "15m" })[0] as Node);
-    await wait(0);
+    await chooseTimeframe("15m");
     expect(window.location.search).toContain("timeframe=15m");
   });
 
   it("finds a coin by its name", async () => {
     await openPage("/chart");
-    await press("/");
+    await openPicker();
     const list = within(screen.getByRole("dialog"));
 
     fireEvent.change(list.getByRole("searchbox"), {
@@ -427,7 +427,7 @@ describe("using it", () => {
 
   it("shows the notice and link TradingView's licence asks for", async () => {
     await openPage("/chart");
-    await press("/");
+    await openPicker();
 
     const list = within(screen.getByRole("dialog"));
 
@@ -505,7 +505,7 @@ describe("using it", () => {
     await openPage("/chart?coin=BTCUSDT&market=perp&from=2025-03-10T00:00Z");
     await press("PageUp");
 
-    await press("5");
+    await chooseTimeframe("4h");
 
     expect(window.location.search).toContain(
       "timeframe=4h&from=2025-03-05T20:00Z",
@@ -540,7 +540,7 @@ describe("using it", () => {
     await openPage("/chart?coin=BTCUSDT&market=perp&timeframe=1h");
     const stepsBefore = window.history.length;
 
-    await press("6");
+    await chooseTimeframe("1d");
     expect(window.history.length).toBe(stepsBefore);
 
     await goTo("2024-08-05");
@@ -549,7 +549,7 @@ describe("using it", () => {
     await press("End");
     expect(window.history.length).toBe(stepsBefore + 1);
 
-    await press("/");
+    await openPicker();
     await click("ETH/USDT Futures", screen.getByRole("dialog"));
     expect(window.history.length).toBe(stepsBefore + 2);
   });
@@ -576,7 +576,7 @@ describe("using it", () => {
       history: null,
     });
     await openPage("/chart?coin=BTCUSDT&market=perp", [btc, newCoin]);
-    await press("/");
+    await openPicker();
     await click("NEW/USDT Futures", screen.getByRole("dialog"));
     const newCoinAddress = window.location.search;
     goToAddress("/chart?coin=BTCUSDT&market=perp&timeframe=1h");
@@ -616,27 +616,6 @@ describe("using it", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(window.location.search).not.toContain("from=");
     expect(readValues()).toContain("28 Dec 2026");
-  });
-
-  it("resets the chart with Alt+R, whatever letter that types", async () => {
-    await openPage("/chart?from=2025-03-01T16:00Z");
-
-    fireEvent.keyDown(document.body, { key: "®", code: "KeyR", altKey: true });
-    await wait(0);
-
-    expect(window.location.search).not.toContain("from=");
-  });
-
-  it("resets the chart with Alt+R right after a click on a button", async () => {
-    await openPage("/chart?from=2025-03-01T16:00Z");
-
-    fireEvent.keyDown(
-      screen.getAllByRole("button", { name: "4h" })[0] ?? document.body,
-      { code: "KeyR", altKey: true },
-    );
-    await wait(0);
-
-    expect(window.location.search).not.toContain("from=");
   });
 
   it("closes the right-click menu with a click beside it", async () => {
@@ -684,7 +663,7 @@ describe("using it", () => {
     await press("+");
     await press("+");
 
-    await pressReset();
+    await resetChart();
     await press("PageUp");
     await wait(REST_MS);
 
@@ -712,8 +691,8 @@ describe("using it", () => {
     });
 
     it("resets the timeframe just chosen", async () => {
-      await press("6");
-      await pressReset();
+      await chooseTimeframe("1d");
+      await resetChart();
       await wait(3 * addressDelayMs);
 
       expect(window.location.search).toContain("timeframe=1d");
@@ -746,28 +725,14 @@ describe("using it", () => {
   it("leaves the browser's own shortcuts alone", async () => {
     await openPage("/chart");
 
-    fireEvent.keyDown(document.body, { key: "6", ctrlKey: true });
-    fireEvent.keyDown(document.body, { key: "6", metaKey: true });
+    const chart = screen.getByRole("slider");
 
-    expect(window.location.search).toContain("timeframe=1h");
-  });
-
-  it("leaves the keys alone while a dialog is open", async () => {
-    await openPage("/chart");
-    await press("/");
-
-    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "6" });
-
-    expect(window.location.search).toContain("timeframe=1h");
-  });
-
-  it("leaves Alt+R alone while a dialog is open", async () => {
-    await openPage("/chart?from=2025-03-01T16:00Z");
-    await press("/");
-
-    await pressReset();
-
-    expect(window.location.search).toContain("from=2025-03-01T16:00Z");
+    expect(fireEvent.keyDown(chart, { key: "-" })).toBe(false);
+    expect(fireEvent.keyDown(chart, { key: "-", ctrlKey: true })).toBe(true);
+    expect(fireEvent.keyDown(chart, { key: "-", metaKey: true })).toBe(true);
+    expect(fireEvent.keyDown(chart, { key: "ArrowLeft", altKey: true })).toBe(
+      true,
+    );
   });
 
   it("tries again on its own when loading new candles failed", async () => {
@@ -815,23 +780,37 @@ async function wait(milliseconds: number): Promise<void> {
   await act(() => vi.advanceTimersByTimeAsync(milliseconds + 20));
 }
 
-async function click(name: string, inside = document.body): Promise<void> {
+async function click(
+  name: string | RegExp,
+  inside = document.body,
+): Promise<void> {
   fireEvent.click(within(inside).getByRole("button", { name }));
   await wait(0);
 }
 
 async function press(key: string): Promise<void> {
-  fireEvent.keyDown(document.body, { key });
+  fireEvent.keyDown(screen.getByRole("slider"), { key });
   await wait(0);
 }
 
-async function pressReset(): Promise<void> {
-  fireEvent.keyDown(document.body, { code: "KeyR", altKey: true });
+async function resetChart(): Promise<void> {
+  fireEvent.contextMenu(screen.getByRole("slider"));
+  await click("Reset chart");
+}
+
+async function openPicker(): Promise<void> {
+  await click(/^BTC\/USDT/);
+}
+
+/** The buttons are there twice: on top, and at the bottom for phones. */
+async function chooseTimeframe(timeframe: Timeframe): Promise<void> {
+  const [button] = screen.getAllByRole("button", { name: timeframe });
+  fireEvent.click(button as Node);
   await wait(0);
 }
 
 async function chooseEth(): Promise<void> {
-  await press("/");
+  await openPicker();
   await click("ETH/USDT Futures", screen.getByRole("dialog"));
 }
 

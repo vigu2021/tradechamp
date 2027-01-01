@@ -25,7 +25,6 @@ import {
 } from "@/features/chart/hooks";
 import { formatExactPrice } from "@/features/chart/price-format";
 import type { Instrument } from "@/features/chart/types";
-import { useChartKeys } from "@/features/chart/use-chart-keys";
 import type { Timeframe } from "@/lib/api/generated";
 import { formatTradingPair, formatTradingPairAndMarket } from "@/lib/coins";
 
@@ -86,15 +85,6 @@ export function OpenChart({
   }
 
   useEffect(() => void chart?.refresh(instrument), [chart, instrument]);
-
-  useChartKeys({
-    chart,
-    plotRef,
-    isDialogOpen: openDialog !== null,
-    onTimeframe: openTimeframe,
-    onOpenPicker: () => setOpenDialog("coins"),
-    onReset: resetChart,
-  });
 
   const price = useNewestPrice(chart, instrument)?.price;
   const tradingPair = formatTradingPair(instrument);

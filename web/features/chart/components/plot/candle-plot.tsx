@@ -1,6 +1,6 @@
 "use client";
 
-import type { MouseEvent, RefObject } from "react";
+import type { KeyboardEvent, MouseEvent, RefObject } from "react";
 import type { MenuPlace } from "@/features/chart/components/plot/chart-menu";
 import type { CandleChart } from "@/features/chart/engine/candle-chart";
 import { useChartValue } from "@/features/chart/hooks";
@@ -59,10 +59,18 @@ export function CandlePlot({
     }
   }
 
+  function moveWithKey(event: KeyboardEvent<HTMLDivElement>) {
+    const isForBrowser = event.ctrlKey || event.metaKey || event.altKey;
+    if (!isForBrowser && chart?.handleKey(event.key)) {
+      event.preventDefault();
+    }
+  }
+
   return (
     <div
       ref={plotRef}
       onContextMenu={openMenu}
+      onKeyDown={moveWithKey}
       role="slider"
       tabIndex={0}
       aria-label={`${name} candles, ${drawnTimeframe}`}
