@@ -13,7 +13,7 @@ import {
 import { CenteredMessage } from "@/features/chart/components/centered-message";
 import { ChartLoading } from "@/features/chart/components/chart-loading";
 import { InstrumentPicker } from "@/features/chart/components/dialogs/instrument-picker";
-import { OpenChart } from "@/features/chart/components/open-chart";
+import { MainChart } from "@/features/chart/components/main-chart";
 import { useChartSearch, useInstruments } from "@/features/chart/hooks";
 import type { Instrument } from "@/features/chart/types";
 import { generalErrorMessage } from "@/lib/api/error-messages";
@@ -41,7 +41,7 @@ export function ChartScreen() {
   const target = findChart(currentAddress, instruments.data, loadLastAddress());
   if (target) {
     return (
-      <OpenChart
+      <MainChart
         target={target}
         instruments={instruments.data}
         isListFailing={instruments.isError}

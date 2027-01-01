@@ -28,17 +28,17 @@ import type { Instrument } from "@/features/chart/types";
 import type { Timeframe } from "@/lib/api/generated";
 import { formatTradingPair, formatTradingPairAndMarket } from "@/lib/coins";
 
-type OpenChartProps = {
+type MainChartProps = {
   target: ChartTarget;
   instruments: Instrument[];
   isListFailing: boolean;
 };
 
-export function OpenChart({
+export function MainChart({
   target,
   instruments,
   isListFailing,
-}: OpenChartProps) {
+}: MainChartProps) {
   const { instrument, timeframe } = target;
   const plotRef = useRef<HTMLDivElement>(null);
   const chart = useCandleChart(plotRef);

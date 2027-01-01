@@ -92,7 +92,7 @@ Shared pieces in `components/`, each in a folder named after its purpose:
 
 `engine/` is the chart itself. It lives outside React, because moving the chart changes it 60 times a second. `hooks.ts` connects the two: a component reads one value of the chart with `useChartValue`.
 
-In `components/`, `chart-screen.tsx` is the page and `open-chart.tsx` puts its parts together: `top-bar/`, `plot/` (everything on and over the candles) and `dialogs/`.
+In `components/`, `chart-screen.tsx` is the page and `main-chart.tsx` puts its parts together: `top-bar/`, `plot/` (everything on and over the candles) and `dialogs/`.
 
 - `canvas/chart-canvas.ts` is the only file that knows `lightweight-charts`, whose traps are explained there.
 - `candle-chart.ts` decides what is shown: the coin, the timeframe and the candle to read.
