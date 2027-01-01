@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addressText,
   findChart,
-  lastChartAddress,
+  loadLastAddress,
   readAddress,
   writeAddress,
 } from "@/features/chart/chart-address";
@@ -58,15 +58,17 @@ describe("findChart", () => {
   const list = [eth, btc];
 
   it("opens the coin in the address, on 1h if it names no timeframe", () => {
-    expect(
-      findChart(read("coin=BTCUSDT&market=perp"), list, null, null),
-    ).toEqual({ instrument: btc, timeframe: "1h", leftEdgeTime: null });
+    expect(findChart(read("coin=BTCUSDT&market=perp"), list, null)).toEqual({
+      instrument: btc,
+      timeframe: "1h",
+      leftEdgeTime: null,
+    });
   });
 
   it("opens the coin in the address on the last chart's timeframe if it names none", () => {
     const lastAddress = read("coin=ETHUSDT&timeframe=4h");
 
-    expect(findChart(read("coin=BTCUSDT"), list, lastAddress, null)).toEqual({
+    expect(findChart(read("coin=BTCUSDT"), list, lastAddress)).toEqual({
       instrument: btc,
       timeframe: "4h",
       leftEdgeTime: null,
@@ -77,23 +79,17 @@ describe("findChart", () => {
     const address = read("coin=BTCUSDT&timeframe=5m");
     const lastAddress = read("coin=ETHUSDT&timeframe=4h");
 
-    expect(findChart(address, list, lastAddress, null)?.timeframe).toBe("5m");
+    expect(findChart(address, list, lastAddress)?.timeframe).toBe("5m");
   });
 
   it("finds nothing for a coin we don't have", () => {
-    expect(findChart(read("coin=NOPE"), list, null, null)).toBeNull();
-  });
-
-  it("keeps a coin open that was removed meanwhile", () => {
-    const target = findChart(read("coin=BTCUSDT"), [eth], null, btc);
-
-    expect(target?.instrument).toBe(btc);
+    expect(findChart(read("coin=NOPE"), list, null)).toBeNull();
   });
 
   it("opens the last chart when the address names no coin", () => {
     const lastAddress = read("coin=BTCUSDT&timeframe=1d");
 
-    expect(findChart(read(""), list, lastAddress, null)).toEqual({
+    expect(findChart(read(""), list, lastAddress)).toEqual({
       instrument: btc,
       timeframe: "1d",
       leftEdgeTime: null,
@@ -104,7 +100,7 @@ describe("findChart", () => {
     ["the first time", null],
     ["when the last coin is gone", read("coin=GONE")],
   ])("opens the first coin %s", (_case, lastAddress) => {
-    expect(findChart(read(""), list, lastAddress, null)?.instrument).toBe(eth);
+    expect(findChart(read(""), list, lastAddress)?.instrument).toBe(eth);
   });
 });
 
@@ -119,7 +115,7 @@ describe("writeAddress", () => {
     writeAddress(target, "same step");
 
     expect(window.location.search).toBe(addressText(eth, "1d", FROM));
-    expect(lastChartAddress()).toEqual({
+    expect(loadLastAddress()).toEqual({
       symbol: "ETHUSDT",
       market: "perp",
       timeframe: "1d",
@@ -159,6 +155,6 @@ describe("writeAddress", () => {
     writeAddress(target, "same step");
 
     expect(window.location.search).toBe(addressText(eth, "1d", FROM));
-    expect(lastChartAddress()).toBeNull();
+    expect(loadLastAddress()).toBeNull();
   });
 });

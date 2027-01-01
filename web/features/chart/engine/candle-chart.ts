@@ -186,10 +186,7 @@ export class CandleChart {
    * What our server knows about the coin by now. If a newer minute was saved, this loads what the chart doesn't have
    * yet, if it is near the newest candles.
    */
-  async refresh(
-    instrument: Instrument,
-    isInstrumentRemoved: boolean,
-  ): Promise<void> {
+  async refresh(instrument: Instrument): Promise<void> {
     const { view } = this;
     const { history } = instrument;
     if (view?.instrument.id !== instrument.id || !history) {
@@ -197,7 +194,7 @@ export class CandleChart {
     }
 
     this.loaded.view = { ...view, instrument, history };
-    this.livePrices.refresh(isInstrumentRemoved);
+    this.livePrices.openOrTurnOff();
     const { isBehind } = this.loaded;
     if (isBehind === null) {
       return;

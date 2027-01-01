@@ -35,7 +35,6 @@ export class LivePrices {
     patienceUntil: null,
     slowDownUntil: 0,
   };
-  private isInstrumentRemoved = false;
   private livePrice: LivePrice | null = null;
   /** The newest live candles, while the canvas isn't ready for them. */
   private candlesToDraw: LiveCandles | null = null;
@@ -54,19 +53,13 @@ export class LivePrices {
 
   /** For another coin, after `startOver`. */
   forgetInstrument(): void {
-    this.isInstrumentRemoved = false;
     this.feedMemory.patienceUntil = null;
     this.livePrice = null;
   }
 
-  refresh(isInstrumentRemoved: boolean): void {
-    this.isInstrumentRemoved = isInstrumentRemoved;
-    this.openOrTurnOff();
-  }
-
   openOrTurnOff(): void {
     const { view } = this.loaded;
-    if (view?.instrument.isTrading && !this.isInstrumentRemoved) {
+    if (view?.instrument.isTrading) {
       this.open(view);
     } else {
       this.turnOff();

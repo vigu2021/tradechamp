@@ -4,7 +4,7 @@ import { Market, Timeframe } from "@/lib/api/generated";
 
 export const DEFAULT_TIMEFRAME: Timeframe = "1h";
 const CHART_PATH = "/chart";
-const LAST_CHART_KEY = "tradechamp.last-chart";
+const LAST_ADDRESS_KEY = "tradechamp.last-chart";
 const addressListeners = new Set<() => void>();
 
 /** What the address says to show. Null where it says nothing, or something we can't read. */
@@ -47,30 +47,30 @@ export function addressText(
 }
 
 /**
- * The chart to show, or null if we don't have the coin in the address. A coin or timeframe the address leaves out is the
- * last chart's, or else the first coin and 1h. A coin that is gone from the list stays open if it is the one in
- * `openInstrument`.
+ * The chart to show. If `currentAddress` has no coin, or no timeframe we can read, that part comes from `lastAddress`, or
+ * else it is the first coin and 1h. A coin we don't have gives null instead, so nobody takes another coin for it.
  */
 export function findChart(
-  address: ChartAddress,
+  currentAddress: ChartAddress,
   instruments: Instrument[],
   lastAddress: ChartAddress | null,
-  openInstrument: Instrument | null,
 ): ChartTarget | null {
-  const timeframe = address.timeframe ?? lastAddress?.timeframe ?? null;
-  if (address.symbol !== null) {
-    const knownInstruments = openInstrument
-      ? [...instruments, openInstrument]
-      : instruments;
-    const instrument = instrumentAt(address, knownInstruments);
-    return chartOf(instrument, { ...address, timeframe });
+  let instrument: Instrument | undefined;
+  if (currentAddress.symbol) {
+    instrument = findInstrument(currentAddress, instruments);
+  } else {
+    instrument = findInstrument(lastAddress, instruments) ?? instruments[0];
+  }
+  if (!instrument) {
+    return null;
   }
 
-  const lastInstrument = lastAddress
-    ? instrumentAt(lastAddress, instruments)
-    : undefined;
-  const instrument = lastInstrument ?? instruments[0];
-  return chartOf(instrument, { ...address, timeframe });
+  return {
+    instrument,
+    timeframe:
+      currentAddress.timeframe ?? lastAddress?.timeframe ?? DEFAULT_TIMEFRAME,
+    leftEdgeTime: currentAddress.leftEdgeTime,
+  };
 }
 
 /** The page's part of the browser's address, or null once the browser went to another page. */
@@ -93,7 +93,7 @@ export function writeAddress(
   { instrument, timeframe, leftEdgeTime }: ChartTarget,
   step: "new step for Back" | "same step",
 ): void {
-  rememberChart(instrument, timeframe);
+  saveLastAddress(instrument, timeframe);
   const text = addressText(instrument, timeframe, leftEdgeTime);
   const search = currentSearch();
   if (search === null || search === text) {
@@ -110,19 +110,19 @@ export function writeAddress(
   }
 }
 
-export function lastChartAddress(): ChartAddress | null {
+export function loadLastAddress(): ChartAddress | null {
   try {
-    const lastChart = localStorage.getItem(LAST_CHART_KEY);
-    return lastChart ? readAddress(new URLSearchParams(lastChart)) : null;
+    const lastSearch = localStorage.getItem(LAST_ADDRESS_KEY);
+    return lastSearch ? readAddress(new URLSearchParams(lastSearch)) : null;
   } catch {
     return null;
   }
 }
 
-function rememberChart(instrument: Instrument, timeframe: Timeframe): void {
+function saveLastAddress(instrument: Instrument, timeframe: Timeframe): void {
   try {
     localStorage.setItem(
-      LAST_CHART_KEY,
+      LAST_ADDRESS_KEY,
       addressText(instrument, timeframe, null),
     );
   } catch {
@@ -130,25 +130,12 @@ function rememberChart(instrument: Instrument, timeframe: Timeframe): void {
   }
 }
 
-function chartOf(
-  instrument: Instrument | undefined,
-  { timeframe, leftEdgeTime }: ChartAddress,
-): ChartTarget | null {
-  return instrument
-    ? {
-        instrument,
-        timeframe: timeframe ?? DEFAULT_TIMEFRAME,
-        leftEdgeTime,
-      }
-    : null;
-}
-
-function instrumentAt(
-  address: ChartAddress,
+function findInstrument(
+  address: ChartAddress | null,
   instruments: Instrument[],
 ): Instrument | undefined {
   return instruments.find(
     ({ symbol, market }) =>
-      symbol === address.symbol && market === address.market,
+      symbol === address?.symbol && market === address.market,
   );
 }

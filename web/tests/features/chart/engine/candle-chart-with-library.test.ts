@@ -186,13 +186,10 @@ it("keeps the place after a turn of the wheel that moved nothing", async () => {
 
   newestSaved = NEWEST + MINUTE_MS;
   await drawn(
-    chart.refresh(
-      {
-        ...roundCoin,
-        history: { oldestOpenTime: oldestSaved, newestOpenTime: newestSaved },
-      },
-      false,
-    ),
+    chart.refresh({
+      ...roundCoin,
+      history: { oldestOpenTime: oldestSaved, newestOpenTime: newestSaved },
+    }),
   );
 
   expect(canvas.width).toBeLessThan(width);
@@ -306,7 +303,7 @@ describe("new candles", () => {
     const blockEnd = Math.ceil(MARCH / (1000 * HOUR)) * 1000 * HOUR;
     vi.mocked(listCandles).mockClear();
 
-    const refreshed = chart.refresh(grown, false);
+    const refreshed = chart.refresh(grown);
     const shown = chart.show(
       viewOf({
         instrument: grown,
@@ -523,6 +520,6 @@ async function saveUntil(newestOpenTime: number): Promise<void> {
     ...btc,
     history: { oldestOpenTime: oldestSaved, newestOpenTime },
   };
-  const refreshed = chart.refresh(grown, false);
+  const refreshed = chart.refresh(grown);
   await drawn(refreshed);
 }

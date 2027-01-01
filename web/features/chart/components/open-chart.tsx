@@ -35,7 +35,6 @@ type OpenChartProps = {
   search: string;
   instruments: Instrument[];
   isListFailing: boolean;
-  isRemoved: boolean;
 };
 
 export function OpenChart({
@@ -43,7 +42,6 @@ export function OpenChart({
   search,
   instruments,
   isListFailing,
-  isRemoved,
 }: OpenChartProps) {
   const { instrument, timeframe } = target;
   const plotRef = useRef<HTMLDivElement>(null);
@@ -90,10 +88,7 @@ export function OpenChart({
     );
   }
 
-  useEffect(
-    () => void chart?.refresh(instrument, isRemoved),
-    [chart, instrument, isRemoved],
-  );
+  useEffect(() => void chart?.refresh(instrument), [chart, instrument]);
 
   const handleKey = useEffectEvent((event: KeyboardEvent) => {
     if (isResetShortcut(event) && !openDialog) {
@@ -161,7 +156,6 @@ export function OpenChart({
           instrument={instrument}
           timeframe={timeframe}
           isListFailing={isListFailing}
-          isRemoved={isRemoved}
         />
         {/* Touch screens only: they have no right click for "Reset chart". */}
         {status === "ready" && !isNewestVisible && (

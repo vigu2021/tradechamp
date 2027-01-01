@@ -18,7 +18,6 @@ type ChartStatusProps = {
   instrument: Instrument;
   timeframe: Timeframe;
   isListFailing: boolean;
-  isRemoved: boolean;
 };
 
 /** What the trader should know about the candles on screen: loading, failed, or the first there are. */
@@ -27,7 +26,6 @@ export function ChartStatus({
   instrument,
   timeframe,
   isListFailing,
-  isRemoved,
 }: ChartStatusProps) {
   const status = useChartValue(chart, "status");
   const chartError = useChartValue(chart, "chartError");
@@ -37,9 +35,6 @@ export function ChartStatus({
   const isOldestVisible = useChartValue(chart, "isOldestVisible");
   const tryAgain = () => void chart?.tryAgain();
 
-  if (isRemoved && (status === "failed" || !instrument.history)) {
-    return <CenteredMessage>We no longer have this coin.</CenteredMessage>;
-  }
   if (!instrument.history) {
     return (
       <CenteredMessage>
@@ -58,7 +53,6 @@ export function ChartStatus({
 
   const { oldestOpenTime } = instrument.history;
   const liveNote = liveNoteFor({
-    isRemoved,
     isTrading: instrument.isTrading,
     isLive: liveStatus === "live",
     isLost: liveStatus === "lost",
@@ -80,7 +74,7 @@ export function ChartStatus({
         {isLoadingMoreFailed && (
           <Note>
             Couldn't load more candles.
-            {!isRemoved && <TryAgainButton onClick={tryAgain} />}
+            <TryAgainButton onClick={tryAgain} />
           </Note>
         )}
       </output>
@@ -89,7 +83,6 @@ export function ChartStatus({
 }
 
 type LiveNoteFacts = {
-  isRemoved: boolean;
   isTrading: boolean;
   isLive: boolean;
   isLost: boolean;
@@ -98,9 +91,6 @@ type LiveNoteFacts = {
 
 /** Why the price doesn't move, or null while it does, or is about to. */
 function liveNoteFor(facts: LiveNoteFacts): string | null {
-  if (facts.isRemoved) {
-    return "This coin is no longer updated.";
-  }
   if (!facts.isTrading) {
     return "Not trading on Binance.";
   }

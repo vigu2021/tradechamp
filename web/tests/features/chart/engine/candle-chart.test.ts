@@ -1030,7 +1030,7 @@ describe("live candles", () => {
     answerWith(failing);
     void chart.show(viewOf());
     await vi.advanceTimersByTimeAsync(10_000);
-    await chart.refresh({ ...btc, isTrading: false }, false);
+    await chart.refresh({ ...btc, isTrading: false });
 
     answerWith(savedLater);
     await chart.tryAgain();
@@ -1298,14 +1298,12 @@ describe("live candles", () => {
     expect(chart.getSnapshot().livePrice).toBeNull();
   });
 
-  it.each([
-    ["was removed", btc, true],
-    ["stopped trading", { ...btc, isTrading: false }, false],
-  ])("stop for a coin that %s, and start again when it is back", async (_what, coin, isRemoved) => {
+  it("stop for a coin that stopped trading, and start again when it is back", async () => {
+    const coin = { ...btc, isTrading: false };
     await open();
     await tick(hourOf(NOW), "208");
 
-    await chart.refresh(coin, isRemoved);
+    await chart.refresh(coin);
     expect(binance.openSockets).toHaveLength(0);
     expect(chart.getSnapshot()).toMatchObject({
       liveStatus: "off",
@@ -1318,21 +1316,12 @@ describe("live candles", () => {
       newestOpenTime: NEWEST + 5 * MINUTE_MS,
     };
     saved.newestOpenTime = history.newestOpenTime;
-    await chart.refresh({ ...coin, history }, isRemoved);
+    await chart.refresh({ ...coin, history });
     await settle();
     expect(closeAt(hourOf(NOW))).toBe(101.5);
 
-    await chart.refresh({ ...btc, history }, false);
+    await chart.refresh({ ...btc, history });
     await settle();
-    expect(chart.getSnapshot().liveStatus).toBe("live");
-  });
-
-  it("connect for another coin after one that was removed", async () => {
-    await open();
-    await chart.refresh(btc, true);
-
-    await open({ instrument: pepe });
-
     expect(chart.getSnapshot().liveStatus).toBe("live");
   });
 
@@ -1396,10 +1385,7 @@ async function refreshWith(
   oldestOpenTime = OLDEST,
 ): Promise<void> {
   saved.newestOpenTime = newestOpenTime;
-  await chart.refresh(
-    { ...btc, history: { oldestOpenTime, newestOpenTime } },
-    false,
-  );
+  await chart.refresh({ ...btc, history: { oldestOpenTime, newestOpenTime } });
   await settle();
 }
 

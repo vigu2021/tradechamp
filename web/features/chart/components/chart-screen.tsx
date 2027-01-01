@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { TryAgainButton } from "@/components/buttons/try-again-button";
 import {
   DEFAULT_TIMEFRAME,
   findChart,
-  lastChartAddress,
+  loadLastAddress,
   readAddress,
   writeAddress,
 } from "@/features/chart/chart-address";
@@ -23,7 +23,6 @@ import type { Timeframe } from "@/lib/api/generated";
 export function ChartScreen() {
   const instruments = useInstruments();
   const search = useChartSearch();
-  const [openInstrument, setOpenInstrument] = useState<Instrument | null>(null);
 
   if (!instruments.data) {
     return instruments.isError ? (
@@ -38,17 +37,8 @@ export function ChartScreen() {
     );
   }
 
-  const address = readAddress(new URLSearchParams(search));
-  const target = findChart(
-    address,
-    instruments.data,
-    lastChartAddress(),
-    openInstrument,
-  );
-  if (target && target.instrument !== openInstrument) {
-    setOpenInstrument(target.instrument);
-  }
-
+  const currentAddress = readAddress(new URLSearchParams(search));
+  const target = findChart(currentAddress, instruments.data, loadLastAddress());
   if (target) {
     return (
       <OpenChart
@@ -56,7 +46,6 @@ export function ChartScreen() {
         search={search}
         instruments={instruments.data}
         isListFailing={instruments.isError}
-        isRemoved={!instruments.data.includes(target.instrument)}
       />
     );
   }
@@ -70,7 +59,7 @@ export function ChartScreen() {
   return (
     <UnknownCoin
       instruments={instruments.data}
-      timeframe={address.timeframe ?? DEFAULT_TIMEFRAME}
+      timeframe={currentAddress.timeframe ?? DEFAULT_TIMEFRAME}
     />
   );
 }
@@ -79,6 +68,11 @@ type UnknownCoinProps = { instruments: Instrument[]; timeframe: Timeframe };
 
 function UnknownCoin({ instruments, timeframe }: UnknownCoinProps) {
   const [isPickerOpen, setIsPickerOpen] = useState(true);
+
+  // It can still have the price of the chart that was here, if its coin was removed.
+  useEffect(() => {
+    document.title = "Chart | Tradechamp";
+  }, []);
 
   function open(instrument: Instrument) {
     writeAddress(

@@ -211,44 +211,9 @@ describe("what it says", () => {
 
     await wait(REFRESH_MS);
 
-    expect(screen.getByText("This coin is no longer updated.")).toBeTruthy();
-    expect(readValues()).toContain("close 101.50");
-  });
-
-  it("when candles are asked for of a coin that was removed", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=perp");
-    vi.mocked(listInstruments).mockImplementation(async () => [eth]);
-    vi.mocked(listCandles).mockRejectedValue(
-      apiError(404, "instrument_not_found"),
-    );
-    await wait(REFRESH_MS);
-
-    await press("6");
-
-    expect(screen.getByText("We no longer have this coin.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-  });
-
-  it("when older candles are asked for of a coin that was removed", async () => {
-    candlesAreSaved({ failBefore: NOW - 400 * HOUR });
-    await openPage("/chart?coin=BTCUSDT&market=perp");
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-
-    vi.mocked(listInstruments).mockImplementation(async () => [eth]);
-    await wait(REFRESH_MS);
-
-    expect(screen.getByText("Couldn't load more candles.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-  });
-
-  it("when a coin is removed before it has candles", async () => {
-    await openPage("/chart", [{ ...btc, history: null, lastPrice: null }]);
-    vi.mocked(listInstruments).mockImplementation(async () => [eth]);
-
-    await wait(REFRESH_MS);
-
-    expect(screen.getByText("We no longer have this coin.")).toBeTruthy();
-    expect(screen.queryByText(/No candles yet/)).toBeNull();
+    expect(screen.getByText("We don't have this coin.")).toBeTruthy();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(document.title).toBe("Chart | Tradechamp");
   });
 });
 
@@ -381,12 +346,12 @@ describe("the live price", () => {
 
   it("stops for a coin that is removed", async () => {
     await openPage("/chart?coin=BTCUSDT&market=perp");
+    expect(binance.openSockets).toHaveLength(1);
     vi.mocked(listInstruments).mockImplementation(async () => [eth]);
 
     await wait(REFRESH_MS);
 
     expect(binance.openSockets).toHaveLength(0);
-    expect(screen.getByText("This coin is no longer updated.")).toBeTruthy();
   });
 
   it("has no 24h change when our newest candle is over an hour old", async () => {
