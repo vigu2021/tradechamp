@@ -25,7 +25,7 @@ export function ChartScreen() {
 
   if (instruments.data) {
     return (
-      <FoundCoins
+      <ChartFromAddress
         instruments={instruments.data}
         isListFailing={instruments.isError}
       />
@@ -44,12 +44,15 @@ export function ChartScreen() {
   );
 }
 
-type FoundCoinsProps = {
+type ChartFromAddressProps = {
   instruments: Instrument[];
   isListFailing: boolean;
 };
 
-function FoundCoins({ instruments, isListFailing }: FoundCoinsProps) {
+function ChartFromAddress({
+  instruments,
+  isListFailing,
+}: ChartFromAddressProps) {
   const search = useChartSearch();
   const [openInstrument, setOpenInstrument] = useState<Instrument | null>(null);
 
