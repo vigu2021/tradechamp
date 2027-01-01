@@ -1,4 +1,3 @@
-import { MINUTE_MS } from "@/features/chart/timeframes";
 import type { Instrument } from "@/features/chart/types";
 import { Market, Timeframe } from "@/lib/api/generated";
 
@@ -12,38 +11,27 @@ export type ChartAddress = {
   symbol: string | null;
   market: Market;
   timeframe: Timeframe | null;
-  leftEdgeTime: number | null;
 };
 
 export type ChartTarget = {
   instrument: Instrument;
   timeframe: Timeframe;
-  leftEdgeTime: number | null;
 };
 
-/** `?coin=BTCUSDT&market=perp&timeframe=1h&from=2024-08-05T00:00Z` */
+/** `?coin=BTCUSDT&market=perp&timeframe=1h` */
 export function readAddress(params: URLSearchParams): ChartAddress {
-  const from = Date.parse(params.get("from") ?? "");
   return {
     symbol: params.get("coin")?.trim().toUpperCase() || null,
     market: Market.safeParse(params.get("market")).data ?? "perp",
     timeframe: Timeframe.safeParse(params.get("timeframe")).data ?? null,
-    // Whole minutes, as `addressText` writes them.
-    leftEdgeTime: Number.isNaN(from) ? null : from - (from % MINUTE_MS),
   };
 }
 
 export function addressText(
   { symbol, market }: Pick<Instrument, "symbol" | "market">,
   timeframe: Timeframe,
-  leftEdgeTime: number | null,
 ): string {
-  const params = new URLSearchParams({ coin: symbol, market, timeframe });
-  if (leftEdgeTime !== null) {
-    params.set("from", `${new Date(leftEdgeTime).toISOString().slice(0, 16)}Z`);
-  }
-  // A colon needs no escaping here, and the time is easier to read with it.
-  return `?${params.toString().replaceAll("%3A", ":")}`;
+  return `?${new URLSearchParams({ coin: symbol, market, timeframe })}`;
 }
 
 /**
@@ -69,7 +57,6 @@ export function findChart(
     instrument,
     timeframe:
       currentAddress.timeframe ?? lastAddress?.timeframe ?? DEFAULT_TIMEFRAME,
-    leftEdgeTime: currentAddress.leftEdgeTime,
   };
 }
 
@@ -90,11 +77,11 @@ export function subscribeToAddress(listener: () => void): () => void {
 
 /** Changes the address without asking the server for the page again. Does nothing once the page was left. */
 export function writeAddress(
-  { instrument, timeframe, leftEdgeTime }: ChartTarget,
+  { instrument, timeframe }: ChartTarget,
   step: "new step for Back" | "same step",
 ): void {
   saveLastAddress(instrument, timeframe);
-  const text = addressText(instrument, timeframe, leftEdgeTime);
+  const text = addressText(instrument, timeframe);
   const search = currentSearch();
   if (search === null || search === text) {
     return;
@@ -121,10 +108,7 @@ export function loadLastAddress(): ChartAddress | null {
 
 function saveLastAddress(instrument: Instrument, timeframe: Timeframe): void {
   try {
-    localStorage.setItem(
-      LAST_ADDRESS_KEY,
-      addressText(instrument, timeframe, null),
-    );
+    localStorage.setItem(LAST_ADDRESS_KEY, addressText(instrument, timeframe));
   } catch {
     // Storage can be full or switched off: next time the page then opens the first coin.
   }

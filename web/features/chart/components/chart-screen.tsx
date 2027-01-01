@@ -19,7 +19,7 @@ import type { Instrument } from "@/features/chart/types";
 import { generalErrorMessage } from "@/lib/api/error-messages";
 import type { Timeframe } from "@/lib/api/generated";
 
-/** The whole chart page. The address says what it shows, so reload, Back and a sent link all work. */
+/** The whole chart page. The address says which coin and timeframe it shows, so reload, Back and a sent link keep those. */
 export function ChartScreen() {
   const instruments = useInstruments();
   const search = useChartSearch();
@@ -74,10 +74,7 @@ function UnknownCoin({ instruments, timeframe }: UnknownCoinProps) {
   }, []);
 
   function open(instrument: Instrument) {
-    writeAddress(
-      { instrument, timeframe, leftEdgeTime: null },
-      "new step for Back",
-    );
+    writeAddress({ instrument, timeframe }, "new step for Back");
   }
 
   return (

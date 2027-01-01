@@ -11,7 +11,6 @@ import { instrument } from "@/tests/support/coins";
 
 const btc = instrument();
 const eth = instrument({ id: 3, symbol: "ETHUSDT", baseAsset: "ETH" });
-const FROM = Date.parse("2024-08-05T00:00Z");
 
 const read = (text: string) => readAddress(new URLSearchParams(text));
 
@@ -27,30 +26,22 @@ afterEach(() => {
 
 describe("the address", () => {
   it("reads back what it wrote", () => {
-    const text = addressText(btc, "4h", FROM);
+    const text = addressText(btc, "4h");
 
-    expect(text).toBe(
-      "?coin=BTCUSDT&market=perp&timeframe=4h&from=2024-08-05T00:00Z",
-    );
+    expect(text).toBe("?coin=BTCUSDT&market=perp&timeframe=4h");
     expect(read(text)).toEqual({
       symbol: "BTCUSDT",
       market: "perp",
       timeframe: "4h",
-      leftEdgeTime: FROM,
     });
   });
 
   it("falls back for each part it can't read", () => {
-    expect(read("coin=btcusdt&market=x&timeframe=2h&from=soon")).toEqual({
+    expect(read("coin=btcusdt&market=x&timeframe=2h")).toEqual({
       symbol: "BTCUSDT",
       market: "perp",
       timeframe: null,
-      leftEdgeTime: null,
     });
-  });
-
-  it("drops seconds, which it never writes", () => {
-    expect(read("from=2024-08-05T00:00:42Z").leftEdgeTime).toBe(FROM);
   });
 });
 
@@ -61,7 +52,6 @@ describe("findChart", () => {
     expect(findChart(read("coin=BTCUSDT&market=perp"), list, null)).toEqual({
       instrument: btc,
       timeframe: "1h",
-      leftEdgeTime: null,
     });
   });
 
@@ -71,7 +61,6 @@ describe("findChart", () => {
     expect(findChart(read("coin=BTCUSDT"), list, lastAddress)).toEqual({
       instrument: btc,
       timeframe: "4h",
-      leftEdgeTime: null,
     });
   });
 
@@ -92,7 +81,6 @@ describe("findChart", () => {
     expect(findChart(read(""), list, lastAddress)).toEqual({
       instrument: btc,
       timeframe: "1d",
-      leftEdgeTime: null,
     });
   });
 
@@ -108,28 +96,23 @@ describe("writeAddress", () => {
   const target = {
     instrument: eth,
     timeframe: "1d",
-    leftEdgeTime: FROM,
   } as const;
 
-  it("remembers the coin and timeframe, but not the place", () => {
+  it("remembers the coin and timeframe", () => {
     writeAddress(target, "same step");
 
-    expect(window.location.search).toBe(addressText(eth, "1d", FROM));
+    expect(window.location.search).toBe(addressText(eth, "1d"));
     expect(loadLastAddress()).toEqual({
       symbol: "ETHUSDT",
       market: "perp",
       timeframe: "1d",
-      leftEdgeTime: null,
     });
   });
 
   it("leaves the address of the page Back went to alone", () => {
     window.history.replaceState(null, "", "/home");
 
-    writeAddress(
-      { instrument: instrument(), timeframe: "1h", leftEdgeTime: null },
-      "same step",
-    );
+    writeAddress({ instrument: instrument(), timeframe: "1h" }, "same step");
 
     expect(window.location.search).toBe("");
   });
@@ -154,7 +137,7 @@ describe("writeAddress", () => {
 
     writeAddress(target, "same step");
 
-    expect(window.location.search).toBe(addressText(eth, "1d", FROM));
+    expect(window.location.search).toBe(addressText(eth, "1d"));
     expect(loadLastAddress()).toBeNull();
   });
 });

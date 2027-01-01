@@ -206,7 +206,8 @@ describe("what it says", () => {
   });
 
   it("at the start of the history", async () => {
-    await openPage("/chart?from=2022-01-01T00:00Z");
+    await openPage("/chart");
+    await goTo("2022-01-01");
 
     expect(screen.getByText("History starts Sat 1 Jan 2022")).toBeTruthy();
   });
@@ -427,7 +428,9 @@ describe("using it", () => {
   });
 
   it("goes to a date, starting from the one at the left edge", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=perp&from=2025-03-01T00:00Z");
+    await openPage("/chart");
+    await goTo("2025-03-01");
+    const stepsBefore = window.history.length;
     await click("Go to a date");
     const from = screen.getByLabelText<HTMLInputElement>("From");
     expect(from.value).toBe("2025-03-01");
@@ -438,11 +441,9 @@ describe("using it", () => {
     });
     await click("Go");
 
-    expect(window.location.search).toContain(
-      "timeframe=1d&from=2024-08-05T00:00Z",
-    );
-    await click("Newest candle");
-    expect(window.location.search).not.toContain("from=");
+    expect(window.location.search).toContain("timeframe=1d");
+    expect(leftEdge()).toBe("2024-08-05T00:00");
+    expect(window.history.length).toBe(stepsBefore);
   });
 
   it("starts Go to at the left edge at the newest candles too", async () => {
@@ -468,52 +469,41 @@ describe("using it", () => {
     expect(from.value).toBe("2026-08-06");
   });
 
-  it("writes the place in the address once the chart stands still", async () => {
-    await openPage("/chart");
-    await drag(-100);
-    expect(window.location.search).not.toContain("from=");
+  it("ignores the date in an old link, and takes it out of the address", async () => {
+    await openPage("/chart?coin=BTCUSDT&market=perp&from=2025-03-10T00:00Z");
 
-    await wait(REST_MS);
-
-    expect(window.location.search).toMatch(/from=2026-12-2\dT\d\d:00Z/);
+    expect(window.location.search).toBe(
+      "?coin=BTCUSDT&market=perp&timeframe=1h",
+    );
+    expect(readValues()).toContain("28 Dec 2026");
   });
 
-  it("keeps the place it has moved to when switching before it stands still", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=perp&from=2025-03-10T00:00Z");
+  it("keeps the place it has moved to when switching timeframe or coin", async () => {
+    await openPage("/chart");
+    await goTo("2025-03-10");
     await drag(-100);
 
     await chooseTimeframe("4h");
+    expect(leftEdge()).toBe("2025-03-05T20:00");
 
-    expect(window.location.search).toContain(
-      "timeframe=4h&from=2025-03-05T20:00Z",
-    );
-  });
-
-  it("doesn't leave an old date in the address", async () => {
-    await openPage("/chart");
-    await goTo("2024-08-05");
-    expect(window.location.search).toContain("from=2024-08-05T00:00Z");
-
-    await resetChart();
-    await wait(REST_MS);
-
-    expect(window.location.search).not.toContain("from=");
+    await chooseEth();
+    expect(leftEdge()).toBe("2025-03-05T20:00");
   });
 
   it("isn't pulled back when Next.js reports an old address late", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=perp&from=2025-03-10T00:00Z");
+    await openPage("/chart");
+    await goTo("2025-03-10");
     addressDelayMs = 100;
-    await drag(-100);
-    await wait(REST_MS);
+    await chooseTimeframe("4h");
     await drag(-100);
 
-    await wait(3 * REST_MS);
+    await wait(3 * addressDelayMs);
 
-    // Two screens of 100 hours back, not one.
-    expect(window.location.search).toContain("from=2025-03-01T16:00Z");
+    // 100 candles of 4 hours back.
+    expect(leftEdge()).toBe("2025-02-21T08:00");
   });
 
-  it("makes a step for Back of a coin or a date, not of a timeframe", async () => {
+  it("makes a step for Back of a coin, not of a timeframe or a date", async () => {
     await openPage("/chart?coin=BTCUSDT&market=perp&timeframe=1h");
     const stepsBefore = window.history.length;
 
@@ -521,28 +511,25 @@ describe("using it", () => {
     expect(window.history.length).toBe(stepsBefore);
 
     await goTo("2024-08-05");
-    expect(window.history.length).toBe(stepsBefore + 1);
-
     await click("Newest candle");
-    expect(window.history.length).toBe(stepsBefore + 1);
+    expect(window.history.length).toBe(stepsBefore);
 
     await openPicker();
     await click("ETH/USDT Futures", screen.getByRole("dialog"));
-    expect(window.history.length).toBe(stepsBefore + 2);
+    expect(window.history.length).toBe(stepsBefore + 1);
   });
 
-  it("goes back to the date before", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=perp&from=2025-03-10T00:00Z");
-    const values = readValues();
+  it("stays at the same date when Back opens the coin before", async () => {
+    await openPage("/chart");
+    const btcAddress = window.location.search;
+    await chooseEth();
     await goTo("2024-08-05");
-    expect(readValues()).not.toBe(values);
 
-    goToAddress(
-      "/chart?coin=BTCUSDT&market=perp&timeframe=1h&from=2025-03-10T00:00Z",
-    );
+    goToAddress(`/chart${btcAddress}`);
     await wait(0);
 
-    expect(readValues()).toBe(values);
+    expect(screen.getByRole("heading", { name: /BTC/ })).toBeTruthy();
+    expect(leftEdge()).toBe("2024-08-05T00:00");
   });
 
   it("shows nothing of the last coin after Back and Forward to one without candles", async () => {
@@ -569,27 +556,15 @@ describe("using it", () => {
     expect(window.location.search).toBe(newCoinAddress);
   });
 
-  it("doesn't write over the address Back has just gone to", async () => {
-    await openPage("/chart?coin=BTCUSDT&market=perp&from=2025-03-10T00:00Z");
-    await drag(-100);
-    addressDelayMs = 300;
-
-    goToAddress("/chart?coin=BTCUSDT&market=perp&timeframe=1h");
-    await wait(4 * REST_MS);
-
-    expect(window.location.search).not.toContain("from=");
-    expect(readValues()).toContain("28 Dec 2026");
-  });
-
   it("resets the chart from the right-click menu", async () => {
-    await openPage("/chart?from=2025-03-01T16:00Z");
+    await openPage("/chart");
+    await goTo("2025-03-01");
 
     const isBrowserMenuShown = fireEvent.contextMenu(screen.getByRole("img"));
     await click("Reset chart");
 
     expect(isBrowserMenuShown).toBe(false);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(window.location.search).not.toContain("from=");
     expect(readValues()).toContain("28 Dec 2026");
   });
 
@@ -625,7 +600,6 @@ describe("using it", () => {
 
     await click("Newest candle");
 
-    expect(window.location.search).not.toContain("from=");
     expect(readValues()).toContain("28 Dec 2026");
     expect(screen.queryByRole("button", { name: "Newest candle" })).toBeNull();
   });
@@ -633,16 +607,13 @@ describe("using it", () => {
   it("resets the zoom too", async () => {
     await openPage("/chart");
     await drag(-100);
-    await wait(REST_MS);
-    const oneScreenBack = window.location.search;
+    const oneScreenBack = leftEdge();
     await zoomIn();
 
     await resetChart();
     await drag(-100);
-    await wait(REST_MS);
 
-    expect(oneScreenBack).toContain("from=");
-    expect(window.location.search).toBe(oneScreenBack);
+    expect(leftEdge()).toBe(oneScreenBack);
   });
 
   describe("while Next.js still reports the address before", () => {
@@ -682,18 +653,20 @@ describe("using it", () => {
       expect(window.location.search).toBe(
         "?coin=ETHUSDT&market=perp&timeframe=1h",
       );
+      expect(readValues()).toContain("28 Dec 2026");
     });
   });
 
-  it("goes on writing the address after a link that says the same in another order", async () => {
+  it("stays where it is after a link that says the same in another order", async () => {
     await openPage("/chart?coin=BTCUSDT&market=perp&timeframe=1h");
+    const address = window.location.search;
+    await goTo("2024-08-05");
+
     goToAddress("/chart?timeframe=1h&market=perp&coin=BTCUSDT");
-    await wait(REST_MS);
+    await wait(0);
 
-    await drag(-100);
-    await wait(REST_MS);
-
-    expect(window.location.search).toContain("from=");
+    expect(window.location.search).toBe(address);
+    expect(leftEdge()).toBe("2024-08-05T00:00");
   });
 
   it("tries again on its own when loading new candles failed", async () => {
@@ -733,10 +706,9 @@ async function openYoungCoin(firstMinute: string): Promise<void> {
     history: { oldestOpenTime, newestOpenTime: NOW },
   });
   candlesAreSaved({ oldestOpenTime: Date.parse("2026-08-05T16:00Z") });
-  await openPage(
-    `/chart?coin=BTCUSDT&market=perp&timeframe=4h&from=${firstMinute}`,
-    [youngCoin],
-  );
+  await openPage("/chart?coin=BTCUSDT&market=perp&timeframe=4h", [youngCoin]);
+  await goTo("2026-08-06");
+  await drag(-100);
 }
 
 async function wait(milliseconds: number): Promise<void> {
@@ -788,6 +760,12 @@ async function goTo(day: string): Promise<void> {
   await click("Go to a date");
   fireEvent.change(screen.getByLabelText("From"), { target: { value: day } });
   await click("Go");
+}
+
+/** The first candle on screen, in UTC. */
+function leftEdge(): string {
+  const openTime = opened.canvas?.edges.left ?? Number.NaN;
+  return new Date(openTime).toISOString().slice(0, 16);
 }
 
 /** The candle a screen reader reads. */

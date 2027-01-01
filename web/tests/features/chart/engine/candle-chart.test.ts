@@ -145,7 +145,6 @@ describe("opening", () => {
     await settle();
 
     expect(chart.getSnapshot()).toEqual(EMPTY_SNAPSHOT);
-    expect(chart.shownView).toBeNull();
   });
 
   it("uses the new coin's decimals while it loads", async () => {
@@ -263,29 +262,6 @@ describe("keeping the place", () => {
       expect(chart.currentLeftEdgeTime).toBe(AUGUST);
       expect(canvas.candleWidth).toBeCloseTo(candleWidth);
     }
-  });
-
-  it("tells the page at once when another place is opened", async () => {
-    await open({ leftEdgeTime: AUGUST });
-    expect(chart.getSnapshot().restingLeftEdgeTime).toBe(AUGUST);
-
-    await open();
-
-    expect(chart.getSnapshot().restingLeftEdgeTime).toBeNull();
-  });
-
-  it("tells the page about it only when the chart stands still", async () => {
-    await open();
-    canvas.drag(-500);
-    await vi.advanceTimersByTimeAsync(100);
-    expect(chart.getSnapshot().restingLeftEdgeTime).toBeNull();
-
-    await vi.advanceTimersByTimeAsync(REST_MS);
-
-    expect(chart.getSnapshot().restingLeftEdgeTime).toBe(
-      chart.currentLeftEdgeTime,
-    );
-    expect(chart.currentLeftEdgeTime).not.toBeNull();
   });
 
   it("doesn't call half a pixel of rounding a move", async () => {
@@ -1110,15 +1086,20 @@ describe("live candles", () => {
   });
 
   it("don't count as a move, so the chart comes to rest while prices tick", async () => {
-    await open();
-    canvas.drag(-300);
+    await open({ timeframe: "1m" });
+    for (let i = 0; i < 20; i++) {
+      canvas.drag(-900);
+      await settle();
+    }
+    expect(canvas.changes).not.toContain("drop");
 
     for (let i = 0; i < 10; i++) {
-      await tick(hourOf(NOW), String(210 + i));
+      await tick(NEWEST + MINUTE_MS, String(210 + i));
       await vi.advanceTimersByTimeAsync(REST_MS / 4);
     }
 
-    expect(chart.getSnapshot().restingLeftEdgeTime).not.toBeNull();
+    // It only drops far candles at rest.
+    expect(canvas.changes).toContain("drop");
   });
 
   it("belong to one coin and timeframe", async () => {

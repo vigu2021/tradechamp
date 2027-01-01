@@ -5,7 +5,6 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
-  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -19,7 +18,6 @@ import {
 import {
   CandleChart,
   type ChartSnapshot,
-  type ChartView,
   EMPTY_SNAPSHOT,
 } from "@/features/chart/engine/candle-chart";
 import { ChartCanvas } from "@/features/chart/engine/canvas/chart-canvas";
@@ -76,35 +74,21 @@ export function useCandleChart(
 }
 
 /**
- * Keeps the chart and the address in step, both ways: a new address changes the chart, and moving the chart changes the
- * address. Returns how to open something else.
+ * Shows the coin and timeframe of the address, whoever changed it: a button, Back or a link. The chart stays at the same
+ * moment in time.
  */
 export function useChartAddress(
   chart: CandleChart | null,
   target: ChartTarget,
-) {
+): void {
   const search = useChartSearch();
-  const writtenAddress = useRef<string | null>(null);
-  const status = useChartValue(chart, "status");
-  const restingLeftEdgeTime = useChartValue(chart, "restingLeftEdgeTime");
 
-  function write(view: ChartView, step: "new step for Back" | "same step") {
-    writeAddress(view, step);
-    writtenAddress.current = currentSearch();
-  }
-
-  /** Shows it at once. The address follows, and brings the chart back here on Back or a reload. */
-  function open(view: ChartView, step: "new step for Back" | "same step") {
-    write(view, step);
-    void chart?.show(view);
-  }
-
-  // The address changed.
   const showTarget = useEffectEvent((newSearch: string) => {
-    const isOwnChange = newSearch === writtenAddress.current;
-    const isPageLeft = currentSearch() === null;
-    if (!isPageLeft && (!chart?.shownView || !isOwnChange)) {
-      open(target, "same step");
+    const isPageLeft = newSearch !== currentSearch();
+    if (chart && !isPageLeft) {
+      // Fills in what the address left out, and remembers it for next time.
+      writeAddress(target, "same step");
+      void chart.show({ ...target, leftEdgeTime: chart.currentLeftEdgeTime });
     }
   });
   useEffect(() => {
@@ -113,35 +97,13 @@ export function useChartAddress(
     }
   }, [chart, search]);
 
-  // The coin got its first candles.
+  // The coin got its first candles. Otherwise the chart already shows them, and this does nothing.
   const hasCandles = target.instrument.history !== null;
-  const showFirstCandles = useEffectEvent(() => {
-    if (!chart?.shownView) {
-      open(target, "same step");
-    }
-  });
   useEffect(() => {
     if (chart && hasCandles) {
-      showFirstCandles();
+      showTarget(search);
     }
-  }, [chart, hasCandles]);
-
-  // The chart shows something else, or was moved and now stands still.
-  const writeShown = useEffectEvent((leftEdge: number | null) => {
-    const shownView = chart?.shownView;
-    // After Back, the address already belongs to another view, which the chart is about to show.
-    const isAddressOurs = currentSearch() === writtenAddress.current;
-    if (shownView && isAddressOurs) {
-      write({ ...shownView, leftEdgeTime: leftEdge }, "same step");
-    }
-  });
-  useEffect(() => {
-    if (status === "ready") {
-      writeShown(restingLeftEdgeTime);
-    }
-  }, [status, restingLeftEdgeTime]);
-
-  return open;
+  }, [chart, search, hasCandles]);
 }
 
 /** One value of the chart's state. The component renders again only when that value changes. */

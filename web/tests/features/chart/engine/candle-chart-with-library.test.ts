@@ -417,7 +417,7 @@ describe("live candles", () => {
       await vi.advanceTimersByTimeAsync(100);
     }
 
-    expect(chart.getSnapshot().restingLeftEdgeTime).not.toBeNull();
+    expect(chart.currentLeftEdgeTime).not.toBeNull();
     expect(drawnCloses().at(-1)).toBe(49319);
   });
 });

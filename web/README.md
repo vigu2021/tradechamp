@@ -88,7 +88,7 @@ Shared pieces in `components/`, each in a folder named after its purpose:
 
 ## The chart
 
-`features/chart/` is the page `/chart`. What it shares with the watchlist about a coin is in `lib/coins.ts`, because features never import each other: importing the chart would make the watchlist download the chart library too. The address says what it shows, so reload, Back and a sent link work.
+`features/chart/` is the page `/chart`. What it shares with the watchlist about a coin is in `lib/coins.ts`, because features never import each other: importing the chart would make the watchlist download the chart library too. The address says which coin and timeframe it shows, so reload, Back and a sent link keep those. Only the chart knows the date it was moved to, so a reload starts at the newest candles again.
 
 `engine/` is the chart itself. It lives outside React, because moving the chart changes it 60 times a second. `hooks.ts` connects the two: a component reads one value of the chart with `useChartValue`.
 
@@ -104,7 +104,7 @@ In `components/`, `chart-screen.tsx` is the page and `main-chart.tsx` puts its p
 - `saved/candle-blocks.ts` cuts the history into the blocks that are asked for.
 - `tests/features/chart/fake-canvas.ts` stands in for `ChartCanvas` in most tests. `chart-canvas.test.ts` checks the real library, so a rule about how the chart moves or zooms belongs there too. `fake-binance.ts` stands in for Binance.
 
-The chart remembers one thing: the time at its left edge, or nothing while it follows the newest candles. That is why switching timeframe or coin keeps your place. If hardly any candles come after it, the screen fills with older ones instead, but the place is still remembered. The address only follows it: a change the page made itself never moves the chart.
+The chart remembers one thing: the time at its left edge, or nothing while it follows the newest candles. That is why switching timeframe or coin keeps your place. If hardly any candles come after it, the screen fills with older ones instead, but the place is still remembered.
 
 ## API types
 

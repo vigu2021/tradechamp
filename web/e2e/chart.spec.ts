@@ -84,12 +84,12 @@ for (const { device, screen } of [
         await page.getByLabel("From").fill(day);
         await page.getByRole("button", { name: "Go", exact: true }).click();
         const startOfDay = new Date(`${day}T00:00`).getTime();
-        await expect.poll(() => leftEdgeInAddress(page)).toBe(startOfDay);
+        await expect.poll(() => firstDayOnScreen(page)).toBe(day);
 
         await switchTo(page, "15m");
 
         await expect(page).toHaveURL(/timeframe=15m/);
-        expect(leftEdgeInAddress(page)).toBe(startOfDay);
+        expect(await firstDayOnScreen(page)).toBe(day);
         expect(await timeOnScreen(page)).toBeGreaterThan(startOfDay);
       });
 
@@ -112,12 +112,11 @@ for (const { device, screen } of [
           await chartOf(page).click({ button: "right" });
           await page.getByRole("button", { name: "Reset chart" }).click();
         }
-        await expect(page).not.toHaveURL(/from=/);
+        await expect.poll(() => timeOnScreen(page)).toBeGreaterThan(oldTime);
 
         await switchTo(page, "1h");
 
         expect(await timeOnScreen(page)).toBeGreaterThan(oldTime);
-        await expect(page).not.toHaveURL(/from=/);
       });
     });
   });
@@ -195,8 +194,13 @@ function chartOf(page: Page) {
   return page.getByRole("img", { name: /candles/ });
 }
 
-function leftEdgeInAddress(page: Page): number {
-  return Date.parse(new URL(page.url()).searchParams.get("from") ?? "");
+/** "Go to" starts from the day at the left edge. */
+async function firstDayOnScreen(page: Page): Promise<string> {
+  await page.getByRole("button", { name: "Go to a date" }).click();
+  const day = await page.getByLabel("From").inputValue();
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("From")).toBeHidden();
+  return day;
 }
 
 async function switchTo(page: Page, timeframe: string) {

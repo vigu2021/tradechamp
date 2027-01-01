@@ -45,7 +45,7 @@ export type ChartView = {
 export type ChartSnapshot = {
   status: "loading" | "ready" | "failed";
   chartError: unknown;
-  /** The one pointed at or chosen with the arrow keys, or else the last one on screen. */
+  /** The one pointed at, or else the last one on screen. */
   candleToRead: Candle | null;
   /** The timeframe of the candles on screen: while another one loads, still the old one. Null before the first ones. */
   drawnTimeframe: Timeframe | null;
@@ -56,10 +56,7 @@ export type ChartSnapshot = {
   livePrice: LivePrice | null;
   isNewestVisible: boolean;
   isOldestVisible: boolean;
-  /** Only changes once the chart stands still. */
-  restingLeftEdgeTime: number | null;
   priceDecimals: number;
-  /** The open time of the last candle there is on the chart, on screen or not. */
 };
 
 /** Everything `CandleChart` uses of the canvas, so tests can give it another one. */
@@ -79,7 +76,6 @@ export const EMPTY_SNAPSHOT: ChartSnapshot = {
   livePrice: null,
   isNewestVisible: true,
   isOldestVisible: false,
-  restingLeftEdgeTime: null,
   priceDecimals: 0,
 };
 
@@ -144,13 +140,6 @@ export class CandleChart {
   /** The time at the left edge right now, even while the chart is moving. Null follows the newest candles. */
   get currentLeftEdgeTime(): number | null {
     return this.place.leftEdgeTime;
-  }
-
-  /** What the chart is on, or null for a coin without candles. */
-  get shownView(): ChartView | null {
-    return (
-      this.view && { ...this.view, leftEdgeTime: this.currentLeftEdgeTime }
-    );
   }
 
   /** The first candle on screen, also while following the newest. */
@@ -254,7 +243,6 @@ export class CandleChart {
       status: "loading",
       isLoadingMoreFailed: false,
       isUpdatingFailed: false,
-      restingLeftEdgeTime: leftEdgeTime,
     });
     this.livePrices.openOrTurnOff();
 
@@ -494,7 +482,6 @@ export class CandleChart {
 
     this.place.onRest(visibleRange);
     this.loaded.dropFarBlocks(visibleRange);
-    this.publish({ restingLeftEdgeTime: this.place.leftEdgeTime });
   }
 
   private onPoint(openTime: number | null): void {

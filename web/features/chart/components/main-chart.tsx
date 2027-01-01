@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ChartTarget } from "@/features/chart/chart-address";
+import { type ChartTarget, writeAddress } from "@/features/chart/chart-address";
 import {
   type ChosenDays,
   GoToDialog,
@@ -42,7 +42,7 @@ export function MainChart({
   const { instrument, timeframe } = target;
   const plotRef = useRef<HTMLDivElement>(null);
   const chart = useCandleChart(plotRef);
-  const open = useChartAddress(chart, target);
+  useChartAddress(chart, target);
   const [openDialog, setOpenDialog] = useState<"coins" | "go to" | null>(null);
   const [menuPlace, setMenuPlace] = useState<MenuPlace | null>(null);
   const status = useChartValue(chart, "status");
@@ -50,38 +50,34 @@ export function MainChart({
   const priceDecimals = useChartValue(chart, "priceDecimals");
 
   function openTimeframe(newTimeframe: Timeframe) {
-    if (chart) {
-      const leftEdgeNow = chart.currentLeftEdgeTime;
-      open(
-        { instrument, timeframe: newTimeframe, leftEdgeTime: leftEdgeNow },
-        "same step",
-      );
-    }
+    writeAddress({ instrument, timeframe: newTimeframe }, "same step");
   }
 
   function openInstrument(newInstrument: Instrument) {
-    if (chart) {
-      const leftEdgeNow = chart.currentLeftEdgeTime;
-      open(
-        { instrument: newInstrument, timeframe, leftEdgeTime: leftEdgeNow },
-        "new step for Back",
-      );
-    }
+    writeAddress({ instrument: newInstrument, timeframe }, "new step for Back");
   }
 
   function goTo(days: ChosenDays) {
     const period = chart && goToPeriod(days, timeframe, chart.width);
     if (period) {
-      open({ instrument, ...period, canLeaveSpace: true }, "new step for Back");
+      // First, so a new timeframe opens at the new date too.
+      void chart.show({ instrument, ...period, canLeaveSpace: true });
+      writeAddress({ instrument, timeframe: period.timeframe }, "same step");
     }
+  }
+
+  function goToNewest() {
+    void chart?.show({ instrument, timeframe, leftEdgeTime: null });
   }
 
   function resetChart() {
     setMenuPlace(null);
-    open(
-      { instrument, timeframe, leftEdgeTime: null, hasNormalZoom: true },
-      "same step",
-    );
+    void chart?.show({
+      instrument,
+      timeframe,
+      leftEdgeTime: null,
+      hasNormalZoom: true,
+    });
   }
 
   useEffect(() => void chart?.refresh(instrument), [chart, instrument]);
@@ -128,9 +124,7 @@ export function MainChart({
           <button
             type="button"
             aria-label="Newest candle"
-            onClick={() =>
-              open({ instrument, timeframe, leftEdgeTime: null }, "same step")
-            }
+            onClick={goToNewest}
             className="absolute right-20 bottom-(--free-strip) z-10 hidden size-11 place-items-center rounded-full bg-raised text-2xl leading-none shadow-lg pointer-coarse:grid"
           >
             »
