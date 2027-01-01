@@ -91,7 +91,7 @@ afterEach(() => {
 
 it("keeps the time and the candle width when the price axis gets wider", async () => {
   await open({ timeframe: "1m", leftEdgeTime: MARCH });
-  await press("-", 8);
+  await zoom("out", 8);
   const place = chart.currentLeftEdgeTime;
   const { width, candleWidth } = canvas;
 
@@ -200,9 +200,9 @@ it("keeps the place after a turn of the wheel that moved nothing", async () => {
 it("keeps the place on a filled screen with the widest candles", async () => {
   const place = NEWEST - 200 * MINUTE_MS;
   await open({ timeframe: "1m", leftEdgeTime: place });
+  await zoom("in", 30);
 
   await open({ timeframe: "1d", leftEdgeTime: place });
-  await press("+", 12);
 
   expect(canvas.candleWidth).toBeCloseTo(60, 0);
   expect(chart.getSnapshot().isNewestVisible).toBe(true);
@@ -219,34 +219,6 @@ it("opens at the normal width after a gap that ends just before a block does", a
   expect(canvas.candleWidth).toBeCloseTo(8, 1);
   expect(chart.firstVisibleTime).toBe(nextCandle);
   expect(chart.currentLeftEdgeTime).toBe(MARCH);
-});
-
-it("steps once for every arrow key, also faster than the screen is drawn", async () => {
-  await open({ leftEdgeTime: MARCH });
-  await press("PageUp", 1);
-  const lastOnScreen = chart.getSnapshot().candleToRead?.openTime ?? 0;
-
-  for (let i = 0; i < 3; i++) {
-    chart.handleKey("ArrowRight");
-  }
-  await drawn(nextMicrotasks());
-
-  expect(chart.getSnapshot().candleToRead?.openTime).toBe(
-    lastOnScreen + 3 * HOUR,
-  );
-});
-
-it("steps from the last candle to the next one with the mouse on the chart", async () => {
-  await open({ leftEdgeTime: MARCH });
-  const lastOnScreen = chart.getSnapshot().candleToRead?.openTime ?? 0;
-  pointAtRightEdge();
-  await nextFrames();
-  expect(chart.getSnapshot().candleToRead?.openTime).toBe(lastOnScreen);
-
-  await press("ArrowRight", 1);
-  await press("-", 1);
-
-  expect(chart.getSnapshot().candleToRead?.openTime).toBe(lastOnScreen + HOUR);
 });
 
 it("shows the whole period from Go to when its prices make the axis wider", async () => {
@@ -499,17 +471,13 @@ function topMargin(): number {
   return scaleMargins.top;
 }
 
-function pointAtRightEdge(): void {
-  const place = { clientX: canvas.width - 2, clientY: 200, bubbles: true };
-  for (const part of screen.container.querySelectorAll("canvas")) {
-    part.dispatchEvent(new MouseEvent("mouseenter", place));
-    part.dispatchEvent(new MouseEvent("mousemove", place));
-  }
-}
-
-async function press(key: string, times: number): Promise<void> {
+/** With the mouse wheel, in the middle of the chart. */
+async function zoom(direction: "in" | "out", times: number): Promise<void> {
+  const deltaY = direction === "in" ? -100 : 100;
   for (let i = 0; i < times; i++) {
-    chart.handleKey(key);
+    screen.container.firstElementChild?.dispatchEvent(
+      new WheelEvent("wheel", { deltaY, clientX: 200, bubbles: true }),
+    );
     await nextFrames();
   }
 }

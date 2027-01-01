@@ -141,7 +141,8 @@ describe("opening", () => {
     await open({ leftEdgeTime: AUGUST });
 
     await open({ instrument: newCoin });
-    await press("PageUp", "Home", "ArrowLeft");
+    canvas.drag(-100);
+    await settle();
 
     expect(chart.getSnapshot()).toEqual(EMPTY_SNAPSHOT);
     expect(chart.shownView).toBeNull();
@@ -268,7 +269,7 @@ describe("keeping the place", () => {
     await open({ leftEdgeTime: AUGUST });
     expect(chart.getSnapshot().restingLeftEdgeTime).toBe(AUGUST);
 
-    await press("End");
+    await open();
 
     expect(chart.getSnapshot().restingLeftEdgeTime).toBeNull();
   });
@@ -341,11 +342,10 @@ describe("a place with few candles after it", () => {
     expect(chart.currentLeftEdgeTime).toBe(place);
   });
 
-  it("is kept while new candles come in, zooming with the keys and resizing", async () => {
+  it("is kept while new candles come in and when resizing", async () => {
     await open({ leftEdgeTime: PLACE });
 
     await refreshWith(NEWEST + 3 * HOUR);
-    await press("-", "+", "+");
     canvas.resize(500);
     await settle();
 
@@ -397,7 +397,7 @@ describe("switching quickly", () => {
     const answers = holdAnswers();
 
     const shown = chart.show(viewOf({ timeframe: "1d", leftEdgeTime: AUGUST }));
-    await press("ArrowLeft");
+    await settle();
     expect(chart.getSnapshot()).toMatchObject({
       candleToRead,
       drawnTimeframe: "1h",
@@ -835,128 +835,21 @@ describe("reading candles", () => {
     expect(chart.getSnapshot().candleToRead?.openTime).toBe(canvas.edges.right);
   });
 
-  it("steps from candle to candle with the arrow keys", async () => {
-    await open();
-
-    await press("ArrowLeft", "ArrowLeft", "ArrowRight");
-
-    const expected = hourOf(NEWEST) - HOUR;
-    expect(chart.getSnapshot().candleToRead?.openTime).toBe(expected);
-    expect(canvas.pointedCandle?.openTime).toBe(expected);
-  });
-
-  it("keeps the crosshair on the chosen candle when zooming moves the candles", async () => {
-    await open();
-    await press("ArrowLeft");
-    // The library leaves it where it was on screen, which is another candle now.
-    canvas.pointedCandle = null;
-
-    await press("-");
-
-    expect(canvas.pointedCandle).toEqual(chart.getSnapshot().candleToRead);
-    expect(canvas.pointedCandle).toMatchObject({
-      openTime: hourOf(NEWEST) - HOUR,
-    });
-  });
-
-  it("lets go of the chosen candle once it is off the screen", async () => {
-    await open({ leftEdgeTime: AUGUST });
-    await press("ArrowLeft");
-
-    canvas.drag(300);
-    await settle();
-    canvas.drag(-300);
-    await settle();
-
-    expect(canvas.pointedCandle).toBeNull();
-    expect(chart.getSnapshot().candleToRead?.openTime).toBe(canvas.edges.right);
-  });
-
-  it("moves the chart along when a step leaves the screen", async () => {
-    await open({ leftEdgeTime: AUGUST });
-    canvas.events.onPoint(AUGUST);
-
-    await press("ArrowLeft");
-
-    expect(canvas.edges.left).toBe(AUGUST - HOUR);
-    expect(chart.getSnapshot().candleToRead?.openTime).toBe(AUGUST - HOUR);
-  });
-
-  it("goes to both ends of the history with Home and End", async () => {
-    await open({ leftEdgeTime: AUGUST });
-
-    await press("Home");
-    expect(canvas.edges.left).toBe(OLDEST);
-
-    await press("End");
-    expect(canvas.edges.right).toBe(hourOf(NEWEST));
-  });
-
-  it("moves by screens with Page Up and Page Down", async () => {
-    await open({ leftEdgeTime: AUGUST });
-
-    await press("PageUp");
-    expect(canvas.edges.left).toBe(AUGUST - 100 * HOUR);
-
-    await press("PageDown");
-    expect(canvas.edges.left).toBe(AUGUST);
-  });
-
-  it("lets go of the candle chosen with the arrow keys when moving by screens", async () => {
-    await open({ leftEdgeTime: AUGUST });
-    await press("ArrowLeft", "PageUp");
-
-    expect(canvas.pointedCandle).toBeNull();
-    expect(chart.getSnapshot().candleToRead?.openTime).toBe(canvas.edges.right);
-  });
-
-  it("zooms within the timeframe's limits", async () => {
-    await open({ leftEdgeTime: AUGUST });
-
-    await press(...Array<string>(20).fill("-"));
-    expect(canvas.candleWidth).toBeCloseTo(2);
-
-    await press(...Array<string>(30).fill("+"));
-    expect(canvas.candleWidth).toBeCloseTo(60);
-  });
-
-  it("leaves little space after the newest candle when zooming in on it", async () => {
+  it("leaves little space after the newest candle when the candles are wide", async () => {
     canvas.width = 300;
-    await open();
+    await open({ leftEdgeTime: AUGUST });
+    await zoomTo(60);
 
-    await press(...Array<string>(12).fill("+"));
+    await open();
 
     // A quarter of the five candles that fit.
     expect(canvas.candleWidth).toBeCloseTo(60);
     expect(canvas.visibleRange?.to).toBeCloseTo(canvas.candles.length + 0.25);
   });
 
-  it("zooms in on the candles, not on the empty space after them", async () => {
-    const leftEdgeTime = hourOf(NEWEST) - 13 * HOUR;
-    await open({ leftEdgeTime, canLeaveSpace: true });
-
-    await press(...Array<string>(6).fill("+"));
-
-    expect(canvas.edges.left).toBe(leftEdgeTime);
-    expect(canvas.edges.right).toBe(hourOf(NEWEST));
-  });
-
-  it("shows older candles, not more empty space, when zooming out of it", async () => {
-    await open({
-      leftEdgeTime: hourOf(NEWEST) - 13 * HOUR,
-      canLeaveSpace: true,
-    });
-    const spaceBefore = canvas.visibleRange?.to;
-
-    await press("-");
-
-    expect(canvas.edges.left).toBe(hourOf(NEWEST) - 38 * HOUR);
-    expect(canvas.visibleRange?.to).toBe(spaceBefore);
-  });
-
   it("resets to the newest candles at the normal zoom", async () => {
     await open({ leftEdgeTime: AUGUST });
-    await press("+", "+", "+");
+    await zoomTo(20);
 
     await open({ hasNormalZoom: true });
 
@@ -967,18 +860,11 @@ describe("reading candles", () => {
 
   it("resets the zoom while already at the newest candles", async () => {
     await open();
-    await press("-", "-");
+    await zoomTo(4);
 
     await open({ hasNormalZoom: true });
 
     expect(canvas.candleWidth).toBeCloseTo(8);
-  });
-
-  it("leaves every other key alone", async () => {
-    await open();
-
-    expect(chart.handleKey("Tab")).toBe(false);
-    expect(chart.handleKey("constructor")).toBe(false);
   });
 });
 
@@ -1125,7 +1011,7 @@ describe("live candles", () => {
     }
 
     expect(canvas.changes).toContain("drop");
-    await press("End");
+    await open({ timeframe: "1m" });
 
     expect(closeAt(NEWEST + MINUTE_MS)).toBe(200);
     expect(isUnbroken()).toBe(true);
@@ -1163,7 +1049,7 @@ describe("live candles", () => {
     expect(chart.getSnapshot().livePrice?.price).toBe("209");
     expect(closeAt(NEWEST + MINUTE_MS)).toBeUndefined();
 
-    await press("End");
+    await open({ timeframe: "1m" });
 
     expect(closeAt(NEWEST + MINUTE_MS)).toBe(209);
     expect(isUnbroken()).toBe(true);
@@ -1400,11 +1286,12 @@ async function tick(openTime: number, close: string): Promise<void> {
   await settle();
 }
 
-async function press(...keys: string[]): Promise<void> {
-  for (const key of keys) {
-    expect(chart.handleKey(key)).toBe(true);
-    await settle();
-  }
+/** By hand, keeping the right edge in place. */
+async function zoomTo(candleWidth: number): Promise<void> {
+  const { to } = canvas.visibleRange ?? { to: 0 };
+  canvas.moveByHand({ from: to - canvas.width / candleWidth, to });
+  await settle();
+  expect(canvas.candleWidth).toBeCloseTo(candleWidth);
 }
 
 /** Long enough for every answer and frame, too short for the chart to count as standing still. */

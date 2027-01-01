@@ -81,7 +81,6 @@ export class ChartCanvas {
   private outerWidth: number | null = null;
   private paneHeight: number | null = null;
   private isHeld = false;
-  private isPointedByCode = false;
 
   constructor(
     container: HTMLElement,
@@ -241,20 +240,6 @@ export class ChartCanvas {
       .timeScale()
       .setVisibleLogicalRange({ from: from + 0.5, to: to - 0.5 });
     this.reportViewAfterFrame();
-  }
-
-  /** Put the crosshair on a candle, or take it away. */
-  pointAt(candle: Candle | null): void {
-    this.isPointedByCode = candle !== null;
-    if (candle) {
-      this.chart.setCrosshairPosition(
-        candle.close,
-        timeFrom(candle),
-        this.candleSeries,
-      );
-    } else {
-      this.chart.clearCrosshairPosition();
-    }
   }
 
   private optionsWith(
@@ -433,15 +418,9 @@ export class ChartCanvas {
           this.reportViewAfterFrame();
         }
       });
-    this.chart.subscribeCrosshairMove(({ time, sourceEvent }) => {
-      // Without a source event, it was `pointAt` or candles that moved under a still pointer.
-      if (sourceEvent) {
-        this.isPointedByCode = false;
-      }
-      if (!this.isPointedByCode) {
-        this.events.onPoint(time === undefined ? null : msFrom(time));
-      }
-    });
+    this.chart.subscribeCrosshairMove(({ time }) =>
+      this.events.onPoint(time === undefined ? null : msFrom(time)),
+    );
   }
 
   /** Asked for again on every change, so it always runs after the library's own frame. */

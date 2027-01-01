@@ -12,7 +12,6 @@ export class FakeCanvas implements CandleCanvas {
   visibleRange: VisibleRange | null = null;
   candles: readonly Candle[] = [];
   rules: Parameters<CandleCanvas["applyRules"]>[0] | null = null;
-  pointedCandle: Candle | null = null;
   /** The name of every call that changed the candles. */
   readonly changes: string[] = [];
 
@@ -99,10 +98,6 @@ export class FakeCanvas implements CandleCanvas {
     this.width = width;
     this.visibleRange = { from: to - candleCount, to };
     this.events.onResize();
-  }
-
-  pointAt(candle: Candle | null): void {
-    this.pointedCandle = candle;
   }
 
   private shift(step: number): void {

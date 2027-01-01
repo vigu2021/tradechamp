@@ -40,7 +40,7 @@ for (const { device, screen } of [
       });
       await logIn(page);
       await page.getByRole("link", { name: "Open chart" }).click();
-      await expect(chartOf(page)).toHaveAttribute("aria-valuetext", /close/);
+      await expect(chartOf(page)).toHaveAccessibleDescription(/close/);
       await expect(page.getByRole("button", { name: COIN })).toBeVisible();
 
       await test.step("the price moves live, and says so when it can't", async () => {
@@ -57,10 +57,11 @@ for (const { device, screen } of [
       await test.step("dragging back always shows older candles", async () => {
         await switchTo(page, "1m");
         await timeOnScreen(page);
-        await chartOf(page).focus();
-        for (let i = 0; i < 8; i++) {
+        await chartOf(page).hover();
+        for (let i = 0; i < 20; i++) {
           // As slow as a person: the chart zooms once per frame.
-          await page.keyboard.press("-", { delay: 50 });
+          await page.mouse.wheel(0, 100);
+          await page.waitForTimeout(50);
         }
         const startTime = await timeOnScreen(page);
         const endTime = startTime - MINUTES_TO_DRAG_BACK * MINUTE_MS;
@@ -191,7 +192,7 @@ async function logIn(page: Page) {
 }
 
 function chartOf(page: Page) {
-  return page.getByRole("slider");
+  return page.getByRole("img", { name: /candles/ });
 }
 
 function leftEdgeInAddress(page: Page): number {
@@ -212,8 +213,11 @@ async function switchTo(page: Page, timeframe: string) {
 /** The open time of the last candle on screen, once the pointer is off the chart and two readings agree. */
 async function timeOnScreen(page: Page): Promise<number> {
   await page.mouse.move(0, 0);
-  const readTime = async () =>
-    Number(await chartOf(page).getAttribute("aria-valuenow"));
+  // The description starts with the candle's time: "Mon 5 Aug 2024 13:15, open ...".
+  const readTime = async () => {
+    const values = await chartOf(page).getAttribute("aria-description");
+    return Date.parse(values?.split(",")[0] ?? "");
+  };
   let time = Number.NaN;
   await expect
     .poll(async () => {

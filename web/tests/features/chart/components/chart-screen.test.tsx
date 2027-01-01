@@ -19,9 +19,15 @@ import {
   candlesAnswer,
   FakeBinance,
 } from "@/tests/features/chart/fake-binance";
+import type { FakeCanvas } from "@/tests/features/chart/fake-canvas";
 import { apiError } from "@/tests/support/api-error";
 import { instrument } from "@/tests/support/coins";
 import { renderWithQueryClient } from "@/tests/support/render-with-query-client";
+
+/** The pretend canvas of the chart on the page. */
+const opened = vi.hoisted((): { canvas: FakeCanvas | null } => ({
+  canvas: null,
+}));
 
 vi.mock("@/features/chart/api");
 vi.mock("@/features/chart/engine/canvas/chart-canvas", async () => {
@@ -34,6 +40,7 @@ vi.mock("@/features/chart/engine/canvas/chart-canvas", async () => {
         events: ConstructorParameters<typeof FakeCanvas>[0],
       ) {
         super(events);
+        opened.canvas = this;
       }
     },
   };
@@ -199,9 +206,7 @@ describe("what it says", () => {
   });
 
   it("at the start of the history", async () => {
-    await openPage("/chart");
-
-    await press("Home");
+    await openPage("/chart?from=2022-01-01T00:00Z");
 
     expect(screen.getByText("History starts Sat 1 Jan 2022")).toBeTruthy();
   });
@@ -293,22 +298,6 @@ describe("the live price", () => {
     await wait(REFRESH_MS);
 
     expect(priceOnTop("101.50")).toBeTruthy();
-  });
-
-  it("is the slider's end, also while reading an older candle", async () => {
-    await openPage("/chart");
-    act(() =>
-      binance.socket.sendCandle(candle(NEWEST_HOUR + HOUR, "50600"), 1),
-    );
-    await wait(0);
-
-    await press("ArrowLeft");
-
-    const slider = screen.getByRole("slider");
-    expect(slider.getAttribute("aria-valuemax")).toBe(
-      String(NEWEST_HOUR + HOUR),
-    );
-    expect(slider.getAttribute("aria-valuenow")).toBe(String(NEWEST_HOUR));
   });
 
   it("never stands next to another coin's name", async () => {
@@ -452,7 +441,7 @@ describe("using it", () => {
     expect(window.location.search).toContain(
       "timeframe=1d&from=2024-08-05T00:00Z",
     );
-    await press("End");
+    await click("Newest candle");
     expect(window.location.search).not.toContain("from=");
   });
 
@@ -479,21 +468,9 @@ describe("using it", () => {
     expect(from.value).toBe("2026-08-06");
   });
 
-  it("reads a candle within the range of the slider", async () => {
-    await openYoungCoin("2026-08-05T17:30Z");
-    for (let i = 0; i < 101; i++) {
-      await press("ArrowLeft");
-    }
-
-    const slider = screen.getByRole("slider");
-    const firstCandle = String(Date.parse("2026-08-05T16:00Z"));
-    expect(slider.getAttribute("aria-valuenow")).toBe(firstCandle);
-    expect(slider.getAttribute("aria-valuemin")).toBe(firstCandle);
-  });
-
   it("writes the place in the address once the chart stands still", async () => {
     await openPage("/chart");
-    await press("PageUp");
+    await drag(-100);
     expect(window.location.search).not.toContain("from=");
 
     await wait(REST_MS);
@@ -503,7 +480,7 @@ describe("using it", () => {
 
   it("keeps the place it has moved to when switching before it stands still", async () => {
     await openPage("/chart?coin=BTCUSDT&market=perp&from=2025-03-10T00:00Z");
-    await press("PageUp");
+    await drag(-100);
 
     await chooseTimeframe("4h");
 
@@ -517,7 +494,7 @@ describe("using it", () => {
     await goTo("2024-08-05");
     expect(window.location.search).toContain("from=2024-08-05T00:00Z");
 
-    await press("End");
+    await resetChart();
     await wait(REST_MS);
 
     expect(window.location.search).not.toContain("from=");
@@ -526,9 +503,9 @@ describe("using it", () => {
   it("isn't pulled back when Next.js reports an old address late", async () => {
     await openPage("/chart?coin=BTCUSDT&market=perp&from=2025-03-10T00:00Z");
     addressDelayMs = 100;
-    await press("PageUp");
+    await drag(-100);
     await wait(REST_MS);
-    await press("PageUp");
+    await drag(-100);
 
     await wait(3 * REST_MS);
 
@@ -546,7 +523,7 @@ describe("using it", () => {
     await goTo("2024-08-05");
     expect(window.history.length).toBe(stepsBefore + 1);
 
-    await press("End");
+    await click("Newest candle");
     expect(window.history.length).toBe(stepsBefore + 1);
 
     await openPicker();
@@ -585,7 +562,7 @@ describe("using it", () => {
 
     goToAddress(newCoinAddress);
     await wait(REST_MS);
-    await press("Home");
+    await drag(-100);
     await wait(REST_MS);
 
     expect(readValues()).toBe("No candles");
@@ -594,7 +571,7 @@ describe("using it", () => {
 
   it("doesn't write over the address Back has just gone to", async () => {
     await openPage("/chart?coin=BTCUSDT&market=perp&from=2025-03-10T00:00Z");
-    await press("PageUp");
+    await drag(-100);
     addressDelayMs = 300;
 
     goToAddress("/chart?coin=BTCUSDT&market=perp&timeframe=1h");
@@ -607,9 +584,7 @@ describe("using it", () => {
   it("resets the chart from the right-click menu", async () => {
     await openPage("/chart?from=2025-03-01T16:00Z");
 
-    const isBrowserMenuShown = fireEvent.contextMenu(
-      screen.getByRole("slider"),
-    );
+    const isBrowserMenuShown = fireEvent.contextMenu(screen.getByRole("img"));
     await click("Reset chart");
 
     expect(isBrowserMenuShown).toBe(false);
@@ -620,7 +595,7 @@ describe("using it", () => {
 
   it("closes the right-click menu with a click beside it", async () => {
     await openPage("/chart");
-    fireEvent.contextMenu(screen.getByRole("slider"));
+    fireEvent.contextMenu(screen.getByRole("img"));
 
     fireEvent.click(screen.getByRole("dialog"));
 
@@ -631,7 +606,7 @@ describe("using it", () => {
     await openPage("/chart");
 
     const isBrowserMenuShown = fireEvent(
-      screen.getByRole("slider"),
+      screen.getByRole("img"),
       new PointerEvent("contextmenu", {
         bubbles: true,
         cancelable: true,
@@ -657,14 +632,13 @@ describe("using it", () => {
 
   it("resets the zoom too", async () => {
     await openPage("/chart");
-    await press("PageUp");
+    await drag(-100);
     await wait(REST_MS);
     const oneScreenBack = window.location.search;
-    await press("+");
-    await press("+");
+    await zoomIn();
 
     await resetChart();
-    await press("PageUp");
+    await drag(-100);
     await wait(REST_MS);
 
     expect(oneScreenBack).toContain("from=");
@@ -687,7 +661,7 @@ describe("using it", () => {
 
       expect(window.location.search).toContain("coin=BTCUSDT");
       expect(screen.getByRole("heading", { name: /BTC/ })).toBeTruthy();
-      expect(screen.getByRole("slider").ariaLabel).toContain("BTC");
+      expect(screen.getByRole("img").ariaLabel).toContain("BTC");
     });
 
     it("resets the timeframe just chosen", async () => {
@@ -716,23 +690,10 @@ describe("using it", () => {
     goToAddress("/chart?timeframe=1h&market=perp&coin=BTCUSDT");
     await wait(REST_MS);
 
-    await press("PageUp");
+    await drag(-100);
     await wait(REST_MS);
 
     expect(window.location.search).toContain("from=");
-  });
-
-  it("leaves the browser's own shortcuts alone", async () => {
-    await openPage("/chart");
-
-    const chart = screen.getByRole("slider");
-
-    expect(fireEvent.keyDown(chart, { key: "-" })).toBe(false);
-    expect(fireEvent.keyDown(chart, { key: "-", ctrlKey: true })).toBe(true);
-    expect(fireEvent.keyDown(chart, { key: "-", metaKey: true })).toBe(true);
-    expect(fireEvent.keyDown(chart, { key: "ArrowLeft", altKey: true })).toBe(
-      true,
-    );
   });
 
   it("tries again on its own when loading new candles failed", async () => {
@@ -772,8 +733,10 @@ async function openYoungCoin(firstMinute: string): Promise<void> {
     history: { oldestOpenTime, newestOpenTime: NOW },
   });
   candlesAreSaved({ oldestOpenTime: Date.parse("2026-08-05T16:00Z") });
-  await openPage("/chart?coin=BTCUSDT&market=perp&timeframe=4h", [youngCoin]);
-  await press("Home");
+  await openPage(
+    `/chart?coin=BTCUSDT&market=perp&timeframe=4h&from=${firstMinute}`,
+    [youngCoin],
+  );
 }
 
 async function wait(milliseconds: number): Promise<void> {
@@ -788,13 +751,20 @@ async function click(
   await wait(0);
 }
 
-async function press(key: string): Promise<void> {
-  fireEvent.keyDown(screen.getByRole("slider"), { key });
+/** By this many candles: negative goes to older ones. */
+async function drag(candleCount: number): Promise<void> {
+  act(() => opened.canvas?.drag(candleCount));
+  await wait(0);
+}
+
+async function zoomIn(): Promise<void> {
+  const { from, to } = opened.canvas?.visibleRange ?? { from: 0, to: 0 };
+  act(() => opened.canvas?.moveByHand({ from: (from + to) / 2, to }));
   await wait(0);
 }
 
 async function resetChart(): Promise<void> {
-  fireEvent.contextMenu(screen.getByRole("slider"));
+  fireEvent.contextMenu(screen.getByRole("img"));
   await click("Reset chart");
 }
 
@@ -822,7 +792,7 @@ async function goTo(day: string): Promise<void> {
 
 /** The candle a screen reader reads. */
 function readValues(): string {
-  return screen.getByRole("slider").getAttribute("aria-valuetext") ?? "";
+  return screen.getByRole("img").getAttribute("aria-description") ?? "";
 }
 
 function coinSavedUntil(newestOpenTime: number): Instrument {

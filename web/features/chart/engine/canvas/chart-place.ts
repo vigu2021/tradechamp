@@ -132,47 +132,6 @@ export class ChartPlace {
     this.isMovedByHand = true;
   }
 
-  moveByCandles(candleCount: number): void {
-    const { visibleRange } = this.canvas;
-    if (visibleRange) {
-      this.moveByHand({
-        from: visibleRange.from + candleCount,
-        to: visibleRange.to + candleCount,
-      });
-    }
-  }
-
-  moveByScreens(screens: number): void {
-    const { visibleRange } = this.canvas;
-    if (!this.loaded.isDrawn || !visibleRange) {
-      return;
-    }
-
-    const screen = visibleRange.to - visibleRange.from;
-    const step = clamp(
-      screens * screen,
-      -0.5 - visibleRange.from,
-      Math.max(0, this.loaded.candles.length - 0.5 - visibleRange.to),
-    );
-    this.moveByCandles(step);
-  }
-
-  zoomBy(factor: number): void {
-    const { visibleRange } = this.canvas;
-    if (!this.loaded.isDrawn || !visibleRange) {
-      return;
-    }
-
-    const screen = visibleRange.to - visibleRange.from;
-    const newScreen = this.candleCountFor({ candleCount: screen * factor });
-    if (this.isFilledWithOlder) {
-      this.putBack({ candleCount: newScreen });
-      return;
-    }
-    const from = this.leftAfterZoom(visibleRange, newScreen);
-    this.moveByHand({ from, to: from + newScreen });
-  }
-
   /** The canvas drew the chart somewhere. Returns whether that is a new place, chosen by hand. */
   onView(): boolean {
     const wasPlacing = this.isPlacing;
@@ -205,26 +164,6 @@ export class ChartPlace {
     // Further away than that, it is still where the library put it.
     this.leftOffset = Math.abs(offset) <= 0.5 ? offset : this.leftOffset;
     this.placement = { zoom: this.currentZoom, fitsLeft: MAX_FITS };
-  }
-
-  private leftAfterZoom({ from, to }: VisibleRange, newScreen: number): number {
-    const screen = to - from;
-    const newestIndex = this.loaded.candles.length - 1;
-    const isMostlyEmpty = to - newestIndex > screen / 2;
-    if (isMostlyEmpty) {
-      // Zooming in stays at the candles on the left, and zooming out shows older ones.
-      return newScreen < screen ? from : to - newScreen;
-    }
-    if (this.isFollowingNewest) {
-      const maxSpace = newScreen * MAX_SPACE_SHARE;
-      return Math.min(to, newestIndex + maxSpace) - newScreen;
-    }
-    return from + (screen - newScreen) / 2;
-  }
-
-  private moveByHand(range: VisibleRange): void {
-    this.isMovedByHand = true;
-    this.canvas.moveTo(range);
   }
 
   /** The remembered time at the left, or the newest candles at the right. */

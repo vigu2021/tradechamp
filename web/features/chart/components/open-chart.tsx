@@ -114,7 +114,6 @@ export function OpenChart({
           chart={chart}
           name={formatTradingPairAndMarket(instrument)}
           timeframe={timeframe}
-          history={instrument.history}
           onOpenMenu={setMenuPlace}
         />
         <CandleReadout chart={chart} timeframe={timeframe} />
