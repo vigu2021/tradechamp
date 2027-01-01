@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MAX_BINANCE_CANDLES } from "@/features/chart/binance";
-import type { LiveCandles } from "@/features/chart/engine/live-candles";
-import { type FeedMemory, LiveFeed } from "@/features/chart/engine/live-feed";
+import type { LiveCandles } from "@/features/chart/engine/live/live-candles";
+import {
+  type FeedMemory,
+  LiveFeed,
+} from "@/features/chart/engine/live/live-feed";
 import { MINUTE_MS } from "@/features/chart/timeframes";
 import { candle } from "@/tests/features/chart/builders";
 import {

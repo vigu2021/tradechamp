@@ -9,11 +9,11 @@ import type {
   ChartCanvas,
 } from "@/features/chart/engine/chart-canvas";
 import { ChartPlace, type Zoom } from "@/features/chart/engine/chart-place";
-import type { LiveStatus } from "@/features/chart/engine/live-candles";
+import type { LiveStatus } from "@/features/chart/engine/live/live-candles";
 import {
   type LivePrice,
   LivePrices,
-} from "@/features/chart/engine/live-prices";
+} from "@/features/chart/engine/live/live-prices";
 import {
   type CandlesChange,
   LoadedCandles,

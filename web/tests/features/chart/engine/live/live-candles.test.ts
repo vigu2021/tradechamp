@@ -5,7 +5,7 @@ import {
   type LiveCandles,
   withLiveCandles,
   withNewerVersions,
-} from "@/features/chart/engine/live-candles";
+} from "@/features/chart/engine/live/live-candles";
 import { MINUTE_MS } from "@/features/chart/timeframes";
 import { candle } from "@/tests/features/chart/builders";
 

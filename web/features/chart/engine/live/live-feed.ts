@@ -7,11 +7,11 @@ import {
   type LiveStatus,
   NO_LIVE_CANDLES,
   withNewerVersions,
-} from "@/features/chart/engine/live-candles";
+} from "@/features/chart/engine/live/live-candles";
 import {
   type ConnectedChart,
   LiveConnection,
-} from "@/features/chart/engine/live-connection";
+} from "@/features/chart/engine/live/live-connection";
 import { candleStart } from "@/features/chart/timeframes";
 
 /** How long it can be connecting before it counts as lost, so a quick switch says nothing. */

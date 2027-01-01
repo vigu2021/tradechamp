@@ -96,9 +96,9 @@ Shared pieces in `components/`, each in a folder named after its purpose:
 - `candle-chart.ts` decides what is shown: the coin, the timeframe and the candle to read.
 - `chart-place.ts` knows where the chart belongs, and tells a move by hand from a shift the library made, which it corrects.
 - `loaded-candles.ts` gets the candles: what to load next, what to drop, and what to do when it fails.
-- `live-prices.ts` decides when the chart follows Binance, and passes on the newest price and the live candles.
-- `live-feed.ts` keeps one chart connected, and `live-connection.ts` is one such connection: a websocket, and one request for what came before it.
-- `live-candles.ts` decides which candle wins, the saved or the live one. `binance.ts`, next to `engine/`, is the only file that knows Binance's addresses and formats.
+- `live/live-prices.ts` decides when the chart follows Binance, and passes on the newest price and the live candles.
+- `live/live-feed.ts` keeps one chart connected, and `live/live-connection.ts` is one such connection: a websocket, and one request for what came before it.
+- `live/live-candles.ts` decides which candle wins, the saved or the live one. `binance.ts`, next to `engine/`, is the only file that knows Binance's addresses and formats.
 - `candle-blocks.ts` cuts the history into the blocks that are asked for.
 - `tests/features/chart/fake-canvas.ts` stands in for `ChartCanvas` in most tests. `chart-canvas.test.ts` checks the real library, so a rule about how the chart moves or zooms belongs there too. `fake-binance.ts` stands in for Binance.
 

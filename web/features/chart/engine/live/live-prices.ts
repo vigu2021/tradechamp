@@ -2,8 +2,11 @@ import type { ChartPlace } from "@/features/chart/engine/chart-place";
 import type {
   LiveCandles,
   LiveStatus,
-} from "@/features/chart/engine/live-candles";
-import { type FeedMemory, LiveFeed } from "@/features/chart/engine/live-feed";
+} from "@/features/chart/engine/live/live-candles";
+import {
+  type FeedMemory,
+  LiveFeed,
+} from "@/features/chart/engine/live/live-feed";
 import type {
   LoadedCandles,
   LoadedView,

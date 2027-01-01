@@ -19,7 +19,7 @@ import type { VisibleRange } from "@/features/chart/engine/chart-canvas";
 import {
   type LiveCandles,
   withLiveCandles,
-} from "@/features/chart/engine/live-candles";
+} from "@/features/chart/engine/live/live-candles";
 import { chartKeys } from "@/features/chart/query-keys";
 import { MINUTE_MS, TIMEFRAME_RULES } from "@/features/chart/timeframes";
 import type { Candle, Instrument } from "@/features/chart/types";
