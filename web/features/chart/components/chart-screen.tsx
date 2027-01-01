@@ -22,44 +22,26 @@ import type { Timeframe } from "@/lib/api/generated";
 /** The whole chart page. The address says what it shows, so reload, Back and a sent link all work. */
 export function ChartScreen() {
   const instruments = useInstruments();
-
-  if (instruments.data) {
-    return (
-      <ChartFromAddress
-        instruments={instruments.data}
-        isListFailing={instruments.isError}
-      />
-    );
-  }
-  if (!instruments.isError) {
-    return <ChartLoading />;
-  }
-  return (
-    <main className="relative h-dvh">
-      <CenteredMessage>
-        <span role="alert">{generalErrorMessage(instruments.error)}</span>
-        <TryAgainButton onClick={() => void instruments.refetch()} />
-      </CenteredMessage>
-    </main>
-  );
-}
-
-type ChartFromAddressProps = {
-  instruments: Instrument[];
-  isListFailing: boolean;
-};
-
-function ChartFromAddress({
-  instruments,
-  isListFailing,
-}: ChartFromAddressProps) {
   const search = useChartSearch();
   const [openInstrument, setOpenInstrument] = useState<Instrument | null>(null);
+
+  if (!instruments.data) {
+    return instruments.isError ? (
+      <main className="relative h-dvh">
+        <CenteredMessage>
+          <span role="alert">{generalErrorMessage(instruments.error)}</span>
+          <TryAgainButton onClick={() => void instruments.refetch()} />
+        </CenteredMessage>
+      </main>
+    ) : (
+      <ChartLoading />
+    );
+  }
 
   const address = readAddress(new URLSearchParams(search));
   const target = findChart(
     address,
-    instruments,
+    instruments.data,
     lastChartAddress(),
     openInstrument,
   );
@@ -72,19 +54,22 @@ function ChartFromAddress({
       <OpenChart
         target={target}
         search={search}
-        instruments={instruments}
-        isListFailing={isListFailing}
-        isRemoved={!instruments.includes(target.instrument)}
+        instruments={instruments.data}
+        isListFailing={instruments.isError}
+        isRemoved={!instruments.data.includes(target.instrument)}
       />
     );
   }
-  return instruments.length === 0 ? (
-    <main className="relative h-dvh">
-      <CenteredMessage>No coins yet.</CenteredMessage>
-    </main>
-  ) : (
+  if (instruments.data.length === 0) {
+    return (
+      <main className="relative h-dvh">
+        <CenteredMessage>No coins yet.</CenteredMessage>
+      </main>
+    );
+  }
+  return (
     <UnknownCoin
-      instruments={instruments}
+      instruments={instruments.data}
       timeframe={address.timeframe ?? DEFAULT_TIMEFRAME}
     />
   );
