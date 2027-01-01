@@ -14,7 +14,7 @@ import { CenteredMessage } from "@/features/chart/components/centered-message";
 import { ChartLoading } from "@/features/chart/components/chart-loading";
 import { InstrumentPicker } from "@/features/chart/components/dialogs/instrument-picker";
 import { MainChart } from "@/features/chart/components/main-chart";
-import { useChartSearch, useInstruments } from "@/features/chart/hooks";
+import { useAddressText, useInstruments } from "@/features/chart/hooks";
 import type { Instrument } from "@/features/chart/types";
 import { generalErrorMessage } from "@/lib/api/error-messages";
 import type { Timeframe } from "@/lib/api/generated";
@@ -22,7 +22,7 @@ import type { Timeframe } from "@/lib/api/generated";
 /** The whole chart page. The address says which coin and timeframe it shows, so reload, Back and a sent link keep those. */
 export function ChartScreen() {
   const instruments = useInstruments();
-  const search = useChartSearch();
+  const addressText = useAddressText();
 
   if (!instruments.data) {
     return instruments.isError ? (
@@ -37,7 +37,7 @@ export function ChartScreen() {
     );
   }
 
-  const currentAddress = readAddress(new URLSearchParams(search));
+  const currentAddress = readAddress(new URLSearchParams(addressText));
   const lastAddress = loadLastAddress();
   const target = findChart(currentAddress, instruments.data, lastAddress);
   if (target) {

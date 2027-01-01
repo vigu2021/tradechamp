@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   type ChartTarget,
-  currentSearch,
+  currentAddressText,
   writeAddress,
 } from "@/features/chart/chart-address";
 import {
@@ -76,7 +76,7 @@ export function MainChart({
 
   // `target` is new after every change of the address or the coin list. `show` does nothing if the chart is on it already.
   useEffect(() => {
-    const isPageLeft = currentSearch() === null;
+    const isPageLeft = currentAddressText() === null;
     if (chart && !isPageLeft) {
       writeAddress(target, "same step");
       void chart.show({ ...target, leftEdgeTime: chart.currentLeftEdgeTime });

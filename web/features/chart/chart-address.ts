@@ -61,8 +61,8 @@ export function findTimeframe(
   );
 }
 
-/** The page's part of the browser's address, or null once the browser went to another page. */
-export function currentSearch(): string | null {
+/** The part of the browser's address after "/chart", or null once the browser went to another page. */
+export function currentAddressText(): string | null {
   const { pathname, search } = window.location;
   return pathname === CHART_PATH ? search : null;
 }
@@ -81,21 +81,21 @@ export function writeAddress(
   { instrument: { symbol, market }, timeframe }: ChartTarget,
   step: "new step for Back" | "same step",
 ): void {
-  const search = currentSearch();
-  if (search === null) {
+  const oldText = currentAddressText();
+  if (oldText === null) {
     return;
   }
 
-  const text = `?${new URLSearchParams({ coin: symbol, market, timeframe })}`;
-  saveLastAddress(text);
-  if (search === text) {
+  const newText = `?${new URLSearchParams({ coin: symbol, market, timeframe })}`;
+  saveLastAddress(newText);
+  if (oldText === newText) {
     return;
   }
 
   if (step === "new step for Back") {
-    window.history.pushState(null, "", text);
+    window.history.pushState(null, "", newText);
   } else {
-    window.history.replaceState(null, "", text);
+    window.history.replaceState(null, "", newText);
   }
   for (const listener of addressListeners) {
     listener();
@@ -104,8 +104,10 @@ export function writeAddress(
 
 export function loadLastAddress(): ChartAddress | null {
   try {
-    const lastSearch = localStorage.getItem(LAST_ADDRESS_KEY);
-    return lastSearch ? readAddress(new URLSearchParams(lastSearch)) : null;
+    const lastAddressText = localStorage.getItem(LAST_ADDRESS_KEY);
+    return lastAddressText
+      ? readAddress(new URLSearchParams(lastAddressText))
+      : null;
   } catch {
     return null;
   }

@@ -9,7 +9,7 @@ import {
 } from "react";
 import { listInstruments } from "@/features/chart/api";
 import {
-  currentSearch,
+  currentAddressText,
   subscribeToAddress,
 } from "@/features/chart/chart-address";
 import {
@@ -113,11 +113,11 @@ export function useNewestPrice(
  * The part of the address after "?". It is read from the browser: Next.js reports a change a little later, and by then
  * the chart can already be somewhere else. Links and the server go through Next.js.
  */
-export function useChartSearch(): string {
-  const reportedSearch = `?${useSearchParams().toString()}`;
+export function useAddressText(): string {
+  const reportedAddressText = `?${useSearchParams().toString()}`;
   return useSyncExternalStore(
     subscribeToAddress,
-    () => currentSearch() ?? reportedSearch,
-    () => reportedSearch,
+    () => currentAddressText() ?? reportedAddressText,
+    () => reportedAddressText,
   );
 }
