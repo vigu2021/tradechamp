@@ -157,24 +157,20 @@ export class ChartCanvas {
   }
 
   applyRules(rules: CanvasRules): void {
-    const changed = <Rule extends keyof CanvasRules>(rule: Rule) =>
-      this.rules?.[rule] !== rules[rule];
-    const isNewTimeframe = changed("timeframe");
-    const isNewPrecision = changed("priceDecimals");
-    const isNewFollowing = changed("isFollowingNewest");
+    const oldRules = this.rules;
     this.rules = rules;
     this.timeScaleRules.timeframe = rules.timeframe;
 
-    if (isNewTimeframe) {
+    if (rules.timeframe !== oldRules?.timeframe) {
       const { minCandleWidth } = TIMEFRAME_RULES[rules.timeframe];
       this.chart.timeScale().applyOptions({ minBarSpacing: minCandleWidth });
     }
-    if (isNewPrecision) {
+    if (rules.priceDecimals !== oldRules?.priceDecimals) {
       this.candleSeries.applyOptions({
         priceFormat: axisPriceFormat(rules.priceDecimals),
       });
     }
-    if (isNewFollowing) {
+    if (rules.isFollowingNewest !== oldRules?.isFollowingNewest) {
       this.chart.timeScale().applyOptions({
         shiftVisibleRangeOnNewBar: rules.isFollowingNewest,
       });
@@ -276,11 +272,11 @@ export class ChartCanvas {
         fixLeftEdge: true,
         maxBarSpacing: MAX_CANDLE_WIDTH,
         tickMarkFormatter: (time: Time, markType: TickMarkType) =>
-          formatTimeMark(msFrom(time), markType, this.timeframe),
+          formatTimeMark(msFrom(time), markType, this.timeScaleRules.timeframe),
       },
       localization: {
         timeFormatter: (time: Time) =>
-          formatCandleTime(msFrom(time), this.timeframe),
+          formatCandleTime(msFrom(time), this.timeScaleRules.timeframe),
       },
       // Resetting the time axis would jump to the newest loaded candle, which can be years old.
       handleScale: { axisDoubleClickReset: { time: false, price: true } },
@@ -300,10 +296,6 @@ export class ChartCanvas {
         bottom: VOLUME_HEIGHT + FREE_STRIP_HEIGHT,
       },
     });
-  }
-
-  private get timeframe(): Timeframe {
-    return this.rules?.timeframe ?? "1h";
   }
 
   private draw(candles: readonly Candle[]): void {

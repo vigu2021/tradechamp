@@ -1,5 +1,3 @@
-"use client";
-
 import { Modal } from "@/components/dialogs/modal";
 
 /** In pixels from the top left corner of the page. */

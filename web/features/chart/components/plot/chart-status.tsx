@@ -1,11 +1,12 @@
-"use client";
-
 import type { ReactNode } from "react";
 
 import { TryAgainButton } from "@/components/buttons/try-again-button";
 import { LoadingMark } from "@/components/layout/loading-mark";
 import { CenteredMessage } from "@/features/chart/components/centered-message";
-import type { CandleChart } from "@/features/chart/engine/candle-chart";
+import type {
+  CandleChart,
+  ChartSnapshot,
+} from "@/features/chart/engine/candle-chart";
 import { useChartValue } from "@/features/chart/hooks";
 import { formatDay } from "@/features/chart/time-format";
 import type { Instrument } from "@/features/chart/types";
@@ -52,12 +53,11 @@ export function ChartStatus({
   }
 
   const { oldestOpenTime } = instrument.history;
-  const liveNote = liveNoteFor({
-    isTrading: instrument.isTrading,
-    isLive: liveStatus === "live",
-    isLost: liveStatus === "lost",
-    isServerFailing: isListFailing || isUpdatingFailed,
-  });
+  const liveNote = liveNoteFor(
+    instrument.isTrading,
+    liveStatus,
+    isListFailing || isUpdatingFailed,
+  );
   return (
     <>
       {/* The delay keeps a quick switch from flashing. */}
@@ -82,25 +82,22 @@ export function ChartStatus({
   );
 }
 
-type LiveNoteFacts = {
-  isTrading: boolean;
-  isLive: boolean;
-  isLost: boolean;
-  isServerFailing: boolean;
-};
-
 /** Why the price doesn't move, or null while it does, or is about to. */
-function liveNoteFor(facts: LiveNoteFacts): string | null {
-  if (!facts.isTrading) {
+function liveNoteFor(
+  isTrading: boolean,
+  liveStatus: ChartSnapshot["liveStatus"],
+  isServerFailing: boolean,
+): string | null {
+  if (!isTrading) {
     return "Not trading on Binance.";
   }
-  if (facts.isLive) {
+  if (liveStatus === "live") {
     return null;
   }
-  if (facts.isServerFailing) {
+  if (isServerFailing) {
     return "Not updating.";
   }
-  return facts.isLost ? "Not live. Reconnecting..." : null;
+  return liveStatus === "lost" ? "Not live. Reconnecting..." : null;
 }
 
 function Note({ children }: { children: ReactNode }) {

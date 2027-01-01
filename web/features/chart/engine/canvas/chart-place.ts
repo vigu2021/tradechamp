@@ -110,8 +110,8 @@ export class ChartPlace {
     return this.rangeToShow(this.candleCountFor(zoom));
   }
 
-  putBack(zoom: Zoom): void {
-    this.canvas.moveTo(this.startPlacing(zoom));
+  putBack(): void {
+    this.canvas.moveTo(this.startPlacing(this.currentZoom));
   }
 
   /** Resolves once the chart is drawn where it belongs, or as close as the library allows. */

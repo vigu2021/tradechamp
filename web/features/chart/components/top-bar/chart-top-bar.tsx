@@ -1,6 +1,5 @@
-"use client";
-
 import Link from "next/link";
+import { useEffect } from "react";
 
 import { LogoMark } from "@/components/layout/logo-mark";
 import { TimeframeButtons } from "@/features/chart/components/top-bar/timeframe-buttons";
@@ -76,6 +75,7 @@ export function ChartTopBar({
   );
 }
 
+/** On the page, and in the title of the browser tab. */
 function LastPrice({
   chart,
   instrument,
@@ -85,6 +85,13 @@ function LastPrice({
 }) {
   const decimals = useChartValue(chart, "priceDecimals");
   const newestPrice = useNewestPrice(chart, instrument);
+  const priceText =
+    newestPrice && formatExactPrice(newestPrice.price, decimals);
+  const tradingPair = formatTradingPair(instrument);
+  useEffect(() => {
+    document.title = priceText ? `${priceText} ${tradingPair}` : tradingPair;
+  }, [priceText, tradingPair]);
+
   if (!newestPrice) {
     return null;
   }
@@ -94,7 +101,7 @@ function LastPrice({
   return (
     <p className="ml-auto flex flex-wrap items-baseline justify-end gap-x-2 text-right leading-tight tabular-nums md:ml-0">
       <span className={`font-semibold md:text-lg ${isLive ? "" : "text-soft"}`}>
-        {formatExactPrice(price, decimals)}
+        {priceText}
       </span>
       {price24hAgo !== null && (
         <span

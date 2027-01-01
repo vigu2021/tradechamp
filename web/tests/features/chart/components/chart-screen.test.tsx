@@ -52,7 +52,6 @@ vi.mock("next/navigation", () => ({
 const NOW = Date.parse("2026-12-28T06:18:30Z");
 const HOUR = 60 * MINUTE_MS;
 const REFRESH_MS = 60_000;
-const REST_MS = 200;
 const btc = instrument();
 const eth = instrument({
   id: 2,
@@ -99,6 +98,16 @@ describe("what it says", () => {
     expect(screen.getByText("No coins yet.")).toBeTruthy();
   });
 
+  it("without a price in the tab once the last coin is removed", async () => {
+    await openPage("/chart", [btc]);
+    vi.mocked(listInstruments).mockImplementation(async () => []);
+
+    await wait(REFRESH_MS);
+
+    expect(screen.getByText("No coins yet.")).toBeTruthy();
+    expect(document.title).toBe("Chart | Tradechamp");
+  });
+
   it("about a coin we don't have, with the list to choose another", async () => {
     await openPage("/chart?coin=NOPE&market=perp");
     expect(screen.getByText("We don't have this coin.")).toBeTruthy();
@@ -115,6 +124,15 @@ describe("what it says", () => {
     await click("ETH/USDT Futures");
 
     expect(window.location.search).toContain("timeframe=1d");
+  });
+
+  it("about a coin we don't have, and opens the next one on the last timeframe", async () => {
+    localStorage.setItem("tradechamp.last-chart", "?coin=BTCUSDT&timeframe=4h");
+    await openPage("/chart?coin=NOPE&market=perp");
+
+    await click("ETH/USDT Futures");
+
+    expect(window.location.search).toContain("timeframe=4h");
   });
 
   it("about a coin without candles", async () => {
@@ -179,6 +197,20 @@ describe("what it says", () => {
 
     expect(screen.queryByRole("alert")).toBeNull();
     expect(readValues()).toContain("close 101.50");
+  });
+
+  it("when the candles can't be loaded, and waits for Try again", async () => {
+    vi.mocked(listCandles).mockRejectedValue(apiError(500, "internal_error"));
+    await openPage("/chart");
+    expect(screen.getByRole("alert")).toBeTruthy();
+    vi.mocked(listCandles).mockClear();
+
+    await wait(REFRESH_MS);
+    expect(listCandles).not.toHaveBeenCalled();
+
+    candlesAreSaved();
+    await click("Try again");
+    expect(readValues()).toContain("28 Dec 2026");
   });
 
   it("when older candles can't be loaded", async () => {
@@ -532,6 +564,30 @@ describe("using it", () => {
     expect(leftEdge()).toBe("2024-08-05T00:00");
   });
 
+  it.each([
+    ["has no candles yet", { history: null, lastPrice: null }],
+    [
+      "stopped trading before it",
+      {
+        isTrading: false,
+        history: {
+          oldestOpenTime: Date.parse("2022-01-01T00:00Z"),
+          newestOpenTime: Date.parse("2024-01-31T00:00Z"),
+        },
+      },
+    ],
+  ])("keeps the date through a coin that %s", async (_case, changes) => {
+    await openPage("/chart", [btc, { ...eth, ...changes }]);
+    const btcAddress = window.location.search;
+    await goTo("2025-02-01");
+    await chooseEth();
+
+    goToAddress(`/chart${btcAddress}`);
+    await wait(0);
+
+    expect(leftEdge()).toBe("2025-02-01T00:00");
+  });
+
   it("shows nothing of the last coin after Back and Forward to one without candles", async () => {
     const newCoin = instrument({
       id: 4,
@@ -544,13 +600,12 @@ describe("using it", () => {
     await click("NEW/USDT Futures", screen.getByRole("dialog"));
     const newCoinAddress = window.location.search;
     goToAddress("/chart?coin=BTCUSDT&market=perp&timeframe=1h");
-    await wait(REST_MS);
+    await wait(0);
     expect(readValues()).toContain("close");
 
     goToAddress(newCoinAddress);
-    await wait(REST_MS);
+    await wait(0);
     await drag(-100);
-    await wait(REST_MS);
 
     expect(readValues()).toBe("No candles");
     expect(window.location.search).toBe(newCoinAddress);
@@ -636,11 +691,14 @@ describe("using it", () => {
     });
 
     it("resets the timeframe just chosen", async () => {
+      await goTo("2024-08-05");
       await chooseTimeframe("1d");
       await resetChart();
+      expect(opened.canvas?.rules?.timeframe).toBe("1d");
       await wait(3 * addressDelayMs);
 
       expect(window.location.search).toContain("timeframe=1d");
+      expect(readValues()).toContain("28 Dec 2026");
     });
 
     it("goes to the newest candle of the coin just chosen", async () => {

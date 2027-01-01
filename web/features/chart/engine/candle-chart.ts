@@ -151,17 +151,15 @@ export class CandleChart {
     return this.canvas.width;
   }
 
-  /** Does nothing if the chart already shows it. The latest call wins. */
+  /** Does nothing if the chart already shows it, or failed to: `tryAgain` is for that. The latest call wins. */
   async show(view: ChartView): Promise<void> {
     const isShownAlready =
       this.view?.instrument.id === view.instrument.id &&
       this.view.timeframe === view.timeframe &&
-      this.place.leftEdgeTime ===
-        placeToRemember(view.leftEdgeTime, this.view.history) &&
+      this.place.leftEdgeTime === view.leftEdgeTime &&
       !view.rightEdgeTime &&
       !(view.canLeaveSpace && this.place.isFilledWithOlder) &&
-      !view.hasNormalZoom &&
-      this.failedView === null;
+      !view.hasNormalZoom;
     if (!isShownAlready) {
       await this.start(view);
     }
@@ -221,15 +219,14 @@ export class CandleChart {
     if (isOtherChart || !history) {
       this.livePrices.startOver();
     }
+    // Also a date this coin has no candles for: the next coin can have them.
+    this.place.startOver(chartView.leftEdgeTime);
     if (!history) {
-      this.place.startOver(null);
       this.publish(EMPTY_SNAPSHOT);
       return;
     }
 
     const view = { instrument, timeframe, history };
-    const leftEdgeTime = placeToRemember(chartView.leftEdgeTime, history);
-    this.place.startOver(leftEdgeTime);
     if (isOtherInstrument) {
       this.livePrices.forgetInstrument();
       // The old picture stays until the new one is there, but its values aren't this coin's.
@@ -249,7 +246,7 @@ export class CandleChart {
     const zoom = this.zoomFor(chartView, history, earlierZoom);
     let picture: { run: CandleRun; isFilledWithOlder: boolean };
     try {
-      picture = await this.loadPicture(view, chartView, zoom);
+      picture = await this.loadPicture(view, zoom, chartView.canLeaveSpace);
     } catch (error) {
       if (showNumber === this.latestShowNumber) {
         this.failedView = chartView;
@@ -274,8 +271,8 @@ export class CandleChart {
 
   private async loadPicture(
     view: LoadedView,
-    { canLeaveSpace = false }: ChartView,
     zoom: Zoom,
+    canLeaveSpace = false,
   ): Promise<{ run: CandleRun; isFilledWithOlder: boolean }> {
     const { latestShowNumber } = this;
     const { leftEdgeTime } = this.place;
@@ -296,7 +293,7 @@ export class CandleChart {
       latestShowNumber === this.latestShowNumber &&
       this.place.candleCountFor(zoom) !== candleCount;
     return isResized
-      ? this.loadPicture(view, { ...view, leftEdgeTime, canLeaveSpace }, zoom)
+      ? this.loadPicture(view, zoom, canLeaveSpace)
       : { run: filledRun, isFilledWithOlder };
   }
 
@@ -373,7 +370,7 @@ export class CandleChart {
   /** The library keeps the right edge where it was, but the place to keep is the left one. */
   private onResize(): void {
     if (this.loaded.isDrawn && this.place.leftEdgeTime !== null) {
-      this.place.putBack(this.place.currentZoom);
+      this.place.putBack();
     } else {
       this.onView();
     }
@@ -429,7 +426,7 @@ export class CandleChart {
     this.prepareCanvas(newCandles);
     this.canvas.updateNewest(this.candles, newCandles.length);
     if (wasShowingWholeHistory) {
-      this.place.putBack(this.place.currentZoom);
+      this.place.putBack();
     }
   }
 
@@ -538,12 +535,4 @@ export class CandleChart {
       listener();
     }
   }
-}
-
-/** Null, for the newest candles, if the time is past them. One before the history stays: the next coin may be older. */
-function placeToRemember(
-  time: number | null,
-  { newestOpenTime }: History,
-): number | null {
-  return time !== null && time > newestOpenTime ? null : time;
 }

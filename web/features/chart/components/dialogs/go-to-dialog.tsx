@@ -1,6 +1,4 @@
-"use client";
-
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { Sheet } from "@/components/dialogs/sheet";
 import { dayInputValue } from "@/features/chart/time-format";
 import type { Timeframe } from "@/lib/api/generated";
@@ -53,15 +51,15 @@ export function GoToDialog({
             value={fromDay}
             min={oldestDay}
             max={newestDay}
-            isRequired
-            onChange={setFromDay}
+            required
+            onChange={(event) => setFromDay(event.target.value)}
           />
           <DayField
             label="To (optional)"
             value={toDay}
             min={fromDay || oldestDay}
             max={newestDay}
-            onChange={setToDay}
+            onChange={(event) => setToDay(event.target.value)}
           />
         </div>
         <button
@@ -75,33 +73,15 @@ export function GoToDialog({
   );
 }
 
-type DayFieldProps = {
-  label: string;
-  value: string;
-  min: string;
-  max: string;
-  isRequired?: boolean;
-  onChange: (day: string) => void;
-};
+type DayFieldProps = { label: string } & ComponentProps<"input">;
 
-function DayField({
-  label,
-  value,
-  min,
-  max,
-  isRequired = false,
-  onChange,
-}: DayFieldProps) {
+function DayField({ label, ...inputProps }: DayFieldProps) {
   return (
     <label className="text-sm text-soft">
       {label}
       <input
         type="date"
-        value={value}
-        min={min}
-        max={max}
-        required={isRequired}
-        onChange={(event) => onChange(event.target.value)}
+        {...inputProps}
         className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-edge bg-page px-2.5 text-base text-ink"
       />
     </label>

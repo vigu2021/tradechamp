@@ -130,6 +130,18 @@ it("shows everything asked for when it is resized while a block's last candles l
   expect(canvas.candleWidth).toBeCloseTo(8, 1);
 });
 
+it("opens Go to at its date, also when it is resized while loading", async () => {
+  const place = NEWEST - (NEWEST % HOUR) - 10 * HOUR;
+
+  const shown = chart.show(
+    viewOf({ leftEdgeTime: place, canLeaveSpace: true }),
+  );
+  await screen.resizeTo(900);
+  await drawn(shown);
+
+  expect(chart.firstVisibleTime).toBe(place);
+});
+
 it("is ready only when it has the width it keeps", async () => {
   const widths: number[] = [];
   chart.subscribe(() => {

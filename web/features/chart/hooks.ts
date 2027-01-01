@@ -4,16 +4,13 @@ import {
   type RefObject,
   useCallback,
   useEffect,
-  useEffectEvent,
   useState,
   useSyncExternalStore,
 } from "react";
 import { listInstruments } from "@/features/chart/api";
 import {
-  type ChartTarget,
   currentSearch,
   subscribeToAddress,
-  writeAddress,
 } from "@/features/chart/chart-address";
 import {
   CandleChart,
@@ -73,39 +70,6 @@ export function useCandleChart(
   return chart;
 }
 
-/**
- * Shows the coin and timeframe of the address, whoever changed it: a button, Back or a link. The chart stays at the same
- * moment in time.
- */
-export function useChartAddress(
-  chart: CandleChart | null,
-  target: ChartTarget,
-): void {
-  const search = useChartSearch();
-
-  const showTarget = useEffectEvent((newSearch: string) => {
-    const isPageLeft = newSearch !== currentSearch();
-    if (chart && !isPageLeft) {
-      // Fills in what the address left out, and remembers it for next time.
-      writeAddress(target, "same step");
-      void chart.show({ ...target, leftEdgeTime: chart.currentLeftEdgeTime });
-    }
-  });
-  useEffect(() => {
-    if (chart) {
-      showTarget(search);
-    }
-  }, [chart, search]);
-
-  // The coin got its first candles. Otherwise the chart already shows them, and this does nothing.
-  const hasCandles = target.instrument.history !== null;
-  useEffect(() => {
-    if (chart && hasCandles) {
-      showTarget(search);
-    }
-  }, [chart, search, hasCandles]);
-}
-
 /** One value of the chart's state. The component renders again only when that value changes. */
 export function useChartValue<Key extends keyof ChartSnapshot>(
   chart: CandleChart | null,
@@ -135,22 +99,13 @@ export function useNewestPrice(
   const savedUntil = history.newestOpenTime + MINUTE_MS;
   // `price24hAgo` is a day before our newest saved candle. If that one is old, it isn't 24 hours ago any more.
   const isSavedPriceRecent = Date.now() - savedUntil <= HOUR_MS;
-  const recentPrice24hAgo = isSavedPriceRecent ? price24hAgo : null;
   const isLivePriceNewest =
     livePrice?.instrumentId === id &&
     (livePrice.isLive || livePrice.knownUntil > savedUntil);
-  if (!isLivePriceNewest) {
-    return {
-      price: lastPrice,
-      price24hAgo: recentPrice24hAgo,
-      isLive: false,
-    };
-  }
-
   return {
-    price: livePrice.price,
-    price24hAgo: recentPrice24hAgo,
-    isLive: livePrice.isLive,
+    price: isLivePriceNewest ? livePrice.price : lastPrice,
+    price24hAgo: isSavedPriceRecent ? price24hAgo : null,
+    isLive: isLivePriceNewest && livePrice.isLive,
   };
 }
 

@@ -120,10 +120,10 @@ describe("opening", () => {
     expect(chart.getSnapshot().isOldestVisible).toBe(true);
   });
 
-  it("follows the newest candle for a time after the history", async () => {
+  it("follows the newest candle for a time after the history, and remembers the time", async () => {
     await open({ leftEdgeTime: NEWEST + DAY });
 
-    expect(chart.currentLeftEdgeTime).toBeNull();
+    expect(chart.currentLeftEdgeTime).toBe(NEWEST + DAY);
     expect(canvas.rules?.isFollowingNewest).toBe(true);
   });
 
@@ -252,7 +252,7 @@ describe("keeping the place", () => {
   });
 
   it("keeps it when the chart gets narrower or wider", async () => {
-    await open({ leftEdgeTime: AUGUST });
+    await open({ leftEdgeTime: AUGUST, rightEdgeTime: AUGUST + 50 * HOUR });
     const { candleWidth } = canvas;
 
     for (const width of [400, 1200]) {

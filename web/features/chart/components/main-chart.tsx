@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef, useState } from "react";
 import { type ChartTarget, writeAddress } from "@/features/chart/chart-address";
 import {
@@ -17,16 +15,10 @@ import { ChartStatus } from "@/features/chart/components/plot/chart-status";
 import { ChartTopBar } from "@/features/chart/components/top-bar/chart-top-bar";
 import { TimeframeButtons } from "@/features/chart/components/top-bar/timeframe-buttons";
 import { goToPeriod } from "@/features/chart/go-to-period";
-import {
-  useCandleChart,
-  useChartAddress,
-  useChartValue,
-  useNewestPrice,
-} from "@/features/chart/hooks";
-import { formatExactPrice } from "@/features/chart/price-format";
+import { useCandleChart, useChartValue } from "@/features/chart/hooks";
 import type { Instrument } from "@/features/chart/types";
 import type { Timeframe } from "@/lib/api/generated";
-import { formatTradingPair, formatTradingPairAndMarket } from "@/lib/coins";
+import { formatTradingPairAndMarket } from "@/lib/coins";
 
 type MainChartProps = {
   target: ChartTarget;
@@ -42,12 +34,10 @@ export function MainChart({
   const { instrument, timeframe } = target;
   const plotRef = useRef<HTMLDivElement>(null);
   const chart = useCandleChart(plotRef);
-  useChartAddress(chart, target);
   const [openDialog, setOpenDialog] = useState<"coins" | "go to" | null>(null);
   const [menuPlace, setMenuPlace] = useState<MenuPlace | null>(null);
   const status = useChartValue(chart, "status");
   const isNewestVisible = useChartValue(chart, "isNewestVisible");
-  const priceDecimals = useChartValue(chart, "priceDecimals");
 
   function openTimeframe(newTimeframe: Timeframe) {
     writeAddress({ instrument, timeframe: newTimeframe }, "same step");
@@ -80,15 +70,15 @@ export function MainChart({
     });
   }
 
-  useEffect(() => void chart?.refresh(instrument), [chart, instrument]);
-
-  const price = useNewestPrice(chart, instrument)?.price;
-  const tradingPair = formatTradingPair(instrument);
+  // `target` is new after every change of the address or the coin list. `show` does nothing if the chart is on it already.
   useEffect(() => {
-    document.title = price
-      ? `${formatExactPrice(price, priceDecimals)} ${tradingPair}`
-      : tradingPair;
-  }, [price, priceDecimals, tradingPair]);
+    if (chart) {
+      writeAddress(target, "same step");
+      void chart.show({ ...target, leftEdgeTime: chart.currentLeftEdgeTime });
+    }
+  }, [chart, target]);
+
+  useEffect(() => void chart?.refresh(instrument), [chart, instrument]);
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden">

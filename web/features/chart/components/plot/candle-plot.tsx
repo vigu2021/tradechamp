@@ -1,5 +1,3 @@
-"use client";
-
 import type { MouseEvent, RefObject } from "react";
 import type { MenuPlace } from "@/features/chart/components/plot/chart-menu";
 import type { CandleChart } from "@/features/chart/engine/candle-chart";

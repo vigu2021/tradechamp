@@ -92,6 +92,32 @@ describe("the smallest candle width", () => {
   });
 });
 
+describe("another chart on the same canvas", () => {
+  it("lets daily candles get thinner than the ones before", async () => {
+    await show({ from: 499.5, to: 599.5 });
+
+    await show({ from: 99.5, to: 1599.5 }, candles, { timeframe: "1d" });
+
+    expect(canvas.candleWidth).toBeLessThan(1);
+  });
+
+  it("moves along with new candles only while it follows the newest", async () => {
+    const shownCandles = candles.slice(0, -1);
+    const range = { from: 1899.5, to: 1999.5 };
+    const hasNewerCandles = false;
+    await show(range, shownCandles, {
+      isFollowingNewest: true,
+      hasNewerCandles,
+    });
+    await show(range, shownCandles, { hasNewerCandles });
+
+    canvas.updateNewest(candles, 1);
+    await nextFrames();
+
+    expect(canvas.visibleRange?.from).toBeCloseTo(1899.5);
+  });
+});
+
 describe("telling about changes", () => {
   it("says that it was resized instead of moved", async () => {
     await show({ from: 499.5, to: 599.5 });
@@ -129,12 +155,14 @@ it("draws a coin that trades trillions a day", async () => {
 async function show(
   range: { from: number; to: number },
   shownCandles = candles,
+  rules: Partial<Parameters<ChartCanvas["applyRules"]>[0]> = {},
 ): Promise<void> {
   canvas.applyRules({
     timeframe: "1h",
     isFollowingNewest: false,
     hasNewerCandles: true,
     priceDecimals: 2,
+    ...rules,
   });
   canvas.replaceCandles(shownCandles, range);
   await nextFrames();

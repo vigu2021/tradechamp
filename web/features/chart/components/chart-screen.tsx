@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 
 import { TryAgainButton } from "@/components/buttons/try-again-button";
 import {
-  DEFAULT_TIMEFRAME,
   findChart,
+  findTimeframe,
   loadLastAddress,
   readAddress,
   writeAddress,
@@ -38,7 +38,8 @@ export function ChartScreen() {
   }
 
   const currentAddress = readAddress(new URLSearchParams(search));
-  const target = findChart(currentAddress, instruments.data, loadLastAddress());
+  const lastAddress = loadLastAddress();
+  const target = findChart(currentAddress, instruments.data, lastAddress);
   if (target) {
     return (
       <MainChart
@@ -48,24 +49,18 @@ export function ChartScreen() {
       />
     );
   }
-  if (instruments.data.length === 0) {
-    return (
-      <main className="relative h-dvh">
-        <CenteredMessage>No coins yet.</CenteredMessage>
-      </main>
-    );
-  }
   return (
-    <UnknownCoin
+    <NoChart
       instruments={instruments.data}
-      timeframe={currentAddress.timeframe ?? DEFAULT_TIMEFRAME}
+      timeframe={findTimeframe(currentAddress, lastAddress)}
     />
   );
 }
 
-type UnknownCoinProps = { instruments: Instrument[]; timeframe: Timeframe };
+type NoChartProps = { instruments: Instrument[]; timeframe: Timeframe };
 
-function UnknownCoin({ instruments, timeframe }: UnknownCoinProps) {
+/** For a coin we don't have, or while there are none at all. */
+function NoChart({ instruments, timeframe }: NoChartProps) {
   const [isPickerOpen, setIsPickerOpen] = useState(true);
 
   // It can still have the price of the chart that was here, if its coin was removed.
@@ -77,6 +72,13 @@ function UnknownCoin({ instruments, timeframe }: UnknownCoinProps) {
     writeAddress({ instrument, timeframe }, "new step for Back");
   }
 
+  if (instruments.length === 0) {
+    return (
+      <main className="relative h-dvh">
+        <CenteredMessage>No coins yet.</CenteredMessage>
+      </main>
+    );
+  }
   return (
     <main className="relative h-dvh">
       <CenteredMessage>

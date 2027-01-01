@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  addressText,
   findChart,
   loadLastAddress,
   readAddress,
@@ -26,7 +25,8 @@ afterEach(() => {
 
 describe("the address", () => {
   it("reads back what it wrote", () => {
-    const text = addressText(btc, "4h");
+    writeAddress({ instrument: btc, timeframe: "4h" }, "same step");
+    const text = window.location.search;
 
     expect(text).toBe("?coin=BTCUSDT&market=perp&timeframe=4h");
     expect(read(text)).toEqual({
@@ -101,7 +101,9 @@ describe("writeAddress", () => {
   it("remembers the coin and timeframe", () => {
     writeAddress(target, "same step");
 
-    expect(window.location.search).toBe(addressText(eth, "1d"));
+    expect(window.location.search).toBe(
+      "?coin=ETHUSDT&market=perp&timeframe=1d",
+    );
     expect(loadLastAddress()).toEqual({
       symbol: "ETHUSDT",
       market: "perp",
@@ -115,6 +117,7 @@ describe("writeAddress", () => {
     writeAddress({ instrument: instrument(), timeframe: "1h" }, "same step");
 
     expect(window.location.search).toBe("");
+    expect(loadLastAddress()).toBeNull();
   });
 
   it("adds a step for Back only when asked, and never for the same address", () => {
@@ -137,7 +140,9 @@ describe("writeAddress", () => {
 
     writeAddress(target, "same step");
 
-    expect(window.location.search).toBe(addressText(eth, "1d"));
+    expect(window.location.search).toBe(
+      "?coin=ETHUSDT&market=perp&timeframe=1d",
+    );
     expect(loadLastAddress()).toBeNull();
   });
 });

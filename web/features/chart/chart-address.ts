@@ -1,13 +1,13 @@
 import type { Instrument } from "@/features/chart/types";
 import { Market, Timeframe } from "@/lib/api/generated";
 
-export const DEFAULT_TIMEFRAME: Timeframe = "1h";
+const DEFAULT_TIMEFRAME: Timeframe = "1h";
 const CHART_PATH = "/chart";
 const LAST_ADDRESS_KEY = "tradechamp.last-chart";
 const addressListeners = new Set<() => void>();
 
 /** What the address says to show. Null where it says nothing, or something we can't read. */
-export type ChartAddress = {
+type ChartAddress = {
   symbol: string | null;
   market: Market;
   timeframe: Timeframe | null;
@@ -25,13 +25,6 @@ export function readAddress(params: URLSearchParams): ChartAddress {
     market: Market.safeParse(params.get("market")).data ?? "perp",
     timeframe: Timeframe.safeParse(params.get("timeframe")).data ?? null,
   };
-}
-
-export function addressText(
-  { symbol, market }: Pick<Instrument, "symbol" | "market">,
-  timeframe: Timeframe,
-): string {
-  return `?${new URLSearchParams({ coin: symbol, market, timeframe })}`;
 }
 
 /**
@@ -55,9 +48,17 @@ export function findChart(
 
   return {
     instrument,
-    timeframe:
-      currentAddress.timeframe ?? lastAddress?.timeframe ?? DEFAULT_TIMEFRAME,
+    timeframe: findTimeframe(currentAddress, lastAddress),
   };
+}
+
+export function findTimeframe(
+  currentAddress: ChartAddress,
+  lastAddress: ChartAddress | null,
+): Timeframe {
+  return (
+    currentAddress.timeframe ?? lastAddress?.timeframe ?? DEFAULT_TIMEFRAME
+  );
 }
 
 /** The page's part of the browser's address, or null once the browser went to another page. */
@@ -77,13 +78,17 @@ export function subscribeToAddress(listener: () => void): () => void {
 
 /** Changes the address without asking the server for the page again. Does nothing once the page was left. */
 export function writeAddress(
-  { instrument, timeframe }: ChartTarget,
+  { instrument: { symbol, market }, timeframe }: ChartTarget,
   step: "new step for Back" | "same step",
 ): void {
-  saveLastAddress(instrument, timeframe);
-  const text = addressText(instrument, timeframe);
   const search = currentSearch();
-  if (search === null || search === text) {
+  if (search === null) {
+    return;
+  }
+
+  const text = `?${new URLSearchParams({ coin: symbol, market, timeframe })}`;
+  saveLastAddress(text);
+  if (search === text) {
     return;
   }
 
@@ -106,9 +111,9 @@ export function loadLastAddress(): ChartAddress | null {
   }
 }
 
-function saveLastAddress(instrument: Instrument, timeframe: Timeframe): void {
+function saveLastAddress(text: string): void {
   try {
-    localStorage.setItem(LAST_ADDRESS_KEY, addressText(instrument, timeframe));
+    localStorage.setItem(LAST_ADDRESS_KEY, text);
   } catch {
     // Storage can be full or switched off: next time the page then opens the first coin.
   }
