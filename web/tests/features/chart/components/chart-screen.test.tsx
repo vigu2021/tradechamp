@@ -213,6 +213,19 @@ describe("what it says", () => {
     expect(readValues()).toContain("28 Dec 2026");
   });
 
+  it("when a date can't be loaded, until Go to asks for it again", async () => {
+    await openPage("/chart");
+    vi.mocked(listCandles).mockRejectedValue(apiError(500, "internal_error"));
+    await goTo("2024-08-05");
+    expect(screen.getByRole("alert")).toBeTruthy();
+
+    candlesAreSaved();
+    await goTo("2024-08-05");
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(leftEdge()).toBe("2024-08-05T00:00");
+  });
+
   it("when older candles can't be loaded", async () => {
     candlesAreSaved({ failBefore: NOW - 400 * HOUR });
     await openPage("/chart");
@@ -688,6 +701,17 @@ describe("using it", () => {
       expect(window.location.search).toContain("coin=BTCUSDT");
       expect(screen.getByRole("heading", { name: /BTC/ })).toBeTruthy();
       expect(screen.getByRole("img").ariaLabel).toContain("BTC");
+    });
+
+    it("loads nothing more once the page is left", async () => {
+      await chooseTimeframe("4h");
+      await goTo("2024-08-05");
+      vi.mocked(listCandles).mockClear();
+
+      goToAddress("/home");
+      await wait(3 * addressDelayMs);
+
+      expect(listCandles).not.toHaveBeenCalled();
     });
 
     it("resets the timeframe just chosen", async () => {

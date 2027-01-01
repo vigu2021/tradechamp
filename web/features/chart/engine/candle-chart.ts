@@ -151,14 +151,17 @@ export class CandleChart {
     return this.canvas.width;
   }
 
-  /** Does nothing if the chart already shows it, or failed to: `tryAgain` is for that. The latest call wins. */
+  /**
+   * Does nothing if the chart already shows it, or failed to: `tryAgain` is for that. "Go to" and "Reset chart" always
+   * start over. The latest call wins.
+   */
   async show(view: ChartView): Promise<void> {
     const isShownAlready =
       this.view?.instrument.id === view.instrument.id &&
       this.view.timeframe === view.timeframe &&
       this.place.leftEdgeTime === view.leftEdgeTime &&
       !view.rightEdgeTime &&
-      !(view.canLeaveSpace && this.place.isFilledWithOlder) &&
+      !view.canLeaveSpace &&
       !view.hasNormalZoom;
     if (!isShownAlready) {
       await this.start(view);
