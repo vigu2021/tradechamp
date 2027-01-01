@@ -331,6 +331,25 @@ describe("after losing the connection", () => {
     expect(status()).toBe("live");
   });
 
+  it("waits only a second again once the page is shown, however often it failed", async () => {
+    await connect();
+    const tooManyCandles = Array.from(
+      { length: MAX_BINANCE_CANDLES },
+      (_, index) => candle(NOON + index * MINUTE_MS, "101"),
+    );
+    binance.answerCandles = async () => candlesAnswer(tooManyCandles);
+    binance.socket.drop();
+    await wait(120_000);
+
+    document.dispatchEvent(new Event("visibilitychange"));
+    await wait(0);
+    expect(status()).toBe("lost");
+    binance.answerCandles = async () => candlesAnswer([candle(NOON, "100")]);
+    await wait(1000);
+
+    expect(status()).toBe("live");
+  });
+
   it("still knows how far its candles go, also without a new message", async () => {
     await connect();
     binance.socket.sendCandle(candle(NOON + 3 * MINUTE_MS, "101"), 1);

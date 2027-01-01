@@ -187,6 +187,8 @@ export class LiveFeed {
       return;
     }
 
+    // The first try can come before our server's newer candles do, and the next one shouldn't take 30 seconds.
+    this.failedTryCount = 0;
     this.retryNow();
     if (
       this.liveCandles.status === "live" &&
