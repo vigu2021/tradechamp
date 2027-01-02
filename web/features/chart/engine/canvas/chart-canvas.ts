@@ -430,6 +430,7 @@ export class ChartCanvas {
       signal,
     });
     window.addEventListener("pointerup", releasePointer, { signal });
+    window.addEventListener("pointercancel", releasePointer, { signal });
     window.addEventListener("touchend", releaseTouch, { signal });
     window.addEventListener("touchcancel", releaseTouch, { signal });
 

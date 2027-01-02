@@ -168,7 +168,7 @@ export class CandleChart {
     }
   }
 
-  /** A share of the screen: negative moves to older candles. Stops where the newest candle belongs. */
+  /** A share of the screen: negative moves to older candles. Stops at the oldest loaded candle, and where the newest belongs. */
   move(screenShare: number): void {
     const visibleRange = this.rangeToMoveByKey;
     if (!visibleRange) {
@@ -177,7 +177,9 @@ export class CandleChart {
 
     const candleCount = screenShare * this.candlesOnScreen;
     if (screenShare < 0) {
-      if (!this.snapshot.isOldestVisible) {
+      // A turn of the wheel that moves nothing would still count as a move by hand, and change the remembered place.
+      const isAtOldestLoaded = visibleRange.from <= 0;
+      if (!isAtOldestLoaded) {
         this.canvas.scrollBy(candleCount);
       }
       return;

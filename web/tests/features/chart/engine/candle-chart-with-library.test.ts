@@ -586,34 +586,82 @@ describe("moved with keys", () => {
     expect(canvas.candleWidth).toBeGreaterThan(40);
   });
 
-  it("stops at the last loaded candle while newer ones are on their way", async () => {
-    await screen.resizeTo(2560);
-    const shown = chart.show(viewOf({ timeframe: "1m", leftEdgeTime: MARCH }));
-    await nextMicrotasks();
-    answerAfter(60_000);
-    await drawn(shown);
-    await zoomWithKeys("out", 20);
+  it("stops at the last loaded candle on either side while more are on their way", async () => {
+    await openWithOneBlock(WIDE);
 
-    for (let i = 0; i < 20; i++) {
-      chart.move(0.1);
-      await nextFrames();
-    }
+    await moveWithKeys(0.1, 80);
+    expect(canvas.visibleRange?.to).toBeCloseTo(drawnCloses().length - 0.5);
 
-    const { from, to } = canvas.visibleRange ?? { from: 0, to: 0 };
-    const loadedOnScreen =
-      Math.min(to, drawnCloses().length) - Math.max(from, 0);
-    expect(loadedOnScreen).toBeGreaterThan(900);
+    await moveWithKeys(-0.1, 80);
+    expect(canvas.visibleRange?.from).toBeCloseTo(-0.5);
   });
 
-  it("does nothing during a drag, which would throw the chart far away", async () => {
+  it.each([
+    0.1, -0.1,
+  ])("keeps the remembered place when every loaded candle is on screen and a key held until more arrive moves by %d", async (screenShare) => {
+    await openWithOneBlock(2560);
+    await zoomWithKeys("out", 20);
+    const leftEdgeTime = chart.currentLeftEdgeTime;
+    expect(leftEdgeTime).not.toBeNull();
+
+    while (drawnCloses().length === 1000) {
+      chart.move(screenShare);
+      await vi.advanceTimersByTimeAsync(33);
+    }
+    await vi.advanceTimersByTimeAsync(SLOW_ANSWER_MS);
+
+    expect(drawnCloses().length).toBeGreaterThan(1000);
+    expect(chart.currentLeftEdgeTime).toBe(leftEdgeTime);
+  });
+
+  it("changes the zoom by a tenth with each press", async () => {
+    await open({ timeframe: "1m", leftEdgeTime: MARCH });
+    const { candleWidth } = canvas;
+
+    await zoomWithKeys("in", 1);
+    expect(canvas.candleWidth).toBeCloseTo(candleWidth * 1.1);
+
+    await zoomWithKeys("out", 1);
+    expect(canvas.candleWidth).toBeCloseTo(candleWidth * 1.1 * 0.9);
+  });
+
+  it.each([
+    "pointerup",
+    "pointercancel",
+  ])("does nothing during a drag, which would throw the chart far away, until %s", async (endOfDrag) => {
     await open({ timeframe: "1m", leftEdgeTime: MARCH });
     const range = canvas.visibleRange;
 
     screen.container.dispatchEvent(new PointerEvent("pointerdown"));
     chart.move(-0.1);
-
+    chart.zoom("in");
     expect(canvas.visibleRange).toEqual(range);
+
+    window.dispatchEvent(new PointerEvent(endOfDrag));
+    chart.move(-0.1);
+    expect(canvas.visibleRange?.from).toBeLessThan(range?.from ?? 0);
   });
+
+  const SLOW_ANSWER_MS = 20_000;
+
+  /** The blocks on either side are still loading. */
+  async function openWithOneBlock(width: number): Promise<void> {
+    await screen.resizeTo(width);
+    const shown = chart.show(viewOf({ timeframe: "1m", leftEdgeTime: MARCH }));
+    await nextMicrotasks();
+    answerAfter(SLOW_ANSWER_MS);
+    await drawn(shown);
+  }
+
+  async function moveWithKeys(
+    screenShare: number,
+    times: number,
+  ): Promise<void> {
+    for (let i = 0; i < times; i++) {
+      chart.move(screenShare);
+      await nextFrames();
+    }
+  }
 
   async function openRecentDate(candlesBeforeNewest: number): Promise<void> {
     await screen.resizeTo(WIDE);
