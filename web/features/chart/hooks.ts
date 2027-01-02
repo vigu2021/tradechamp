@@ -20,11 +20,7 @@ import {
   EMPTY_SNAPSHOT,
 } from "@/features/chart/engine/candle-chart";
 import { ChartCanvas } from "@/features/chart/engine/canvas/chart-canvas";
-import {
-  type ChartActions,
-  findShortcut,
-  type Shortcut,
-} from "@/features/chart/shortcuts";
+import { type ChartActions, findShortcut } from "@/features/chart/shortcuts";
 import { MINUTE_MS } from "@/features/chart/timeframes";
 import type { Instrument } from "@/features/chart/types";
 import { CHART_COINS_KEY } from "@/lib/coins";
@@ -79,21 +75,23 @@ export function useCandleChart(
 
 /** Runs the chart's shortcuts for as long as the component is on the page. */
 export function useShortcuts(actions: ChartActions): void {
-  const pressedShortcut = useRef<Shortcut | undefined>(undefined);
+  const isOurKey = useRef(false);
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    // A held key stays what it was: "/" would go on typing in the search box it just opened.
+    const shortcut = findShortcut(event);
+
+    // A held key stays ours: "/" would go on typing in the search box it just opened.
     if (!event.repeat) {
-      pressedShortcut.current = findShortcut(event);
+      isOurKey.current = shortcut !== undefined;
     }
-    const shortcut = pressedShortcut.current;
+    if (isOurKey.current) {
+      event.preventDefault();
+    }
+
     if (!shortcut) {
       return;
     }
-
-    event.preventDefault();
-    const mayRepeat = shortcut.canRepeat && findShortcut(event) === shortcut;
-    if (!event.repeat || mayRepeat) {
+    if (!event.repeat || shortcut.canRepeat) {
       shortcut.run(actions);
     }
   });
