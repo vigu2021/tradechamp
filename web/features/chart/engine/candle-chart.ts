@@ -57,6 +57,8 @@ export type CandleCanvas = Pick<ChartCanvas, keyof ChartCanvas>;
 
 const NORMAL_CANDLE_WIDTH = 8;
 const REST_MS = 150;
+/** The library rounds to whole pixels, so the chart is rarely exactly where it belongs. */
+const ROUNDING_CANDLES = 0.5;
 
 export const EMPTY_SNAPSHOT: ChartSnapshot = {
   status: "loading",
@@ -154,6 +156,43 @@ export class CandleChart {
     if (!isShownAlready) {
       await this.start(view);
     }
+  }
+
+  /** Also if it is on screen already, but not where it belongs. */
+  async goToNewest(): Promise<void> {
+    if (this.place.leftEdgeTime === null && this.snapshot.status === "ready") {
+      this.place.putBack();
+    } else if (this.view) {
+      await this.show({ ...this.view, leftEdgeTime: null });
+    }
+  }
+
+  /** A share of the screen: negative moves to older candles. Stops where the newest candle belongs. */
+  move(screenShare: number): void {
+    const { visibleRange } = this.canvas;
+    if (this.snapshot.status !== "ready" || !visibleRange) {
+      return;
+    }
+
+    const wantedCandles = screenShare * this.candlesOnScreen;
+    const candlesToNewest = this.place.candlesToNewestPlace(visibleRange);
+    const canMove =
+      screenShare < 0 ? !this.snapshot.isOldestVisible : candlesToNewest > 0;
+    if (canMove) {
+      this.canvas.scrollBy(Math.min(wantedCandles, candlesToNewest));
+    }
+  }
+
+  zoom(direction: "in" | "out"): void {
+    const { visibleRange } = this.canvas;
+    if (this.snapshot.status !== "ready" || !visibleRange) {
+      return;
+    }
+
+    // Beside an empty part, zooming in from the right would push the candles off the screen.
+    const hasEmptyPart =
+      this.place.candlesToNewestPlace(visibleRange) < -ROUNDING_CANDLES;
+    this.canvas.zoomOneStep(direction, hasEmptyPart ? "left" : "right");
   }
 
   /**

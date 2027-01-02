@@ -422,6 +422,122 @@ describe("live candles", () => {
   });
 });
 
+describe("moved with keys", () => {
+  const WIDE = 1200;
+  const newestSpace = () =>
+    (canvas.visibleRange?.to ?? 0) - drawnCloses().length;
+
+  it("goes a tenth of the screen with each press, also with a few in one frame", async () => {
+    await screen.resizeTo(WIDE);
+    await open({ timeframe: "1m", leftEdgeTime: MARCH });
+    const from = canvas.visibleRange?.from ?? 0;
+    const tenth = canvas.width / canvas.candleWidth / 10;
+
+    chart.move(-0.1);
+    expect(canvas.visibleRange?.from).toBeCloseTo(from - tenth);
+
+    chart.move(-0.1);
+    chart.move(-0.1);
+    expect(canvas.visibleRange?.from).toBeCloseTo(from - 3 * tenth);
+  });
+
+  it("never jumps while older candles arrive, with frames slower than the presses", async () => {
+    await screen.resizeTo(WIDE);
+    await open({ timeframe: "1m", leftEdgeTime: MARCH });
+    answerAfter(120);
+    useFrames(40);
+    const stepMs = (canvas.width / canvas.candleWidth / 10) * MINUTE_MS;
+
+    for (let i = 0; i < 300; i++) {
+      const before = chart.firstVisibleTime ?? 0;
+      chart.move(-0.1);
+      await vi.advanceTimersByTimeAsync(33);
+      const movedMs = before - (chart.firstVisibleTime ?? 0);
+      expect(movedMs).toBeGreaterThanOrEqual(0);
+      expect(movedMs).toBeLessThanOrEqual(stepMs + MINUTE_MS);
+    }
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(chart.firstVisibleTime).toBeLessThan(MARCH - 100 * stepMs);
+    expect(chart.currentLeftEdgeTime).toBe(chart.firstVisibleTime);
+  });
+
+  it.each([
+    PHONE_WIDTH,
+    WIDE,
+  ])("comes back to where it opened with the right arrow, %i wide", async (width) => {
+    await screen.resizeTo(width);
+    await open({});
+    const openingRange = canvas.visibleRange;
+
+    for (const screenShare of [-0.25, 0.1, 0.1, 0.1, 0.1]) {
+      chart.move(screenShare);
+      await nextFrames();
+    }
+
+    expect(canvas.visibleRange?.to).toBeCloseTo(openingRange?.to ?? 0);
+    expect(chart.currentLeftEdgeTime).toBeNull();
+  });
+
+  it("goes back to where the newest candle belongs, also when that is on screen already", async () => {
+    await open({});
+    const openingRange = canvas.visibleRange;
+    chart.move(-0.1);
+    await nextFrames();
+    expect(chart.getSnapshot().isNewestVisible).toBe(true);
+    expect(canvas.visibleRange?.to).not.toBeCloseTo(openingRange?.to ?? 0);
+
+    await drawn(chart.goToNewest());
+
+    expect(canvas.visibleRange?.to).toBeCloseTo(openingRange?.to ?? 0);
+  });
+
+  it("keeps the space after the newest candle when zooming", async () => {
+    await screen.resizeTo(WIDE);
+    await open({});
+    const space = newestSpace();
+
+    await zoomWithKeys("in", 8);
+
+    expect(canvas.candleWidth).toBeGreaterThan(12);
+    expect(newestSpace()).toBeCloseTo(space, 0);
+  });
+
+  it("keeps every candle of a young coin on screen when zooming in", async () => {
+    oldestSaved = NEWEST_DAY - 5 * DAY;
+    await open({ timeframe: "1d" });
+
+    await zoomWithKeys("in", 12);
+
+    expect(canvas.candleWidth).toBeGreaterThan(20);
+    expect(chart.firstVisibleTime).toBe(oldestSaved);
+    expect(chart.getSnapshot().isNewestVisible).toBe(true);
+  });
+
+  it("leaves a young coin in place, which new candles then don't push off the screen", async () => {
+    oldestSaved = NEWEST_DAY - 5 * DAY;
+    await open({ timeframe: "1d" });
+
+    chart.move(-0.1);
+    await saveUntil(NEWEST + DAY);
+
+    expect(chart.firstVisibleTime).toBe(oldestSaved);
+  });
+
+  it("stays where it is while another timeframe loads", async () => {
+    await open({ timeframe: "1m", leftEdgeTime: MARCH });
+    const range = canvas.visibleRange;
+
+    const shown = chart.show(viewOf({ timeframe: "4h", leftEdgeTime: MARCH }));
+    chart.move(-0.1);
+    chart.zoom("in");
+    expect(canvas.visibleRange).toEqual(range);
+
+    await drawn(shown);
+    expect(chart.currentLeftEdgeTime).toBe(MARCH);
+  });
+});
+
 function viewOf(changes: Partial<ChartView>): ChartView {
   return { instrument: btc, timeframe: "1h", leftEdgeTime: null, ...changes };
 }
@@ -450,8 +566,12 @@ async function nextMicrotasks(): Promise<void> {
 
 /** Longer apart than the chart waits before it takes itself to stand still. */
 function useSlowFrames(): void {
+  useFrames(200);
+}
+
+function useFrames(milliseconds: number): void {
   vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) =>
-    Number(setTimeout(() => callback(performance.now()), 200)),
+    Number(setTimeout(() => callback(performance.now()), milliseconds)),
   );
   vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) =>
     clearTimeout(id),
@@ -480,6 +600,25 @@ async function zoom(direction: "in" | "out", times: number): Promise<void> {
     );
     await nextFrames();
   }
+}
+
+async function zoomWithKeys(
+  direction: "in" | "out",
+  times: number,
+): Promise<void> {
+  for (let i = 0; i < times; i++) {
+    chart.zoom(direction);
+    await nextFrames();
+  }
+}
+
+/** From now on, candles take this long to load. */
+function answerAfter(milliseconds: number): void {
+  const answerAtOnce = vi.mocked(listCandles).getMockImplementation();
+  vi.mocked(listCandles).mockImplementation(async (query, signal) => {
+    await new Promise((resolve) => setTimeout(resolve, milliseconds));
+    return (await answerAtOnce?.(query, signal)) ?? [];
+  });
 }
 
 async function saveUntil(newestOpenTime: number): Promise<void> {

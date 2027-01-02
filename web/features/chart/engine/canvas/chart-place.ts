@@ -74,6 +74,16 @@ export class ChartPlace {
     return this.loaded.hasNewest && to >= this.loaded.candles.length - 1;
   }
 
+  /**
+   * How far the chart is from showing the newest candle where it belongs, in candles. Negative if more space than usual
+   * comes after that candle, and infinite while it isn't loaded.
+   */
+  candlesToNewestPlace({ from, to }: VisibleRange): number {
+    return this.loaded.hasNewest
+      ? this.newestRightEdge(to - from) - to
+      : Number.POSITIVE_INFINITY;
+  }
+
   /** How many candles of this width fit on screen, or of the smallest width the timeframe allows. */
   candleCountFor(candleWidth: number): number {
     const { width } = this.canvas;
@@ -162,11 +172,15 @@ export class ChartPlace {
       const from = leftIndex - 0.5 + this.leftOffset;
       return { from, to: from + candleCount };
     }
-    const space = Math.min(SPACE_AFTER_NEWEST, candleCount * MAX_SPACE_SHARE);
-    const newestTo = this.loaded.candles.length - 1 + space;
+    const newestTo = this.newestRightEdge(candleCount);
     // A young coin's candles start at the left.
     const from = Math.max(-0.5, newestTo - candleCount);
     return { from, to: from + candleCount };
+  }
+
+  private newestRightEdge(candleCount: number): number {
+    const space = Math.min(SPACE_AFTER_NEWEST, candleCount * MAX_SPACE_SHARE);
+    return this.loaded.candles.length - 1 + space;
   }
 
   /** Keeps the remembered time until the chart is moved, so switching there and back is exact. */

@@ -4,6 +4,8 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useEffectEvent,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -18,6 +20,11 @@ import {
   EMPTY_SNAPSHOT,
 } from "@/features/chart/engine/candle-chart";
 import { ChartCanvas } from "@/features/chart/engine/canvas/chart-canvas";
+import {
+  type ChartActions,
+  findShortcut,
+  type Shortcut,
+} from "@/features/chart/shortcuts";
 import { MINUTE_MS } from "@/features/chart/timeframes";
 import type { Instrument } from "@/features/chart/types";
 import { CHART_COINS_KEY } from "@/lib/coins";
@@ -68,6 +75,33 @@ export function useCandleChart(
   }, [containerRef, queryClient]);
 
   return chart;
+}
+
+/** Runs the chart's shortcuts for as long as the component is on the page. */
+export function useShortcuts(actions: ChartActions): void {
+  const pressedShortcut = useRef<Shortcut | undefined>(undefined);
+
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    // A held key stays what it was: "/" would go on typing in the search box it just opened.
+    if (!event.repeat) {
+      pressedShortcut.current = findShortcut(event);
+    }
+    const shortcut = pressedShortcut.current;
+    if (!shortcut) {
+      return;
+    }
+
+    event.preventDefault();
+    if (!event.repeat || shortcut.canRepeat) {
+      shortcut.run(actions);
+    }
+  });
+
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => onKeyDown(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
 }
 
 /** One value of the chart's state. The component renders again only when that value changes. */

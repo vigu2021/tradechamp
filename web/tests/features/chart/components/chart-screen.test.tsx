@@ -10,7 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listCandles, listInstruments } from "@/features/chart/api";
 import { ChartScreen } from "@/features/chart/components/chart-screen";
-import { MINUTE_MS, TIMEFRAME_RULES } from "@/features/chart/timeframes";
+import { MOUSE_MOVES, SHORTCUTS } from "@/features/chart/shortcuts";
+import {
+  MINUTE_MS,
+  TIMEFRAME_RULES,
+  TIMEFRAMES,
+} from "@/features/chart/timeframes";
 import type { Instrument } from "@/features/chart/types";
 import { API_UNAVAILABLE_MESSAGE } from "@/lib/api/error-messages";
 import type { Timeframe } from "@/lib/api/generated";
@@ -814,6 +819,188 @@ describe("using it", () => {
   });
 });
 
+describe("keyboard shortcuts", () => {
+  const noCandles = { ...eth, history: null, lastPrice: null };
+
+  it("switch the timeframe, in the order of the buttons", async () => {
+    await openPage("/chart");
+
+    for (const [index, timeframe] of TIMEFRAMES.entries()) {
+      await press(String(index + 1));
+      expect(window.location.search).toContain(`timeframe=${timeframe}`);
+    }
+  });
+
+  it.each([
+    ["/", "Choose a coin"],
+    ["g", "Go to"],
+    ["?", "Keyboard shortcuts"],
+  ])("open a window with %s: %s", async (key, name) => {
+    await openPage("/chart");
+
+    await press(key);
+
+    expect(screen.getByRole("dialog", { name })).toBeTruthy();
+  });
+
+  it("reset the chart with R, and its zoom", async () => {
+    await openPage("/chart");
+    const normalWidth = opened.canvas?.candleWidth ?? 0;
+    await goTo("2025-03-01");
+    await zoomIn();
+
+    await press("r");
+
+    expect(readValues()).toContain("28 Dec 2026");
+    expect(opened.canvas?.candleWidth).toBeCloseTo(normalWidth);
+  });
+
+  it("go to the newest candle with End, and keep the zoom", async () => {
+    await openPage("/chart");
+    await goTo("2025-03-01");
+    await zoomIn();
+    const candleWidth = opened.canvas?.candleWidth ?? 0;
+
+    await press("End");
+
+    expect(readValues()).toContain("28 Dec 2026");
+    expect(opened.canvas?.candleWidth).toBeCloseTo(candleWidth);
+  });
+
+  it("move to older candles with the left arrow, and back with the right one", async () => {
+    await openPage("/chart");
+    await goTo("2025-03-01");
+
+    await press("ArrowLeft");
+    expect(leftEdge() < "2025-03-01").toBe(true);
+
+    await press("ArrowRight");
+    expect(leftEdge()).toBe("2025-03-01T00:00");
+  });
+
+  it("zoom in with + and out with -", async () => {
+    await openPage("/chart");
+    const candleWidth = opened.canvas?.candleWidth ?? 0;
+
+    await press("+");
+    expect(opened.canvas?.candleWidth).toBeGreaterThan(candleWidth);
+
+    await press("-");
+    await press("-");
+    expect(opened.canvas?.candleWidth).toBeLessThan(candleWidth);
+  });
+
+  it("go on while an arrow is held", async () => {
+    await openPage("/chart");
+    await goTo("2025-03-01");
+    await press("ArrowLeft");
+    const afterOnePress = leftEdge();
+
+    await press("ArrowLeft", { repeat: true });
+
+    expect(leftEdge() < afterOnePress).toBe(true);
+  });
+
+  it("run once while another key is held, and never type it into the window it opened", async () => {
+    await openPage("/chart");
+    const isFirstTyped = await press("/");
+    const searchBox = screen.getByRole("searchbox");
+
+    const isRepeatTyped = await press("/", { repeat: true }, searchBox);
+    expect([isFirstTyped, isRepeatTyped]).toEqual([false, false]);
+
+    expect(await press("/", {}, searchBox)).toBe(true);
+  });
+
+  it.each([
+    ["the coin window", () => press("/")],
+    ["the right-click menu", openMenu],
+  ])("do nothing in %s", async (_window, openWindow) => {
+    await openPage("/chart");
+    await openWindow();
+    const addressBefore = window.location.search;
+
+    const isLeftAlone = await press("1", {}, screen.getByRole("dialog"));
+
+    expect(isLeftAlone).toBe(true);
+    expect(window.location.search).toBe(addressBefore);
+  });
+
+  it("leave Ctrl+R to the browser", async () => {
+    await openPage("/chart");
+    await goTo("2025-03-01");
+
+    expect(await press("r", { ctrlKey: true })).toBe(true);
+    expect(leftEdge()).toBe("2025-03-01T00:00");
+  });
+
+  it.each([
+    "g",
+    "r",
+    "End",
+  ])("keep the date and open nothing with %s on a coin without candles", async (key) => {
+    await openPage("/chart", [btc, noCandles]);
+    const btcAddress = window.location.search;
+    await goTo("2025-02-01");
+    await chooseEth();
+
+    await press(key);
+    goToAddress(`/chart${btcAddress}`);
+    await wait(0);
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(leftEdge()).toBe("2025-02-01T00:00");
+  });
+
+  it("go on working after Back to a coin without candles closed Go to", async () => {
+    await openPage("/chart", [btc, noCandles]);
+    await chooseEth();
+    const ethAddress = window.location.search;
+    goToAddress("/chart?coin=BTCUSDT&market=perp&timeframe=1h");
+    await wait(0);
+    await press("g");
+
+    goToAddress(ethAddress);
+    await wait(0);
+    await press("6");
+
+    expect(window.location.search).toContain("timeframe=1d");
+  });
+
+  it("are all in the help window, with what the mouse does", async () => {
+    await openPage("/chart");
+    await openMenu();
+    await click("Keyboard shortcuts");
+
+    const help = within(
+      screen.getByRole("dialog", { name: "Keyboard shortcuts" }),
+    );
+    for (const { keyLabel, name } of SHORTCUTS) {
+      const line = help.getByText(keyLabel, { selector: "kbd" }).closest("div");
+      expect(line?.textContent).toBe(`${keyLabel}${name}`);
+    }
+    for (const { input } of MOUSE_MOVES) {
+      expect(help.getByText(input)).toBeTruthy();
+    }
+  });
+
+  it("are shown beside the lines of the right-click menu", async () => {
+    await openPage("/chart");
+
+    await openMenu();
+
+    const menu = screen.getByRole("dialog", { name: "Chart options" });
+    expect(menu.textContent).toBe("Reset chartRKeyboard shortcuts?");
+  });
+
+  it("stop once the page is left", async () => {
+    await openPage("/chart");
+    cleanup();
+
+    expect(await press("1")).toBe(true);
+  });
+});
+
 async function openPage(
   address: string,
   instruments?: Instrument[],
@@ -860,6 +1047,22 @@ async function drag(candleCount: number): Promise<void> {
 async function zoomIn(): Promise<void> {
   const { from, to } = opened.canvas?.visibleRange ?? { from: 0, to: 0 };
   act(() => opened.canvas?.moveByHand({ from: (from + to) / 2, to }));
+  await wait(0);
+}
+
+/** Returns whether the browser may still do something with the key, such as type it. */
+async function press(
+  key: string,
+  init: KeyboardEventInit = {},
+  target: Element = document.body,
+): Promise<boolean> {
+  const isLeftAlone = fireEvent.keyDown(target, { key, ...init });
+  await wait(0);
+  return isLeftAlone;
+}
+
+async function openMenu(): Promise<void> {
+  fireEvent.contextMenu(screen.getByRole("img"));
   await wait(0);
 }
 
