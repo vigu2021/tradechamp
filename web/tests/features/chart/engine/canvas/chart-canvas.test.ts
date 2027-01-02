@@ -100,6 +100,20 @@ describe("the ends of the loaded candles", () => {
     expect(canvas.visibleRange?.to).toBeCloseTo(candles.length - 0.5);
   });
 
+  it.each([
+    ["wide", 100],
+    ["the thinnest", 500],
+  ])("stop a scroll at once, so a key pressed right after it starts from there, with %s candles", async (_width, candleCount) => {
+    await show({ from: 1999.5 - candleCount, to: 1999.5 });
+
+    canvas.scrollBy(50);
+    expect(canvas.visibleRange?.to).toBeCloseTo(candles.length - 0.5);
+    canvas.scrollBy(-20);
+    await nextFrames();
+
+    expect(canvas.visibleRange?.to).toBeCloseTo(candles.length - 20.5);
+  });
+
   it("stop the chart again once newer candles filled the empty part after them", async () => {
     await show({ from: -0.5, to: 399.5 }, candles.slice(0, 300));
     expect(canvas.visibleRange?.from).toBeCloseTo(-0.5);
@@ -132,6 +146,18 @@ describe("the empty part after the last loaded candle", () => {
     canvas.scrollBy(5000);
     await nextFrames();
     expect(canvas.visibleRange?.to).toBeCloseTo(rightEdge);
+  });
+
+  it("keeps only what newer candles leave of it", async () => {
+    await show({ from: -0.5, to: 399.5 }, candles.slice(0, 300));
+
+    canvas.addCandles(candles.slice(0, 340));
+    await nextFrames();
+    expect(canvas.visibleRange?.to).toBeCloseTo(399.5);
+    canvas.scrollBy(5000);
+    await nextFrames();
+
+    expect(canvas.visibleRange?.to).toBeCloseTo(399.5);
   });
 });
 

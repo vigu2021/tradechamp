@@ -29,6 +29,8 @@ const SECOND_MS = 1000;
 const MAX_CANDLE_WIDTH = 60;
 /** Adding this many one by one is quicker than drawing everything again. */
 const MAX_SINGLE_UPDATES = 10;
+/** The library ignores the smallest candle width while both ends are closed, so the farther one opens before that. */
+const NEARLY_SMALLEST = 1.3;
 /** The library's development build refuses values above 90 trillion, and PEPE trades more in a day. Only the bars' height uses it. */
 const VOLUME_UNIT = 1_000_000;
 const VOLUME_HEIGHT = 0.18;
@@ -178,7 +180,7 @@ export class ChartCanvas {
         shiftVisibleRangeOnNewBar: rules.isFollowingNewest,
       });
     }
-    this.updateNewestEnd();
+    this.updateEnds();
   }
 
   /** Draw something else: another coin, timeframe or time. */
@@ -352,20 +354,41 @@ export class ChartCanvas {
   }
 
   /**
-   * Nobody can drag into an empty area while newer candles aren't loaded. The last price's line and label only show
-   * together with the newest candle: the label is always the price of the last candle on screen.
+   * Close both ends, so nobody drags into an empty area, but the right one only while newer candles aren't loaded. The last price's line
+   * and label only show together with the newest candle: the label is always the price of the last candle on screen.
    */
-  private updateNewestEnd(): void {
+  private updateEnds(): void {
     const range = this.visibleRange;
     if (!this.rules || !range) {
       return;
     }
 
-    const { hasNewerCandles } = this.rules;
+    const { timeframe, hasNewerCandles } = this.rules;
+    const { minCandleWidth } = TIMEFRAME_RULES[timeframe];
+    const isNearlySmallest =
+      this.candleWidth < minCandleWidth * NEARLY_SMALLEST;
     if (hasNewerCandles) {
       this.limitGapOnRight(range);
     }
 
+    const areAllOnScreen = range.to - range.from >= this.candles.length;
+    let isLeftClosed = true;
+    // Closed beside a gap, it would pull the whole chart back. With all candles on screen, nobody could zoom out.
+    let isRightClosed =
+      hasNewerCandles && !areAllOnScreen && this.maxGapOnRight === 0;
+    if (isRightClosed && isNearlySmallest) {
+      // Only the nearer end.
+      isRightClosed = this.candles.length - range.to < range.from;
+      isLeftClosed = !isRightClosed;
+    }
+
+    const { fixLeftEdge, fixRightEdge } = this.chart.timeScale().options();
+    if (fixLeftEdge !== isLeftClosed || fixRightEdge !== isRightClosed) {
+      this.chart.timeScale().applyOptions({
+        fixLeftEdge: isLeftClosed,
+        fixRightEdge: isRightClosed,
+      });
+    }
     const isNewestVisible =
       !hasNewerCandles && range.to >= this.candles.length - 1;
     if (this.candleSeries.options().lastValueVisible !== isNewestVisible) {
@@ -376,10 +399,7 @@ export class ChartCanvas {
     }
   }
 
-  /**
-   * Older candles don't fill the gap, newer ones do, and nobody can make it wider by scrolling. The library can only
-   * close the right end completely, which would pull the whole chart back.
-   */
+  /** Older candles don't fill the gap, newer ones do. Nobody can make it wider by scrolling. */
   private limitGapOnRight({ from, to }: VisibleRange): void {
     const gap = Math.max(0, to - (this.candles.length - 0.5));
     const candlesMissing = to - from - this.candles.length;
@@ -448,7 +468,7 @@ export class ChartCanvas {
       .timeScale()
       .subscribeVisibleLogicalRangeChange((range: LogicalRange | null) => {
         if (range) {
-          this.updateNewestEnd();
+          this.updateEnds();
           this.reportViewAfterFrame();
         }
       });
@@ -469,7 +489,7 @@ export class ChartCanvas {
       for (const resolve of waiting) {
         resolve();
       }
-      this.updateNewestEnd();
+      this.updateEnds();
       this.leaveRoomForReadout();
       if (this.isResized()) {
         this.events.onResize();
