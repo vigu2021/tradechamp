@@ -127,9 +127,9 @@ export function MainChart({
         chart={chart}
         instrument={instrument}
         timeframe={timeframe}
-        onTimeframe={openTimeframe}
+        onTimeframe={actions.openTimeframe}
         onOpenPicker={actions.openPicker}
-        onOpenGoTo={openGoTo}
+        onOpenGoTo={actions.openGoTo}
       />
       {/* The strip `ChartCanvas` leaves free starts above the time axis and the volume, which takes 18%. */}
       <main className="relative min-h-0 flex-1 [--free-strip:calc(18%+1.6rem)]">
@@ -152,7 +152,7 @@ export function MainChart({
           <button
             type="button"
             aria-label="Newest candle"
-            onClick={goToNewest}
+            onClick={actions.goToNewest}
             className="absolute right-20 bottom-(--free-strip) z-10 hidden size-11 place-items-center rounded-full bg-raised text-2xl leading-none shadow-lg pointer-coarse:grid"
           >
             »
@@ -161,7 +161,7 @@ export function MainChart({
       </main>
       <TimeframeButtons
         selected={timeframe}
-        onSelect={openTimeframe}
+        onSelect={actions.openTimeframe}
         className="flex flex-none border-t border-line px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden"
       />
       {menuPlace && (
