@@ -6,6 +6,7 @@ import {
 } from "@/features/chart/chart-address";
 import { GoToDialog } from "@/features/chart/components/dialogs/go-to-dialog";
 import { InstrumentPicker } from "@/features/chart/components/dialogs/instrument-picker";
+import { ShortcutsDialog } from "@/features/chart/components/dialogs/shortcuts-dialog";
 import { CandlePlot } from "@/features/chart/components/plot/candle-plot";
 import { CandleReadout } from "@/features/chart/components/plot/candle-readout";
 import {
@@ -15,7 +16,12 @@ import {
 import { ChartStatus } from "@/features/chart/components/plot/chart-status";
 import { ChartTopBar } from "@/features/chart/components/top-bar/chart-top-bar";
 import { TimeframeButtons } from "@/features/chart/components/top-bar/timeframe-buttons";
-import { useCandleChart, useChartValue } from "@/features/chart/hooks";
+import {
+  useCandleChart,
+  useChartValue,
+  useShortcuts,
+} from "@/features/chart/hooks";
+import type { ChartActions } from "@/features/chart/shortcuts";
 import { startOfDay } from "@/features/chart/time-format";
 import type { Instrument } from "@/features/chart/types";
 import type { Timeframe } from "@/lib/api/generated";
@@ -35,7 +41,9 @@ export function MainChart({
   const { instrument, timeframe } = target;
   const plotRef = useRef<HTMLDivElement>(null);
   const chart = useCandleChart(plotRef);
-  const [openDialog, setOpenDialog] = useState<"coins" | "go to" | null>(null);
+  const [openDialog, setOpenDialog] = useState<
+    "coins" | "go to" | "shortcuts" | null
+  >(null);
   const [menuPlace, setMenuPlace] = useState<MenuPlace | null>(null);
   const status = useChartValue(chart, "status");
   const isNewestVisible = useChartValue(chart, "isNewestVisible");
@@ -61,18 +69,38 @@ export function MainChart({
   }
 
   function goToNewest() {
-    void chart?.show({ instrument, timeframe, leftEdgeTime: null });
+    void chart?.goToNewest();
   }
 
   function resetChart() {
-    setMenuPlace(null);
-    void chart?.show({
-      instrument,
-      timeframe,
-      leftEdgeTime: null,
-      hasNormalZoom: true,
-    });
+    // Without candles there is nothing to reset, and the date for the next coin would be lost.
+    if (instrument.history) {
+      void chart?.show({
+        instrument,
+        timeframe,
+        leftEdgeTime: null,
+        hasNormalZoom: true,
+      });
+    }
   }
+
+  function openGoTo() {
+    if (instrument.history) {
+      setOpenDialog("go to");
+    }
+  }
+
+  const actions: ChartActions = {
+    openTimeframe,
+    openPicker: () => setOpenDialog("coins"),
+    openGoTo,
+    openShortcuts: () => setOpenDialog("shortcuts"),
+    resetChart,
+    goToNewest,
+    move: (screenShare) => chart?.move(screenShare),
+    zoom: (direction) => chart?.zoom(direction),
+  };
+  useShortcuts(actions);
 
   // `target` is new after every change of the address or the coin list. `show` does nothing if the chart is on it already.
   useEffect(() => {
@@ -99,9 +127,9 @@ export function MainChart({
         chart={chart}
         instrument={instrument}
         timeframe={timeframe}
-        onTimeframe={openTimeframe}
-        onOpenPicker={() => setOpenDialog("coins")}
-        onOpenGoTo={() => setOpenDialog("go to")}
+        onTimeframe={actions.openTimeframe}
+        onOpenPicker={actions.openPicker}
+        onOpenGoTo={actions.openGoTo}
       />
       {/* The strip `ChartCanvas` leaves free starts above the time axis and the volume, which takes 18%. */}
       <main className="relative min-h-0 flex-1 [--free-strip:calc(18%+1.6rem)]">
@@ -124,7 +152,7 @@ export function MainChart({
           <button
             type="button"
             aria-label="Newest candle"
-            onClick={goToNewest}
+            onClick={actions.goToNewest}
             className="absolute right-20 bottom-(--free-strip) z-10 hidden size-11 place-items-center rounded-full bg-raised text-2xl leading-none shadow-lg pointer-coarse:grid"
           >
             »
@@ -133,13 +161,13 @@ export function MainChart({
       </main>
       <TimeframeButtons
         selected={timeframe}
-        onSelect={openTimeframe}
+        onSelect={actions.openTimeframe}
         className="flex flex-none border-t border-line px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden"
       />
       {menuPlace && (
         <ChartMenu
           place={menuPlace}
-          onReset={resetChart}
+          actions={actions}
           onClose={() => setMenuPlace(null)}
         />
       )}
@@ -159,6 +187,9 @@ export function MainChart({
           onGo={goTo}
           onClose={() => setOpenDialog(null)}
         />
+      )}
+      {openDialog === "shortcuts" && (
+        <ShortcutsDialog onClose={() => setOpenDialog(null)} />
       )}
     </div>
   );

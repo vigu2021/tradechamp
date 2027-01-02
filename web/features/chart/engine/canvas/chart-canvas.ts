@@ -41,6 +41,9 @@ const READOUT_HEIGHT = 62;
 /** On a phone held sideways they take one line, and the candles need the height. */
 const MAX_READOUT_SHARE = 0.15;
 const FAINT = "38";
+/** What the library makes of a wheel turned by one line: how far it moves, and how many lines are a full zoom step. */
+const PIXELS_PER_WHEEL_LINE = 25.6;
+const WHEEL_LINES_PER_ZOOM_STEP = 4;
 
 /** Places on the chart, counted in candles from the oldest loaded one. Candle 3 reaches from 2.5 to 3.5. */
 export type VisibleRange = { from: number; to: number };
@@ -238,6 +241,38 @@ export class ChartCanvas {
     this.reportViewAfterFrame();
   }
 
+  /** Positive goes to newer candles. */
+  scrollBy(candleCount: number): void {
+    const pixels = candleCount * this.candleWidth;
+    this.turnWheel({ deltaX: pixels / PIXELS_PER_WHEEL_LINE });
+  }
+
+  /** As far as one notch of the wheel. */
+  zoomOneStep(direction: "in" | "out", fixedEdge: "left" | "right"): void {
+    const { left } = this.chart.chartElement().getBoundingClientRect();
+    const edge = fixedEdge === "left" ? left : left + this.width;
+    const lines =
+      direction === "in"
+        ? -WHEEL_LINES_PER_ZOOM_STEP
+        : WHEEL_LINES_PER_ZOOM_STEP;
+    this.turnWheel({ deltaY: lines, clientX: edge });
+  }
+
+  /**
+   * The library's own methods for this wait for the next frame. If older candles are added before it, the chart ends up
+   * a whole block away. The wheel moves the chart at once, and everything that handles the real one handles this too.
+   */
+  private turnWheel(turn: WheelEventInit): void {
+    const wheelEvent = new WheelEvent("wheel", {
+      ...turn,
+      // Pixels would count differently in Chrome on Windows.
+      deltaMode: WheelEvent.DOM_DELTA_LINE,
+      bubbles: true,
+      cancelable: true,
+    });
+    this.chart.chartElement().dispatchEvent(wheelEvent);
+  }
+
   private optionsWith(
     color: (name: string) => string,
     fontFamily: string,
@@ -330,10 +365,15 @@ export class ChartCanvas {
     const { minCandleWidth } = TIMEFRAME_RULES[timeframe];
     const isNearlySmallest =
       this.candleWidth < minCandleWidth * NEARLY_SMALLEST;
-    const isRightNearer = this.candles.length - range.to < range.from;
-    const isRightClosed =
-      hasNewerCandles && (!isNearlySmallest || isRightNearer);
-    const isLeftClosed = !isRightClosed || !isNearlySmallest;
+    let isLeftClosed = true;
+    let isRightClosed = hasNewerCandles;
+    if (hasNewerCandles && isNearlySmallest) {
+      // Only the nearer end. With all candles on screen, closing one would make the other one nearer, without end.
+      const areAllOnScreen = range.to - range.from >= this.candles.length;
+      const isRightNearer = this.candles.length - range.to < range.from;
+      isRightClosed = isRightNearer && !areAllOnScreen;
+      isLeftClosed = !isRightClosed;
+    }
 
     const { fixLeftEdge, fixRightEdge } = this.chart.timeScale().options();
     if (fixLeftEdge !== isLeftClosed || fixRightEdge !== isRightClosed) {
@@ -392,6 +432,7 @@ export class ChartCanvas {
       signal,
     });
     window.addEventListener("pointerup", releasePointer, { signal });
+    window.addEventListener("pointercancel", releasePointer, { signal });
     window.addEventListener("touchend", releaseTouch, { signal });
     window.addEventListener("touchcancel", releaseTouch, { signal });
 
