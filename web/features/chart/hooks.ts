@@ -84,9 +84,10 @@ export function useShortcuts(actions: ChartActions): void {
     if (!event.repeat) {
       isOurKey.current = shortcut !== undefined;
     }
-    if (isOurKey.current) {
-      event.preventDefault();
+    if (!isOurKey.current) {
+      return;
     }
+    event.preventDefault();
 
     if (!shortcut) {
       return;

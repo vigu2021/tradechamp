@@ -917,6 +917,17 @@ describe("keyboard shortcuts", () => {
     expect(visibleRange()).not.toEqual(afterOnePress);
   });
 
+  it("leave a held key to the browser after Ctrl is let go", async () => {
+    await openPage("/chart");
+    await goTo("2025-03-01");
+    const range = visibleRange();
+
+    await press("ArrowLeft", { ctrlKey: true });
+    await press("ArrowLeft", { repeat: true });
+
+    expect(visibleRange()).toEqual(range);
+  });
+
   it("stop going on once a window opens", async () => {
     await openPage("/chart");
     await goTo("2025-03-01");
@@ -1029,6 +1040,8 @@ describe("keyboard shortcuts", () => {
     await press("?");
     await press("?", { repeat: true });
     await press("?", { ctrlKey: true });
+    await press("?", { altKey: true });
+    await press("?", { metaKey: true });
     await press("x");
     expect(
       screen.getByRole("dialog", { name: "Keyboard shortcuts" }),
