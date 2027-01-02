@@ -1,74 +1,61 @@
-import type { BinanceCandle } from "@/features/chart/binance";
-import { MINUTE_MS, TIMEFRAME_RULES } from "@/features/chart/timeframes";
+import { candleStart, MINUTE_MS } from "@/features/chart/timeframes";
 import type { Candle } from "@/features/chart/types";
 import type { Timeframe } from "@/lib/api/generated";
 
 export type LiveStatus = "connecting" | "live" | "lost";
 
-/** What Binance sent for one chart. It is only drawn, never saved. */
-export type LiveCandles = {
-  status: LiveStatus;
-  /** Oldest first, without a hole since `coveredFrom`. */
-  candles: readonly BinanceCandle[];
-  coveredFrom: number;
-  /** They hold every trade up to this moment. */
-  knownUntil: number;
-};
-
-export const NO_LIVE_CANDLES: LiveCandles = {
-  status: "connecting",
-  candles: [],
-  coveredFrom: Number.POSITIVE_INFINITY,
-  knownUntil: 0,
-};
-
-/** Adds candles, or newer versions of ones already there. A version with fewer trades is an older one. */
-export function withNewerVersions(
-  candles: readonly BinanceCandle[],
-  newCandles: readonly BinanceCandle[],
-): BinanceCandle[] {
-  const candlesByOpenTime = new Map(
-    candles.map((candle) => [candle.openTime, candle]),
-  );
-  for (const candle of newCandles) {
-    const knownCandle = candlesByOpenTime.get(candle.openTime);
-    if (!knownCandle || candle.tradeCount >= knownCandle.tradeCount) {
-      candlesByOpenTime.set(candle.openTime, candle);
-    }
-  }
-  return [...candlesByOpenTime.values()].sort(
-    (a, b) => a.openTime - b.openTime,
-  );
-}
+/** A coin's last minutes, oldest first. They are only drawn, never saved. */
+export type LiveMinutes = { status: LiveStatus; minutes: readonly Candle[] };
 
 /**
- * The saved candles, and after them the live ones. A candle comes from our server once all its minutes are saved, and
- * until then from Binance, unless the connection was lost and our server knows more by now.
+ * The saved candles, with the minutes our server hasn't saved yet added to the newest one or after it. `loadedUntil` is
+ * the newest minute in the saved candles. On 5m, with 14:21 saved, 14:22 to 14:24 go into the candle of 14:20, and
+ * 14:25 starts the next one.
  */
-export function withLiveCandles(
+export function withLiveMinutes(
   savedCandles: readonly Candle[],
-  live: LiveCandles,
-  newestSavedMinute: number,
+  minutes: readonly Candle[],
+  loadedUntil: number,
   timeframe: Timeframe,
 ): readonly Candle[] {
-  const savedUntil = newestSavedMinute + MINUTE_MS;
-  const isHoleBetween = live.coveredFrom > savedUntil;
-  const isServerAhead = live.status !== "live" && live.knownUntil <= savedUntil;
-  if (isHoleBetween || isServerAhead) {
-    return savedCandles;
-  }
+  const candles = [...savedCandles];
+  let nextMinute = loadedUntil + MINUTE_MS;
+  for (const minute of minutes) {
+    // After a hole, a candle would be missing trades without showing it.
+    if (minute.openTime !== nextMinute) {
+      continue;
+    }
 
-  const { lengthMs } = TIMEFRAME_RULES[timeframe];
-  const unsavedCandles = live.candles.filter(
-    ({ openTime }) => openTime + lengthMs > savedUntil,
-  );
-  const [firstUnsavedCandle] = unsavedCandles;
-  if (!firstUnsavedCandle) {
-    return savedCandles;
+    const openTime = candleStart(minute.openTime, timeframe);
+    const newestCandle = candles.at(-1);
+    if (newestCandle?.openTime === openTime) {
+      candles[candles.length - 1] = withMinute(newestCandle, minute);
+    } else {
+      candles.push(minute);
+    }
+    nextMinute += MINUTE_MS;
   }
+  return candles;
+}
 
-  const candlesBefore = savedCandles.filter(
-    ({ openTime }) => openTime < firstUnsavedCandle.openTime,
-  );
-  return [...candlesBefore, ...unsavedCandles];
+function withMinute(candle: Candle, minute: Candle): Candle {
+  const highest = minute.high > candle.high ? minute : candle;
+  const lowest = minute.low < candle.low ? minute : candle;
+  const volume = candle.volume + minute.volume;
+  return {
+    openTime: candle.openTime,
+    open: candle.open,
+    high: highest.high,
+    low: lowest.low,
+    close: minute.close,
+    volume,
+    exact: {
+      open_time: candle.exact.open_time,
+      open: candle.exact.open,
+      high: highest.exact.high,
+      low: lowest.exact.low,
+      close: minute.exact.close,
+      volume: String(volume),
+    },
+  };
 }

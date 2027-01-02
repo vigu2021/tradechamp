@@ -98,11 +98,11 @@ In `components/`, `chart-screen.tsx` is the page and `main-chart.tsx` puts its p
 - `candle-chart.ts` decides what is shown: the coin, the timeframe and the candle to read.
 - `canvas/chart-place.ts` knows where the chart belongs, and tells a move by hand from a shift the library made, which it corrects.
 - `saved/loaded-candles.ts` gets the candles: what to load next, what to drop, and what to do when it fails.
-- `live/live-prices.ts` decides when the chart follows Binance, and passes on the newest price and the live candles.
-- `live/live-feed.ts` keeps one chart connected, and `live/live-connection.ts` is one such connection: a websocket, and one request for what came before it.
-- `live/live-candles.ts` decides which candle wins, the saved or the live one. `binance.ts`, next to `engine/`, is the only file that knows Binance's addresses and formats.
+- `live/live-socket.ts` is the page's one websocket to our server: it connects, notices silence and tries again. `live-socket-context.tsx`, next to `engine/`, opens it, and puts the coin lists it brings in the query cache. So nothing on the page asks on a timer.
+- `live/live-prices.ts` decides when the chart follows a coin's price, and passes on the newest price and the live minutes. `live/live-feed.ts` is one followed coin, and says whether its price is still live.
+- `live/live-candles.ts` adds the minutes our server hasn't saved yet to the saved candles, in any timeframe. A saved minute always wins.
 - `saved/candle-blocks.ts` cuts the history into the blocks that are asked for.
-- `tests/features/chart/fake-canvas.ts` stands in for `ChartCanvas` in most tests. `chart-canvas.test.ts` checks the real library, so a rule about how the chart moves or zooms belongs there too. `fake-binance.ts` stands in for Binance.
+- `tests/features/chart/fake-canvas.ts` stands in for `ChartCanvas` in most tests. `chart-canvas.test.ts` checks the real library, so a rule about how the chart moves or zooms belongs there too. `fake-backend.ts` stands in for our server's websocket.
 
 The chart remembers one thing: the time at its left edge, or nothing while it follows the newest candles. That is why switching timeframe or coin keeps your place. If hardly any candles come after it, a switch fills the screen with older ones instead, but the place is still remembered. "Go to" always puts its date at the left edge, even if that leaves most of the screen empty.
 

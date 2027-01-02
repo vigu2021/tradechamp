@@ -9,6 +9,7 @@ import {
   type LivePrice,
   LivePrices,
 } from "@/features/chart/engine/live/live-prices";
+import type { LiveSocket } from "@/features/chart/engine/live/live-socket";
 import {
   type CandleRun,
   candlesFrom,
@@ -94,6 +95,7 @@ export class CandleChart {
   constructor(
     openCanvas: (events: CanvasEvents) => CandleCanvas,
     queryClient: QueryClient,
+    liveSocket: LiveSocket,
   ) {
     this.canvas = openCanvas({
       onView: () => this.onView(),
@@ -110,8 +112,11 @@ export class CandleChart {
       onSideFailed: () => this.publishView(),
     });
     this.place = new ChartPlace(this.canvas, this.loaded);
-    this.livePrices = new LivePrices(this.loaded, this.place, (change) =>
-      this.publish(change),
+    this.livePrices = new LivePrices(
+      liveSocket,
+      this.loaded,
+      this.place,
+      (change) => this.publish(change),
     );
   }
 
@@ -197,8 +202,6 @@ export class CandleChart {
     const { instrument, timeframe } = chartView;
     const { history } = instrument;
     const isOtherInstrument = this.view?.instrument.id !== instrument.id;
-    const isOtherChart =
-      isOtherInstrument || this.view?.timeframe !== timeframe;
 
     this.latestShowNumber += 1;
     const showNumber = this.latestShowNumber;
@@ -207,7 +210,7 @@ export class CandleChart {
     this.failedView = null;
     this.pointedTime = null;
     this.stopRestTimer();
-    if (isOtherChart || !history) {
+    if (isOtherInstrument || !history) {
       this.livePrices.startOver();
     }
     // Also a date this coin has no candles for: the next coin can have them.
@@ -219,7 +222,6 @@ export class CandleChart {
 
     const view = { instrument, timeframe, history };
     if (isOtherInstrument) {
-      this.livePrices.forgetInstrument();
       // The old picture stays until the new one is there, but its values aren't this coin's.
       this.publish({
         livePrice: null,

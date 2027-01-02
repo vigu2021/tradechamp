@@ -4,7 +4,7 @@ import {
   requestNoContent,
 } from "@/lib/api/request";
 
-const API_BASE_PATH = "/api";
+export const API_BASE_PATH = "/api";
 
 /**
  * Call the API from the browser, through the `/api` rewrite, and return the JSON body as `T`.

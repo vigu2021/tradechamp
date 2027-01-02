@@ -1,110 +1,111 @@
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 
-import type { BinanceCandle } from "@/features/chart/binance";
-import {
-  type LiveCandles,
-  withLiveCandles,
-  withNewerVersions,
-} from "@/features/chart/engine/live/live-candles";
+import { withLiveMinutes } from "@/features/chart/engine/live/live-candles";
 import { MINUTE_MS } from "@/features/chart/timeframes";
+import type { Candle } from "@/features/chart/types";
 import { candle } from "@/tests/features/chart/builders";
 
-const FIVE = 5 * MINUTE_MS;
 const NOON = Date.parse("2026-12-28T12:00Z");
+const FIVE = 5 * MINUTE_MS;
 /** Our server has 12:00 up to and including the minute 12:06. */
 const SAVED = [candle(NOON, "1"), candle(NOON + FIVE, "2")];
-const NEWEST_SAVED_MINUTE = NOON + 6 * MINUTE_MS;
+const LOADED_UNTIL = minuteAt(6);
 
-describe("which candle wins", () => {
-  it("is the saved one once all its minutes are saved", () => {
-    const live = liveWith([binanceCandle(NOON, "9")]);
+it("adds the minutes since to the newest saved candle", () => {
+  const live = [
+    minute(7, { open: "300", high: "400", low: "95", close: "350" }),
+    minute(8, { open: "350", high: "360", low: "50.5", close: "60.10" }),
+  ];
 
-    expect(closes(live)).toEqual([1, 2]);
+  const newestCandle = candlesWith(live).at(-1);
+
+  expect(newestCandle).toMatchObject({
+    openTime: NOON + FIVE,
+    open: 100,
+    high: 400,
+    low: 50.5,
+    close: 60.1,
+    volume: 37.5,
+    exact: { open: "100", high: "400", low: "50.5", close: "60.10" },
   });
+  expect(Date.parse(newestCandle?.exact.open_time ?? "")).toBe(NOON + FIVE);
+});
 
-  it("is the live one until then, also after it finished", () => {
-    const live = liveWith([
-      binanceCandle(NOON + FIVE, "3"),
-      binanceCandle(NOON + 2 * FIVE, "4"),
-    ]);
+it("keeps the saved candle's high and low when the minutes stay between them", () => {
+  const live = [minute(7, { high: "105", low: "95" })];
 
-    expect(closes(live)).toEqual([1, 3, 4]);
-  });
-
-  it("is the live one after the connection is lost, while our server knows less", () => {
-    const live = liveWith([binanceCandle(NOON + FIVE, "3")], {
-      status: "lost",
-      knownUntil: NEWEST_SAVED_MINUTE + MINUTE_MS + 1,
-    });
-
-    expect(closes(live)).toEqual([1, 3]);
-  });
-
-  it("is the saved one after the connection is lost, once our server knows as much", () => {
-    const live = liveWith([binanceCandle(NOON + FIVE, "3")], {
-      status: "lost",
-      knownUntil: NEWEST_SAVED_MINUTE + MINUTE_MS,
-    });
-
-    expect(closes(live)).toEqual([1, 2]);
+  expect(candlesWith(live).at(-1)).toMatchObject({
+    high: 110,
+    low: 90,
+    exact: { high: "110", low: "90" },
   });
 });
 
-it("adds no live candle after a hole", () => {
-  const live = liveWith([binanceCandle(NOON + 3 * FIVE, "4")], {
-    coveredFrom: NOON + 3 * FIVE,
-  });
-
-  expect(closes(live)).toEqual([1, 2]);
-});
-
-it("leaves out a finished candle our server says never was", () => {
-  const live = liveWith([
-    binanceCandle(NOON, "9"),
-    binanceCandle(NOON + FIVE, "3"),
-  ]);
-  const saved = [candle(NOON - FIVE, "0")];
-
-  const candles = withLiveCandles(saved, live, NEWEST_SAVED_MINUTE, "5m");
-
-  expect(candles.map(({ close }) => close)).toEqual([0, 3]);
-});
-
-it("keeps the version with the most trades, whichever came last", () => {
-  const known = [binanceCandle(NOON, "5", 10)];
-
-  const candles = withNewerVersions(known, [
-    binanceCandle(NOON + FIVE, "7", 1),
-    binanceCandle(NOON, "4", 9),
-    binanceCandle(NOON + FIVE, "8", 2),
-  ]);
-
-  expect(candles.map(({ close }) => close)).toEqual([5, 8]);
-});
-
-function closes(live: LiveCandles): number[] {
-  return withLiveCandles(SAVED, live, NEWEST_SAVED_MINUTE, "5m").map(
-    ({ close }) => close,
+it("starts the next candle with its first minute", () => {
+  const live = [7, 8, 9, 10, 11].map((number) =>
+    minute(number, { open: String(number), close: String(number) }),
   );
+
+  const candles = candlesWith(live);
+
+  expect(candles.map(({ openTime }) => openTime)).toEqual([
+    NOON,
+    NOON + FIVE,
+    NOON + 2 * FIVE,
+  ]);
+  expect(candles.at(-1)).toMatchObject({ open: 10, close: 11, volume: 25 });
+});
+
+it("leaves every saved minute to the saved candles", () => {
+  const live = [5, 6, 7].map((number) => minute(number, { volume: "1" }));
+
+  expect(candlesWith(live).at(-1)?.volume).toBe(13.5);
+});
+
+it("stops at the first hole", () => {
+  const live = [
+    minute(7, { close: "7" }),
+    minute(9, { close: "9" }),
+    minute(10, { close: "10" }),
+  ];
+
+  expect(candlesWith(live).map(({ close }) => close)).toEqual([1, 7]);
+});
+
+it("adds nothing when the minute after the saved ones is missing", () => {
+  expect(candlesWith([minute(8, {}), minute(9, {})])).toEqual(SAVED);
+});
+
+it("never changes the saved candles, so a minute isn't counted twice", () => {
+  const live = [minute(7, { volume: "1" })];
+  candlesWith(live);
+
+  expect(candlesWith(live).at(-1)?.volume).toBe(13.5);
+});
+
+function candlesWith(live: Candle[]): readonly Candle[] {
+  return withLiveMinutes(SAVED, live, LOADED_UNTIL, "5m");
 }
 
-function liveWith(
-  candles: BinanceCandle[],
-  changes: Partial<LiveCandles> = {},
-): LiveCandles {
+function minuteAt(number: number): number {
+  return NOON + number * MINUTE_MS;
+}
+
+function minute(
+  number: number,
+  changes: Partial<
+    Record<"open" | "high" | "low" | "close" | "volume", string>
+  >,
+): Candle {
+  const { exact } = candle(minuteAt(number));
+  const changed = { ...exact, ...changes };
   return {
-    status: "live",
-    candles,
-    coveredFrom: NOON,
-    knownUntil: NOON + 20 * MINUTE_MS,
-    ...changes,
+    openTime: minuteAt(number),
+    open: Number(changed.open),
+    high: Number(changed.high),
+    low: Number(changed.low),
+    close: Number(changed.close),
+    volume: Number(changed.volume),
+    exact: changed,
   };
-}
-
-function binanceCandle(
-  openTime: number,
-  close: string,
-  tradeCount = 1,
-): BinanceCandle {
-  return { ...candle(openTime, close), tradeCount };
 }

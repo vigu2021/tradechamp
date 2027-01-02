@@ -2,10 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { type CandlesRequest, listCandles } from "@/features/chart/api";
 import type { VisibleRange } from "@/features/chart/engine/canvas/chart-canvas";
-import {
-  type LiveCandles,
-  withLiveCandles,
-} from "@/features/chart/engine/live/live-candles";
+import { withLiveMinutes } from "@/features/chart/engine/live/live-candles";
 import {
   type BlockRange,
   blockEnd,
@@ -69,7 +66,7 @@ export class LoadedCandles {
   view: LoadedView | null = null;
 
   private run: CandleRun | null = null;
-  private liveCandles: LiveCandles | null = null;
+  private liveMinutes: readonly Candle[] | null = null;
   private sides: Record<Side, SideState> = { older: "idle", newer: "idle" };
   /** An answer only counts if this is still the number it was asked for under. */
   private loadNumber = 0;
@@ -116,25 +113,11 @@ export class LoadedCandles {
     return this.view.history.newestOpenTime > this.run.loadedUntil;
   }
 
-  /** The newest minute our server gave us, or can give us while the chart is at older candles. */
-  get newestSavedMinute(): number {
-    return this.run && this.hasNewest
-      ? this.run.loadedUntil
-      : (this.view?.history.newestOpenTime ?? 0);
-  }
-
   /** Null takes them off the chart. Kept, but not drawn, while the run doesn't go up to the newest saved candle. */
-  setLiveCandles(liveCandles: LiveCandles | null): void {
-    this.liveCandles = liveCandles;
+  setLiveMinutes(liveMinutes: readonly Candle[] | null): void {
+    this.liveMinutes = liveMinutes;
     if (this.run) {
       this.redraw(this.run);
-    }
-  }
-
-  /** They stay on the chart until our server knows more. */
-  markLiveCandlesAsLost(): void {
-    if (this.liveCandles?.status === "live") {
-      this.setLiveCandles({ ...this.liveCandles, status: "lost" });
     }
   }
 
@@ -190,10 +173,10 @@ export class LoadedCandles {
   replace(run: CandleRun): void {
     this.run = run;
     const savedCandles = run.blocks.flat();
-    if (this.liveCandles && this.view && this.hasNewest) {
-      this.candles = withLiveCandles(
+    if (this.liveMinutes && this.view && this.hasNewest) {
+      this.candles = withLiveMinutes(
         savedCandles,
-        this.liveCandles,
+        this.liveMinutes,
         run.loadedUntil,
         this.view.timeframe,
       );
@@ -268,7 +251,7 @@ export class LoadedCandles {
     const lastBlockMinute = blockEnd(lastBlockOf(run), timeframe) - MINUTE_MS;
     // Live candles go on from the newest saved one: stopping at the end of a block would take them off the chart.
     const newestToLoad =
-      mustReachNewest || this.liveCandles
+      mustReachNewest || this.liveMinutes
         ? history.newestOpenTime
         : Math.min(history.newestOpenTime, lastBlockMinute);
     const count =

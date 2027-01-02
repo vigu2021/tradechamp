@@ -1,25 +1,21 @@
 import type { ChartPlace } from "@/features/chart/engine/canvas/chart-place";
 import type {
-  LiveCandles,
+  LiveMinutes,
   LiveStatus,
 } from "@/features/chart/engine/live/live-candles";
-import {
-  type FeedMemory,
-  LiveFeed,
-} from "@/features/chart/engine/live/live-feed";
-import type {
-  LoadedCandles,
-  LoadedView,
-} from "@/features/chart/engine/saved/loaded-candles";
+import { LiveFeed } from "@/features/chart/engine/live/live-feed";
+import type { LiveSocket } from "@/features/chart/engine/live/live-socket";
+import type { LoadedCandles } from "@/features/chart/engine/saved/loaded-candles";
+import type { Candle } from "@/features/chart/types";
 
-/** From Binance, however old the candles on screen are. */
+/** The newest one, however old the candles on screen are. */
 export type LivePrice = {
   instrumentId: number;
   /** Binance's exact text. */
   price: string;
-  /** Every trade up to this moment is in it. */
-  knownUntil: number;
-  /** False once it can be an old one. A switch of timeframe has 3 seconds to connect again: the price is the same. */
+  /** When the minute it is from opened. */
+  minute: number;
+  /** False once it can be an old one. */
   isLive: boolean;
 };
 
@@ -28,39 +24,31 @@ type LivePricesChange = {
   livePrice: LivePrice | null;
 };
 
-/** Binance's prices for the chart on screen: when to follow them, the newest one, and when its candles are drawn. */
+/** The live prices of the coin on screen: when to follow them, the newest one, and when its minutes are drawn. */
 export class LivePrices {
   private feed: LiveFeed | null = null;
-  private readonly feedMemory: FeedMemory = {
-    patienceUntil: null,
-    slowDownUntil: 0,
-  };
   private livePrice: LivePrice | null = null;
-  /** The newest live candles, while the canvas isn't ready for them. */
-  private candlesToDraw: LiveCandles | null = null;
+  /** The newest live minutes, while the canvas isn't ready for them. */
+  private minutesToDraw: readonly Candle[] | null = null;
 
   constructor(
+    private readonly liveSocket: LiveSocket,
     private readonly loaded: LoadedCandles,
     private readonly place: ChartPlace,
     private readonly onChange: (change: LivePricesChange) => void,
   ) {}
 
-  /** For another coin or timeframe. The price stays: it is the same on every timeframe. */
+  /** For another coin. Another timeframe goes on with the same prices. */
   startOver(): void {
     this.close();
-    this.loaded.setLiveCandles(null);
-  }
-
-  /** For another coin, after `startOver`. */
-  forgetInstrument(): void {
-    this.feedMemory.patienceUntil = null;
+    this.loaded.setLiveMinutes(null);
     this.livePrice = null;
   }
 
   openOrTurnOff(): void {
     const { view } = this.loaded;
     if (view?.instrument.isTrading) {
-      this.open(view);
+      this.open(view.instrument.id);
     } else {
       this.turnOff();
     }
@@ -76,71 +64,60 @@ export class LivePrices {
   close(): void {
     this.feed?.close();
     this.feed = null;
-    this.candlesToDraw = null;
+    this.minutesToDraw = null;
   }
 
-  private open({ instrument, timeframe }: LoadedView): void {
+  private open(instrumentId: number): void {
     if (!this.feed) {
-      this.feed = new LiveFeed(
-        {
-          symbol: instrument.symbol,
-          timeframe,
-          newestSavedMinute: () => this.loaded.newestSavedMinute,
-        },
-        this.feedMemory,
-        (liveCandles) => this.onLiveCandles(liveCandles, instrument.id),
+      this.feed = new LiveFeed(this.liveSocket, instrumentId, (live) =>
+        this.onLiveMinutes(live, instrumentId),
       );
       this.onChange({ liveStatus: "connecting", livePrice: this.livePrice });
     }
     this.connect();
   }
 
-  /** The last price and candles stay, but no longer count as live. */
+  /** The last price and minutes stay, but no longer count as live. */
   private turnOff(): void {
     this.close();
-    this.feedMemory.patienceUntil = null;
-    this.loaded.markLiveCandlesAsLost();
     this.livePrice = this.livePrice && { ...this.livePrice, isLive: false };
     this.onChange({ liveStatus: "off", livePrice: this.livePrice });
   }
 
   /** The price doesn't wait for the canvas: in a hidden tab that stops drawing, and the tab's title has the price. */
-  private onLiveCandles(liveCandles: LiveCandles, instrumentId: number): void {
-    this.livePrice = this.livePriceFrom(liveCandles, instrumentId);
-    this.onChange({
-      liveStatus: liveCandles.status,
-      livePrice: this.livePrice,
-    });
+  private onLiveMinutes(
+    { status, minutes }: LiveMinutes,
+    instrumentId: number,
+  ): void {
+    const newestMinute = minutes.at(-1);
+    if (!newestMinute) {
+      // Nothing came yet, so what an earlier feed of this coin left stays.
+      this.onChange({ liveStatus: status, livePrice: this.livePrice });
+      return;
+    }
 
-    const isDrawingPlanned = this.candlesToDraw !== null;
-    this.candlesToDraw = liveCandles;
+    this.livePrice = {
+      instrumentId,
+      price: newestMinute.exact.close,
+      minute: newestMinute.openTime,
+      isLive: status === "live",
+    };
+    this.onChange({ liveStatus: status, livePrice: this.livePrice });
+
+    const isDrawingPlanned = this.minutesToDraw !== null;
+    this.minutesToDraw = minutes;
     if (!isDrawingPlanned) {
       void this.drawOnceSettled();
     }
   }
 
-  /** Until the feed has candles, the price stays the one from the feed before it. */
-  private livePriceFrom(
-    { status, candles, knownUntil }: LiveCandles,
-    instrumentId: number,
-  ): LivePrice | null {
-    const isLive = status === "live";
-    const newestCandle = candles.at(-1);
-    if (!newestCandle) {
-      return this.livePrice && { ...this.livePrice, isLive };
-    }
-
-    const price = newestCandle.exact.close;
-    return { instrumentId, price, knownUntil, isLive };
-  }
-
   /** The library forgets where it was going if its candles change on the way. Only the newest version is drawn. */
   private async drawOnceSettled(): Promise<void> {
     await this.place.settled();
-    const liveCandles = this.candlesToDraw;
-    this.candlesToDraw = null;
-    if (liveCandles) {
-      this.loaded.setLiveCandles(liveCandles);
+    const minutes = this.minutesToDraw;
+    this.minutesToDraw = null;
+    if (minutes) {
+      this.loaded.setLiveMinutes(minutes);
     }
   }
 }

@@ -15,6 +15,7 @@ import { ChartLoading } from "@/features/chart/components/chart-loading";
 import { InstrumentPicker } from "@/features/chart/components/dialogs/instrument-picker";
 import { MainChart } from "@/features/chart/components/main-chart";
 import { useAddressText, useInstruments } from "@/features/chart/hooks";
+import { LiveSocketProvider } from "@/features/chart/live-socket-context";
 import type { Instrument } from "@/features/chart/types";
 import { generalErrorMessage } from "@/lib/api/error-messages";
 import type { Timeframe } from "@/lib/api/generated";
@@ -40,20 +41,21 @@ export function ChartScreen() {
   const currentAddress = readAddress(new URLSearchParams(addressText));
   const lastAddress = loadLastAddress();
   const target = findChart(currentAddress, instruments.data, lastAddress);
-  if (target) {
-    return (
-      <MainChart
-        target={target}
-        instruments={instruments.data}
-        isListFailing={instruments.isError}
-      />
-    );
-  }
   return (
-    <NoChart
-      instruments={instruments.data}
-      timeframe={findTimeframe(currentAddress, lastAddress)}
-    />
+    <LiveSocketProvider>
+      {target ? (
+        <MainChart
+          target={target}
+          instruments={instruments.data}
+          isListFailing={instruments.isError}
+        />
+      ) : (
+        <NoChart
+          instruments={instruments.data}
+          timeframe={findTimeframe(currentAddress, lastAddress)}
+        />
+      )}
+    </LiveSocketProvider>
   );
 }
 

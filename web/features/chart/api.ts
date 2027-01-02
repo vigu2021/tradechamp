@@ -1,5 +1,5 @@
 import type { Candle, Instrument } from "@/features/chart/types";
-import { apiFetch } from "@/lib/api/browser-fetch";
+import { API_BASE_PATH, apiFetch } from "@/lib/api/browser-fetch";
 import type {
   CandleResponse,
   ChartListCandlesParams,
@@ -14,6 +14,20 @@ export type CandlesRequest = {
   until: number;
   count: number;
 };
+
+/** What our server says over the page's websocket. */
+export type LiveMessage =
+  | { type: "coin_list_updated"; instruments: Instrument[] }
+  | { type: "price_updated"; instrumentId: number; minutes: Candle[] }
+  | { type: "price_feed_stopped"; instrumentId: number }
+  | { type: "still_connected" };
+
+/** Websocket messages aren't in the API's schema, only the coins and candles in them are. */
+type LiveMessageBody =
+  | { type: "coin_list_updated"; instruments: InstrumentResponse[] }
+  | { type: "price_updated"; instrument_id: number; candles: CandleResponse[] }
+  | { type: "price_feed_stopped"; instrument_id: number }
+  | { type: "still_connected" };
 
 /** The coins with a chart, in the order they were added. Throws what `apiFetch` throws. */
 export async function listInstruments(
@@ -41,6 +55,34 @@ export async function listCandles(
     { signal },
   );
   return candles.map(candleFrom);
+}
+
+/** Where the page's websocket connects to. */
+export function liveUrl(): string {
+  const url = new URL(`${API_BASE_PATH}/chart/live`, window.location.href);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  return url.href;
+}
+
+export function readLiveMessage(text: string): LiveMessage {
+  const message: LiveMessageBody = JSON.parse(text);
+  switch (message.type) {
+    case "coin_list_updated":
+      return {
+        type: message.type,
+        instruments: message.instruments.map(instrumentFrom),
+      };
+    case "price_updated":
+      return {
+        type: message.type,
+        instrumentId: message.instrument_id,
+        minutes: message.candles.map(candleFrom),
+      };
+    case "price_feed_stopped":
+      return { type: message.type, instrumentId: message.instrument_id };
+    case "still_connected":
+      return message;
+  }
 }
 
 function instrumentFrom(response: InstrumentResponse): Instrument {

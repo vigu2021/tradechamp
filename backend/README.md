@@ -126,9 +126,10 @@ uv run tradechamp run-candle-worker
 - A candle is saved once it ended 60 seconds ago by Binance's clock, since Binance can still change it just after its end.
 - Only coins with the status `TRADING` on Binance load. If one stops trading, its saved candles stay.
 - If something goes wrong with a coin, it is logged and noted in `load_problem`, and tried again the next minute. The other coins go on. If Binance itself doesn't answer, that is only logged: nothing new is known about the coins, and once their newest candles are too old, the watchlist says "Behind".
-- Run one worker, and in only one folder at a time: two save nothing wrong, but share Binance's request limit without knowing it.
+- The same process runs the price feed: it follows every trading coin on Binance's websocket, and sends each one's last 15 minutes through Valkey to the API, which passes them on to open charts. Live prices are never saved. Without the worker, charts say "Not live."
+- Run one worker, and in only one folder at a time: two save nothing wrong, but share Binance's request limit without knowing it. So only that folder's charts are live.
 - In production it needs a host that keeps it running and starts it again after a crash. In a container, it needs an init process (Docker's `init: true`) to notice the signal to stop.
-- Two routes read the candles, both only for logged-in users: `GET /chart/instruments` lists the ready coins with their latest price, and `GET /chart/instruments/{instrument_id}/candles` gives up to 1000 candles in any timeframe.
+- Two routes read the candles, both only for logged-in users: `GET /chart/instruments` lists the ready coins with their latest price, and `GET /chart/instruments/{instrument_id}/candles` gives up to 1000 candles in any timeframe. The websocket `/chart/live` tells an open chart what changes: the coin list, and the price of the coin it follows.
 - An admin decides which coins it follows, with the four routes under `/watchlist`. Removing a coin only stops its updates: its candles stay, and adding it again continues from them.
 
 The saved candles of an instrument are always one unbroken stretch, except for minutes Binance itself is missing. The worker relies on that: it only looks at the newest one to know what is left. So any other code that saves candles must keep it.

@@ -62,7 +62,7 @@
   },
   "overrides": [
     {
-      "includes": ["lib/api/request.ts", "features/chart/binance.ts"],
+      "includes": ["lib/api/request.ts"],
       "linter": { "rules": { "style": { "noRestrictedGlobals": "off" } } }
     }
   ],

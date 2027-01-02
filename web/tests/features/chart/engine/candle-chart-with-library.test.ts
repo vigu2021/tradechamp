@@ -7,14 +7,12 @@ import {
   type ChartView,
 } from "@/features/chart/engine/candle-chart";
 import { ChartCanvas } from "@/features/chart/engine/canvas/chart-canvas";
+import { LiveSocket } from "@/features/chart/engine/live/live-socket";
 import { MINUTE_MS, TIMEFRAME_RULES } from "@/features/chart/timeframes";
 import type { Instrument } from "@/features/chart/types";
 import { makeQueryClient } from "@/lib/query-client";
 import { candle, openTimes } from "@/tests/features/chart/builders";
-import {
-  candlesAnswer,
-  FakeBinance,
-} from "@/tests/features/chart/fake-binance";
+import { FakeBackend } from "@/tests/features/chart/fake-backend";
 import {
   closeScreen,
   nextFrames,
@@ -23,7 +21,10 @@ import {
 } from "@/tests/features/chart/real-screen";
 import { instrument } from "@/tests/support/coins";
 
-vi.mock("@/features/chart/api");
+vi.mock("@/features/chart/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/chart/api")>()),
+  listCandles: vi.fn(),
+}));
 
 /** The library sometimes puts the chart somewhere else than it was told to. That is never a move by hand. */
 const HOUR = 60 * MINUTE_MS;
@@ -36,7 +37,8 @@ const NEWEST_DAY = NEWEST - (NEWEST % DAY);
 const MARCH = Date.parse("2025-03-10T07:35Z");
 
 let screen: Screen;
-let binance: FakeBinance;
+let backend: FakeBackend;
+let liveSocket: LiveSocket;
 let canvas: ChartCanvas;
 let chart: CandleChart;
 let newestSaved: number;
@@ -46,7 +48,8 @@ let preciseFrom: number;
 
 beforeEach(async () => {
   screen = openScreen();
-  binance = new FakeBinance();
+  backend = new FakeBackend();
+  liveSocket = new LiveSocket({ onCoinList: () => {}, onRefused: () => {} });
   newestSaved = NEWEST;
   missing = [0, 0];
   preciseFrom = 0;
@@ -73,15 +76,20 @@ beforeEach(async () => {
       });
     },
   );
-  chart = new CandleChart((events) => {
-    canvas = new ChartCanvas(screen.container, events);
-    return canvas;
-  }, makeQueryClient());
+  chart = new CandleChart(
+    (events) => {
+      canvas = new ChartCanvas(screen.container, events);
+      return canvas;
+    },
+    makeQueryClient(),
+    liveSocket,
+  );
   await screen.resizeTo(PHONE_WIDTH);
 });
 
 afterEach(() => {
   chart.destroy();
+  liveSocket.close();
   closeScreen(screen);
 });
 
@@ -372,12 +380,12 @@ describe("new candles", () => {
 });
 
 describe("live candles", () => {
+  const MINUTES = [0, 1, 2].map((i) =>
+    candle(NEWEST + i * MINUTE_MS, `4920${i}`),
+  );
+
   const openLive = async () => {
-    binance.isUp = true;
-    binance.answerCandles = async () =>
-      candlesAnswer(
-        [0, 1, 2].map((i) => candle(NEWEST + i * MINUTE_MS, `4920${i}`)),
-      );
+    backend.minutes = MINUTES;
     await open({ timeframe: "1m" });
   };
 
@@ -396,8 +404,11 @@ describe("live candles", () => {
     await openLive();
     const from = canvas.visibleRange?.from ?? 0;
 
-    binance.socket.sendCandle(candle(NEWEST + 2 * MINUTE_MS, "49300"), 2);
-    binance.socket.sendCandle(candle(NEWEST + 3 * MINUTE_MS, "49301"), 1);
+    backend.socket.sendMinutes(btc.id, [
+      ...MINUTES.slice(0, 2),
+      candle(NEWEST + 2 * MINUTE_MS, "49300"),
+      candle(NEWEST + 3 * MINUTE_MS, "49301"),
+    ]);
     await nextFrames();
 
     expect(drawnCloses().slice(-3)).toEqual([49201, 49300, 49301]);
@@ -410,10 +421,10 @@ describe("live candles", () => {
     scrollSideways();
 
     for (let i = 0; i < 20; i++) {
-      binance.socket.sendCandle(
+      backend.socket.sendMinutes(btc.id, [
+        ...MINUTES.slice(0, 2),
         candle(NEWEST + 2 * MINUTE_MS, String(49300 + i)),
-        2 + i,
-      );
+      ]);
       await vi.advanceTimersByTimeAsync(100);
     }
 
