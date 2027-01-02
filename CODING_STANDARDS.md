@@ -128,3 +128,22 @@ for failed_tries in range(MAX_TRIES):
 
 raise AppError(...)
 ```
+
+One question per `if`, instead of a condition that answers two:
+
+```ts
+const mayRepeat = shortcut?.canRepeat && findShortcut(event) === shortcut;
+if (shortcut && (!event.repeat || mayRepeat)) {
+  shortcut.run(actions);
+}
+```
+
+```ts
+if (!shortcut) {
+  return;
+}
+
+if (!event.repeat || shortcut.canRepeat) {
+  shortcut.run(actions);
+}
+```

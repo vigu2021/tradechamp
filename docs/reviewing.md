@@ -1,4 +1,28 @@
-# Reviewing a branch
+# Reviewing
+
+Three kinds of review. The root `CLAUDE.md` says which one a change gets, and when.
+
+## Reviewing a spec
+
+Be harsh: assume there is a better way, and try to prove this design wrong.
+
+- Is there a clearly better or simpler way to get the same result? Describe it in enough detail to compare.
+- Is each part in the right place? Something that must be right (money, saved trades, signals) belongs where it can be guaranteed. Something that only has to feel good can be best effort in the browser.
+- Which promises does the spec make that it can't keep?
+- Which assumptions are wrong, which cases does it miss, and what will later tasks need from it?
+
+## Making it simpler
+
+Not a bug review. Read every function the branch adds or changes as a whole, not as a diff.
+
+- Would someone new follow it in one read? Which line would make them stop?
+- Is there a plainer way: one question per `if`, an early return, a better name, less to remember?
+- Is the same thing written twice, or in two styles?
+- Does it need to exist?
+
+Judgement counts here: no broken rule or failing test is needed. Shorter isn't simpler if it is harder to read. For each suggestion: the code now, your version in full, why it is easier, what it costs, and whether it behaves the same. At most ten, sorted into "clearly better" and "a matter of taste", and up to three places that look complicated but should stay.
+
+## Reviewing a branch
 
 **The goal:** after your review, the owner can merge this without a surprise, now or when the next features build on it. Assume the author, the tests and an earlier reviewer all missed something that matters, and go find it. How is up to you.
 
