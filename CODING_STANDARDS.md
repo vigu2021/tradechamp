@@ -129,21 +129,19 @@ for failed_tries in range(MAX_TRIES):
 raise AppError(...)
 ```
 
-One question per `if`, instead of a condition that answers two:
+A condition with a name that says what it decides, so nobody has to work out when it is true:
 
 ```ts
-const mayRepeat = shortcut?.canRepeat && findShortcut(event) === shortcut;
-if (shortcut && (!event.repeat || mayRepeat)) {
-  shortcut.run(actions);
+if (direction === "out" || !hasEmptyPart) {
+  this.canvas.zoomOneStep(direction, "right");
+  return;
 }
 ```
 
 ```ts
-if (!shortcut) {
+const mustKeepLeftEdge = direction === "in" && hasExtraSpaceOnRight;
+if (!mustKeepLeftEdge) {
+  this.canvas.zoomOneStep(direction, "right");
   return;
-}
-
-if (!event.repeat || shortcut.canRepeat) {
-  shortcut.run(actions);
 }
 ```
