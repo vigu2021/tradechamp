@@ -536,6 +536,90 @@ describe("moved with keys", () => {
     await drawn(shown);
     expect(chart.currentLeftEdgeTime).toBe(MARCH);
   });
+
+  it("leaves the old picture alone when going to the newest while another timeframe loads", async () => {
+    await open({ timeframe: "1m" });
+    chart.move(-0.1);
+    await vi.advanceTimersByTimeAsync(1000);
+    const range = canvas.visibleRange;
+    expect(chart.currentLeftEdgeTime).toBeNull();
+
+    const shown = chart.show(viewOf({ timeframe: "4h" }));
+    const moveTo = vi.spyOn(canvas, "moveTo");
+    void chart.goToNewest();
+
+    expect(moveTo).not.toHaveBeenCalled();
+    expect(canvas.visibleRange).toEqual(range);
+    await drawn(shown);
+  });
+
+  it("goes only a tenth to older candles from a date with an empty part after it", async () => {
+    await openRecentDate(10);
+    const { from, to } = canvas.visibleRange ?? { from: 0, to: 0 };
+
+    chart.move(-0.1);
+
+    expect(from - (canvas.visibleRange?.from ?? 0)).toBeCloseTo(
+      (to - from) / 10,
+    );
+  });
+
+  it("shows older candles when zooming out beside an empty part", async () => {
+    await openRecentDate(10);
+    const { firstVisibleTime } = chart;
+    const space = newestSpace();
+
+    await zoomWithKeys("out", 6);
+
+    expect(chart.firstVisibleTime).toBeLessThan(firstVisibleTime ?? 0);
+    expect(newestSpace()).toBeCloseTo(space, 0);
+  });
+
+  it.each([
+    10, 90, 106, 120, 135,
+  ])("keeps the newest candle on screen when zooming in from a date %i candles before it", async (candleCount) => {
+    await openRecentDate(candleCount);
+
+    await zoomWithKeys("in", 20);
+
+    expect(chart.getSnapshot().isNewestVisible).toBe(true);
+    expect(canvas.candleWidth).toBeGreaterThan(40);
+  });
+
+  it("stops at the last loaded candle while newer ones are on their way", async () => {
+    await screen.resizeTo(2560);
+    const shown = chart.show(viewOf({ timeframe: "1m", leftEdgeTime: MARCH }));
+    await nextMicrotasks();
+    answerAfter(60_000);
+    await drawn(shown);
+    await zoomWithKeys("out", 20);
+
+    for (let i = 0; i < 20; i++) {
+      chart.move(0.1);
+      await nextFrames();
+    }
+
+    const { from, to } = canvas.visibleRange ?? { from: 0, to: 0 };
+    const loadedOnScreen =
+      Math.min(to, drawnCloses().length) - Math.max(from, 0);
+    expect(loadedOnScreen).toBeGreaterThan(900);
+  });
+
+  it("does nothing during a drag, which would throw the chart far away", async () => {
+    await open({ timeframe: "1m", leftEdgeTime: MARCH });
+    const range = canvas.visibleRange;
+
+    screen.container.dispatchEvent(new PointerEvent("pointerdown"));
+    chart.move(-0.1);
+
+    expect(canvas.visibleRange).toEqual(range);
+  });
+
+  async function openRecentDate(candlesBeforeNewest: number): Promise<void> {
+    await screen.resizeTo(WIDE);
+    const leftEdgeTime = NEWEST - (NEWEST % HOUR) - candlesBeforeNewest * HOUR;
+    await open({ leftEdgeTime, canLeaveSpace: true });
+  }
 });
 
 function viewOf(changes: Partial<ChartView>): ChartView {

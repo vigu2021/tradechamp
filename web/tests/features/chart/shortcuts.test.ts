@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 
 import { findShortcut, SHORTCUTS } from "@/features/chart/shortcuts";
 
@@ -40,22 +40,25 @@ it.each([
   "input",
   "textarea",
   "select",
-  "dialog",
 ])("leaves a key pressed in a %s alone", (tagName) => {
   const element = document.createElement(tagName);
-  const inside = tagName === "dialog" ? document.createElement("p") : element;
-  element.append(...(inside === element ? [] : [inside]));
   document.body.append(element);
 
-  expect(nameOfShortcut({ key: "r" }, inside)).toBeUndefined();
+  expect(nameOfShortcut({ key: "r" }, element)).toBeUndefined();
 });
 
-describe("the list", () => {
-  it("has every key once", () => {
-    const keys = SHORTCUTS.flatMap((shortcut) => shortcut.keys);
+it("leaves every key alone while a window is open, also with the focus outside it", () => {
+  const dialog = document.createElement("dialog");
+  dialog.open = true;
+  document.body.append(dialog);
 
-    expect(new Set(keys).size).toBe(keys.length);
-  });
+  expect(nameOfShortcut({ key: "r" })).toBeUndefined();
+});
+
+it("has every key once", () => {
+  const keys = SHORTCUTS.flatMap((shortcut) => shortcut.keys);
+
+  expect(new Set(keys).size).toBe(keys.length);
 });
 
 function nameOfShortcut(

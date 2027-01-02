@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listCandles, listInstruments } from "@/features/chart/api";
 import { ChartScreen } from "@/features/chart/components/chart-screen";
+import type { VisibleRange } from "@/features/chart/engine/canvas/chart-canvas";
 import { MOUSE_MOVES, SHORTCUTS } from "@/features/chart/shortcuts";
 import {
   MINUTE_MS,
@@ -890,18 +891,55 @@ describe("keyboard shortcuts", () => {
     expect(opened.canvas?.candleWidth).toBeLessThan(candleWidth);
   });
 
-  it("go on while an arrow is held", async () => {
+  it("move a tenth of the screen with each arrow press", async () => {
+    await openPage("/chart");
+    await goTo("2025-03-01");
+    const { from, to } = visibleRange();
+
+    await press("ArrowLeft");
+
+    expect(from - visibleRange().from).toBeCloseTo((to - from) / 10);
+  });
+
+  it.each([
+    "ArrowLeft",
+    "ArrowRight",
+    "+",
+    "-",
+  ])("go on while %s is held", async (key) => {
+    await openPage("/chart");
+    await goTo("2025-03-01");
+    await press(key);
+    const afterOnePress = visibleRange();
+
+    await press(key, { repeat: true });
+
+    expect(visibleRange()).not.toEqual(afterOnePress);
+  });
+
+  it("stop going on once a window opens", async () => {
     await openPage("/chart");
     await goTo("2025-03-01");
     await press("ArrowLeft");
-    const afterOnePress = leftEdge();
+    await openMenu();
+    const range = visibleRange();
 
     await press("ArrowLeft", { repeat: true });
 
-    expect(leftEdge() < afterOnePress).toBe(true);
+    expect(visibleRange()).toEqual(range);
   });
 
-  it("run once while another key is held, and never type it into the window it opened", async () => {
+  it("reset the chart once, however long R is held", async () => {
+    await openPage("/chart");
+    await press("r");
+    const changeCount = opened.canvas?.changes.length;
+
+    await press("r", { repeat: true });
+
+    expect(opened.canvas?.changes).toHaveLength(changeCount ?? 0);
+  });
+
+  it("never type a held key into the window it opened", async () => {
     await openPage("/chart");
     const isFirstTyped = await press("/");
     const searchBox = screen.getByRole("searchbox");
@@ -979,8 +1017,9 @@ describe("keyboard shortcuts", () => {
       const line = help.getByText(keyLabel, { selector: "kbd" }).closest("div");
       expect(line?.textContent).toBe(`${keyLabel}${name}`);
     }
-    for (const { input } of MOUSE_MOVES) {
-      expect(help.getByText(input)).toBeTruthy();
+    for (const { input, name } of MOUSE_MOVES) {
+      const line = help.getByText(input).closest("div");
+      expect(line?.textContent).toBe(`${input}${name}`);
     }
   });
 
@@ -1097,6 +1136,10 @@ async function goTo(day: string): Promise<void> {
 function leftEdge(): string {
   const openTime = opened.canvas?.edges.left ?? Number.NaN;
   return new Date(openTime).toISOString().slice(0, 16);
+}
+
+function visibleRange(): VisibleRange {
+  return opened.canvas?.visibleRange ?? { from: 0, to: 0 };
 }
 
 /** The candle a screen reader reads. */

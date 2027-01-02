@@ -92,7 +92,8 @@ export function useShortcuts(actions: ChartActions): void {
     }
 
     event.preventDefault();
-    if (!event.repeat || shortcut.canRepeat) {
+    const mayRepeat = shortcut.canRepeat && findShortcut(event) === shortcut;
+    if (!event.repeat || mayRepeat) {
       shortcut.run(actions);
     }
   });

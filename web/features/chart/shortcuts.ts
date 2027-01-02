@@ -114,10 +114,12 @@ export function findShortcut({
   metaKey,
   target,
 }: KeyboardEvent): Shortcut | undefined {
-  const isTypingOrInWindow =
+  const isTyping =
     target instanceof Element &&
-    target.closest("dialog, input, textarea, select") !== null;
-  if (isTypingOrInWindow || ctrlKey || altKey || metaKey) {
+    target.closest("input, textarea, select") !== null;
+  // Not where the key was pressed: Tab can take the focus out of a window.
+  const isWindowOpen = document.querySelector("dialog[open]") !== null;
+  if (isTyping || isWindowOpen || ctrlKey || altKey || metaKey) {
     return undefined;
   }
 

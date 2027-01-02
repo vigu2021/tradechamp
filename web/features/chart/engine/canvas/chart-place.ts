@@ -76,12 +76,13 @@ export class ChartPlace {
 
   /**
    * How far the chart is from showing the newest candle where it belongs, in candles. Negative if more space than usual
-   * comes after that candle, and infinite while it isn't loaded.
+   * comes after that candle. While it isn't loaded, this is about the last loaded one, without any space.
    */
   candlesToNewestPlace({ from, to }: VisibleRange): number {
-    return this.loaded.hasNewest
-      ? this.newestRightEdge(to - from) - to
-      : Number.POSITIVE_INFINITY;
+    const rightEdge = this.loaded.hasNewest
+      ? this.newestRightEdge(to - from)
+      : this.loaded.candles.length - 0.5;
+    return rightEdge - to;
   }
 
   /** How many candles of this width fit on screen, or of the smallest width the timeframe allows. */
