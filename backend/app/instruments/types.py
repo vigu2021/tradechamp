@@ -35,6 +35,11 @@ class InstrumentSummary:
     last_price: Decimal | None
     price_24h_ago: Decimal | None
 
+    @property
+    def is_trading(self) -> bool:
+        """What the worker last saw at Binance."""
+        return self.load_problem is not LoadProblem.NOT_TRADING
+
 
 class WatchStatus(StrEnum):
     NOT_UPDATING = "not_updating"
@@ -51,7 +56,7 @@ class WatchedInstrument:
     """An instrument on the watchlist, and how its updates are going.
 
     `loaded_percent` is how much of the time from its first candle to now has candles. It is 0 without candles, and never
-    100, since the newest minutes are always missing. `is_trading` is what the worker last saw at Binance.
+    100, since the newest minutes are always missing.
     """
 
     id: int

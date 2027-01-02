@@ -2,7 +2,7 @@ import type { CandleCanvas } from "@/features/chart/engine/candle-chart";
 import type {
   CanvasEvents,
   VisibleRange,
-} from "@/features/chart/engine/chart-canvas";
+} from "@/features/chart/engine/canvas/chart-canvas";
 import type { Candle } from "@/features/chart/types";
 
 /** Keeps what `CandleChart` draws, and moves like the real one: adding or dropping candles leaves the view in place. */
@@ -12,7 +12,6 @@ export class FakeCanvas implements CandleCanvas {
   visibleRange: VisibleRange | null = null;
   candles: readonly Candle[] = [];
   rules: Parameters<CandleCanvas["applyRules"]>[0] | null = null;
-  pointedCandle: Candle | null = null;
   /** The name of every call that changed the candles. */
   readonly changes: string[] = [];
 
@@ -74,7 +73,10 @@ export class FakeCanvas implements CandleCanvas {
     this.changes.push("update");
     const newCount = candles.length - this.candles.length;
     this.candles = candles;
-    this.shift(this.rules?.isFollowingNewest ? newCount : 0);
+    // Like the real one, it doesn't report a view when only values changed.
+    if (newCount !== 0) {
+      this.shift(this.rules?.isFollowingNewest ? newCount : 0);
+    }
   }
 
   dropCandles(candles: readonly Candle[], droppedAtStartCount: number): void {
@@ -96,10 +98,6 @@ export class FakeCanvas implements CandleCanvas {
     this.width = width;
     this.visibleRange = { from: to - candleCount, to };
     this.events.onResize();
-  }
-
-  pointAt(candle: Candle | null): void {
-    this.pointedCandle = candle;
   }
 
   private shift(step: number): void {

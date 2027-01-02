@@ -1,11 +1,12 @@
-"use client";
-
 import type { ReactNode } from "react";
 
 import { TryAgainButton } from "@/components/buttons/try-again-button";
 import { LoadingMark } from "@/components/layout/loading-mark";
 import { CenteredMessage } from "@/features/chart/components/centered-message";
-import type { CandleChart } from "@/features/chart/engine/candle-chart";
+import type {
+  CandleChart,
+  ChartSnapshot,
+} from "@/features/chart/engine/candle-chart";
 import { useChartValue } from "@/features/chart/hooks";
 import { formatDay } from "@/features/chart/time-format";
 import type { Instrument } from "@/features/chart/types";
@@ -18,7 +19,6 @@ type ChartStatusProps = {
   instrument: Instrument;
   timeframe: Timeframe;
   isListFailing: boolean;
-  isRemoved: boolean;
 };
 
 /** What the trader should know about the candles on screen: loading, failed, or the first there are. */
@@ -27,18 +27,15 @@ export function ChartStatus({
   instrument,
   timeframe,
   isListFailing,
-  isRemoved,
 }: ChartStatusProps) {
   const status = useChartValue(chart, "status");
   const chartError = useChartValue(chart, "chartError");
   const isLoadingMoreFailed = useChartValue(chart, "isLoadingMoreFailed");
   const isUpdatingFailed = useChartValue(chart, "isUpdatingFailed");
+  const liveStatus = useChartValue(chart, "liveStatus");
   const isOldestVisible = useChartValue(chart, "isOldestVisible");
   const tryAgain = () => void chart?.tryAgain();
 
-  if (isRemoved && (status === "failed" || !instrument.history)) {
-    return <CenteredMessage>We no longer have this coin.</CenteredMessage>;
-  }
   if (!instrument.history) {
     return (
       <CenteredMessage>
@@ -56,6 +53,11 @@ export function ChartStatus({
   }
 
   const { oldestOpenTime } = instrument.history;
+  const liveNote = liveNoteFor(
+    instrument.isTrading,
+    liveStatus,
+    isListFailing || isUpdatingFailed,
+  );
   return (
     <>
       {/* The delay keeps a quick switch from flashing. */}
@@ -68,17 +70,34 @@ export function ChartStatus({
         {isOldestVisible && (
           <Note>History starts {formatDay(oldestOpenTime, timeframe)}</Note>
         )}
-        {isRemoved && <Note>This coin is no longer updated.</Note>}
-        {(isListFailing || isUpdatingFailed) && <Note>Not updating.</Note>}
+        {liveNote && <Note>{liveNote}</Note>}
         {isLoadingMoreFailed && (
           <Note>
             Couldn't load more candles.
-            {!isRemoved && <TryAgainButton onClick={tryAgain} />}
+            <TryAgainButton onClick={tryAgain} />
           </Note>
         )}
       </output>
     </>
   );
+}
+
+/** Why the price doesn't move, or null while it does, or is about to. */
+function liveNoteFor(
+  isTrading: boolean,
+  liveStatus: ChartSnapshot["liveStatus"],
+  isServerFailing: boolean,
+): string | null {
+  if (!isTrading) {
+    return "Not trading on Binance.";
+  }
+  if (liveStatus === "live") {
+    return null;
+  }
+  if (isServerFailing) {
+    return "Not updating.";
+  }
+  return liveStatus === "lost" ? "Not live. Reconnecting..." : null;
 }
 
 function Note({ children }: { children: ReactNode }) {

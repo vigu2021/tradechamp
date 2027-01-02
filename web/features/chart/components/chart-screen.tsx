@@ -1,104 +1,84 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { TryAgainButton } from "@/components/buttons/try-again-button";
 import {
-  DEFAULT_TIMEFRAME,
   findChart,
-  lastChartAddress,
+  findTimeframe,
+  loadLastAddress,
   readAddress,
   writeAddress,
 } from "@/features/chart/chart-address";
 import { CenteredMessage } from "@/features/chart/components/centered-message";
 import { ChartLoading } from "@/features/chart/components/chart-loading";
-import { InstrumentPicker } from "@/features/chart/components/instrument-picker";
-import { OpenChart } from "@/features/chart/components/open-chart";
-import { useChartSearch, useInstruments } from "@/features/chart/hooks";
+import { InstrumentPicker } from "@/features/chart/components/dialogs/instrument-picker";
+import { MainChart } from "@/features/chart/components/main-chart";
+import { useAddressText, useInstruments } from "@/features/chart/hooks";
 import type { Instrument } from "@/features/chart/types";
 import { generalErrorMessage } from "@/lib/api/error-messages";
 import type { Timeframe } from "@/lib/api/generated";
 
-/** The whole chart page. The address says what it shows, so reload, Back and a sent link all work. */
+/** The whole chart page. The address says which coin and timeframe it shows, so reload, Back and a sent link keep those. */
 export function ChartScreen() {
   const instruments = useInstruments();
+  const addressText = useAddressText();
 
-  if (instruments.data) {
+  if (!instruments.data) {
+    return instruments.isError ? (
+      <main className="relative h-dvh">
+        <CenteredMessage>
+          <span role="alert">{generalErrorMessage(instruments.error)}</span>
+          <TryAgainButton onClick={() => void instruments.refetch()} />
+        </CenteredMessage>
+      </main>
+    ) : (
+      <ChartLoading />
+    );
+  }
+
+  const currentAddress = readAddress(new URLSearchParams(addressText));
+  const lastAddress = loadLastAddress();
+  const target = findChart(currentAddress, instruments.data, lastAddress);
+  if (target) {
     return (
-      <FoundCoins
+      <MainChart
+        target={target}
         instruments={instruments.data}
         isListFailing={instruments.isError}
       />
     );
   }
-  if (!instruments.isError) {
-    return <ChartLoading />;
-  }
   return (
-    <main className="relative h-dvh">
-      <CenteredMessage>
-        <span role="alert">{generalErrorMessage(instruments.error)}</span>
-        <TryAgainButton onClick={() => void instruments.refetch()} />
-      </CenteredMessage>
-    </main>
-  );
-}
-
-type FoundCoinsProps = {
-  instruments: Instrument[];
-  isListFailing: boolean;
-};
-
-function FoundCoins({ instruments, isListFailing }: FoundCoinsProps) {
-  const search = useChartSearch();
-  const [openInstrument, setOpenInstrument] = useState<Instrument | null>(null);
-
-  const address = readAddress(new URLSearchParams(search));
-  const target = findChart(
-    address,
-    instruments,
-    lastChartAddress(),
-    openInstrument,
-  );
-  if (target && target.instrument !== openInstrument) {
-    setOpenInstrument(target.instrument);
-  }
-
-  if (target) {
-    return (
-      <OpenChart
-        target={target}
-        search={search}
-        instruments={instruments}
-        isListFailing={isListFailing}
-        isRemoved={!instruments.includes(target.instrument)}
-      />
-    );
-  }
-  return instruments.length === 0 ? (
-    <main className="relative h-dvh">
-      <CenteredMessage>No coins yet.</CenteredMessage>
-    </main>
-  ) : (
-    <UnknownCoin
-      instruments={instruments}
-      timeframe={address.timeframe ?? DEFAULT_TIMEFRAME}
+    <NoChart
+      instruments={instruments.data}
+      timeframe={findTimeframe(currentAddress, lastAddress)}
     />
   );
 }
 
-type UnknownCoinProps = { instruments: Instrument[]; timeframe: Timeframe };
+type NoChartProps = { instruments: Instrument[]; timeframe: Timeframe };
 
-function UnknownCoin({ instruments, timeframe }: UnknownCoinProps) {
+/** For a coin we don't have, or while there are none at all. */
+function NoChart({ instruments, timeframe }: NoChartProps) {
   const [isPickerOpen, setIsPickerOpen] = useState(true);
 
+  // It can still have the price of the chart that was here, if its coin was removed.
+  useEffect(() => {
+    document.title = "Chart | Tradechamp";
+  }, []);
+
   function open(instrument: Instrument) {
-    writeAddress(
-      { instrument, timeframe, leftEdgeTime: null },
-      "new step for Back",
-    );
+    writeAddress({ instrument, timeframe }, "push");
   }
 
+  if (instruments.length === 0) {
+    return (
+      <main className="relative h-dvh">
+        <CenteredMessage>No coins yet.</CenteredMessage>
+      </main>
+    );
+  }
   return (
     <main className="relative h-dvh">
       <CenteredMessage>

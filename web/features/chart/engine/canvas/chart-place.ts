@@ -1,11 +1,9 @@
-import {
-  type ChartCanvas,
-  MAX_CANDLE_WIDTH,
-  type VisibleRange,
-} from "@/features/chart/engine/chart-canvas";
-import type { LoadedCandles } from "@/features/chart/engine/loaded-candles";
+import type {
+  ChartCanvas,
+  VisibleRange,
+} from "@/features/chart/engine/canvas/chart-canvas";
+import type { LoadedCandles } from "@/features/chart/engine/saved/loaded-candles";
 import { TIMEFRAME_RULES } from "@/features/chart/timeframes";
-import { clamp } from "@/lib/clamp";
 
 const SPACE_AFTER_NEWEST = 5;
 /** With wide candles on a phone, all of that space would push the candles off the screen. */
@@ -13,11 +11,8 @@ const MAX_SPACE_SHARE = 1 / 4;
 /** Correcting the place can change the price axis, and that the place again. Some places the library never allows. */
 const MAX_FITS = 3;
 
-/** How much to show: candles of this width, or this many of them. */
-export type Zoom = { candleWidth: number } | { candleCount: number };
-
 /** How the chart shows its place for as long as nobody moves it, and how often it may still be corrected. */
-type Placement = { zoom: Zoom; fitsLeft: number };
+type Placement = { candleWidth: number; fitsLeft: number };
 
 /** Where the library put the chart, which isn't always exactly where it was told to go. */
 type Landing = { leftTime: number; spaceAfterNewest: number };
@@ -57,10 +52,10 @@ export class ChartPlace {
     return this.currentLanding?.leftTime ?? null;
   }
 
-  get currentZoom(): Zoom {
+  get candleWidth(): number {
     return this.isPlacing && this.placement
-      ? this.placement.zoom
-      : { candleWidth: this.canvas.candleWidth };
+      ? this.placement.candleWidth
+      : this.canvas.candleWidth;
   }
 
   /** A young coin's candles, which stay at the left until they fill the screen. */
@@ -79,18 +74,12 @@ export class ChartPlace {
     return this.loaded.hasNewest && to >= this.loaded.candles.length - 1;
   }
 
-  /** How many candles fit on screen with this zoom, within the timeframe's limits. */
-  candleCountFor(zoom: Zoom): number {
+  /** How many candles of this width fit on screen, or of the smallest width the timeframe allows. */
+  candleCountFor(candleWidth: number): number {
     const { width } = this.canvas;
     const { minCandleWidth } =
       TIMEFRAME_RULES[this.loaded.view?.timeframe ?? "1h"];
-    const wantedCandles =
-      "candleCount" in zoom ? zoom.candleCount : width / zoom.candleWidth;
-    return clamp(
-      wantedCandles,
-      width / MAX_CANDLE_WIDTH,
-      width / minCandleWidth,
-    );
+    return width / Math.max(candleWidth, minCandleWidth);
   }
 
   /** For another view. */
@@ -103,15 +92,15 @@ export class ChartPlace {
   }
 
   /** Returns the range to send the canvas to. Nobody moved the chart, so the remembered time stays. */
-  startPlacing(zoom: Zoom, fitsLeft = MAX_FITS): VisibleRange {
-    this.placement = { zoom, fitsLeft };
+  startPlacing(candleWidth: number, fitsLeft = MAX_FITS): VisibleRange {
+    this.placement = { candleWidth, fitsLeft };
     this.isPlacing = true;
     this.isMovedByHand = false;
-    return this.rangeToShow(this.candleCountFor(zoom));
+    return this.rangeToShow(this.candleCountFor(candleWidth));
   }
 
-  putBack(zoom: Zoom): void {
-    this.canvas.moveTo(this.startPlacing(zoom));
+  putBack(): void {
+    this.canvas.moveTo(this.startPlacing(this.candleWidth));
   }
 
   /** Resolves once the chart is drawn where it belongs, or as close as the library allows. */
@@ -130,47 +119,6 @@ export class ChartPlace {
 
   startMoveByHand(): void {
     this.isMovedByHand = true;
-  }
-
-  moveByCandles(candleCount: number): void {
-    const { visibleRange } = this.canvas;
-    if (visibleRange) {
-      this.moveByHand({
-        from: visibleRange.from + candleCount,
-        to: visibleRange.to + candleCount,
-      });
-    }
-  }
-
-  moveByScreens(screens: number): void {
-    const { visibleRange } = this.canvas;
-    if (!this.loaded.isDrawn || !visibleRange) {
-      return;
-    }
-
-    const screen = visibleRange.to - visibleRange.from;
-    const step = clamp(
-      screens * screen,
-      -0.5 - visibleRange.from,
-      Math.max(0, this.loaded.candles.length - 0.5 - visibleRange.to),
-    );
-    this.moveByCandles(step);
-  }
-
-  zoomBy(factor: number): void {
-    const { visibleRange } = this.canvas;
-    if (!this.loaded.isDrawn || !visibleRange) {
-      return;
-    }
-
-    const screen = visibleRange.to - visibleRange.from;
-    const newScreen = this.candleCountFor({ candleCount: screen * factor });
-    if (this.isFilledWithOlder) {
-      this.putBack({ candleCount: newScreen });
-      return;
-    }
-    const from = this.leftAfterZoom(visibleRange, newScreen);
-    this.moveByHand({ from, to: from + newScreen });
   }
 
   /** The canvas drew the chart somewhere. Returns whether that is a new place, chosen by hand. */
@@ -204,27 +152,7 @@ export class ChartPlace {
     const offset = from - (leftIndex - 0.5);
     // Further away than that, it is still where the library put it.
     this.leftOffset = Math.abs(offset) <= 0.5 ? offset : this.leftOffset;
-    this.placement = { zoom: this.currentZoom, fitsLeft: MAX_FITS };
-  }
-
-  private leftAfterZoom({ from, to }: VisibleRange, newScreen: number): number {
-    const screen = to - from;
-    const newestIndex = this.loaded.candles.length - 1;
-    const isMostlyEmpty = to - newestIndex > screen / 2;
-    if (isMostlyEmpty) {
-      // Zooming in stays at the candles on the left, and zooming out shows older ones.
-      return newScreen < screen ? from : to - newScreen;
-    }
-    if (this.isFollowingNewest) {
-      const maxSpace = newScreen * MAX_SPACE_SHARE;
-      return Math.min(to, newestIndex + maxSpace) - newScreen;
-    }
-    return from + (screen - newScreen) / 2;
-  }
-
-  private moveByHand(range: VisibleRange): void {
-    this.isMovedByHand = true;
-    this.canvas.moveTo(range);
+    this.placement = { candleWidth: this.candleWidth, fitsLeft: MAX_FITS };
   }
 
   /** The remembered time at the left, or the newest candles at the right. */
@@ -281,16 +209,18 @@ export class ChartPlace {
   private correctPlace(): void {
     const { placement } = this;
     if (placement && placement.fitsLeft > 0 && !this.isAt(placement)) {
-      const { zoom, fitsLeft } = placement;
-      this.canvas.moveTo(this.startPlacing(zoom, fitsLeft - 1));
+      const { candleWidth, fitsLeft } = placement;
+      this.canvas.moveTo(this.startPlacing(candleWidth, fitsLeft - 1));
     } else {
       this.landing = this.currentLanding;
     }
   }
 
-  private isAt({ zoom }: Placement): boolean {
+  private isAt(placement: Placement): boolean {
     const { visibleRange, candleWidth } = this.canvas;
-    const wantedRange = this.rangeToShow(this.candleCountFor(zoom));
+    const wantedRange = this.rangeToShow(
+      this.candleCountFor(placement.candleWidth),
+    );
     return (
       visibleRange !== null &&
       Math.abs(visibleRange.from - wantedRange.from) * candleWidth <= 1 &&

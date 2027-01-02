@@ -1,4 +1,4 @@
-import type { IChartApiBase } from "lightweight-charts";
+import type { IChartApiBase, ISeriesApi } from "lightweight-charts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listCandles } from "@/features/chart/api";
@@ -6,12 +6,15 @@ import {
   CandleChart,
   type ChartView,
 } from "@/features/chart/engine/candle-chart";
-import { ChartCanvas } from "@/features/chart/engine/chart-canvas";
-import { goToPeriod } from "@/features/chart/go-to-period";
+import { ChartCanvas } from "@/features/chart/engine/canvas/chart-canvas";
 import { MINUTE_MS, TIMEFRAME_RULES } from "@/features/chart/timeframes";
 import type { Instrument } from "@/features/chart/types";
 import { makeQueryClient } from "@/lib/query-client";
 import { candle, openTimes } from "@/tests/features/chart/builders";
+import {
+  candlesAnswer,
+  FakeBinance,
+} from "@/tests/features/chart/fake-binance";
 import {
   closeScreen,
   nextFrames,
@@ -33,34 +36,33 @@ const NEWEST_DAY = NEWEST - (NEWEST % DAY);
 const MARCH = Date.parse("2025-03-10T07:35Z");
 
 let screen: Screen;
+let binance: FakeBinance;
 let canvas: ChartCanvas;
 let chart: CandleChart;
 let newestSaved: number;
 let oldestSaved: number;
 let missing: [number, number];
 let preciseFrom: number;
-let expensiveFrom: number;
 
 beforeEach(async () => {
   screen = openScreen();
+  binance = new FakeBinance();
   newestSaved = NEWEST;
   missing = [0, 0];
   preciseFrom = 0;
-  expensiveFrom = Number.POSITIVE_INFINITY;
   oldestSaved = btc.history?.oldestOpenTime ?? 0;
   vi.mocked(listCandles).mockImplementation(
     async ({ instrumentId, timeframe, until, count }) => {
       const { lengthMs } = TIMEFRAME_RULES[timeframe];
       const start = Math.max(until - count * lengthMs, oldestSaved);
       const end = Math.min(until, newestSaved + MINUTE_MS);
-      const usualPrice = instrumentId === pepe.id ? 0.00000381 : 48345.26;
+      const price = instrumentId === pepe.id ? 0.00000381 : 48345.26;
       const times = openTimes(timeframe, start, end).filter(
         (time) => time < missing[0] || time >= missing[1],
       );
       return times.map((time) => {
         const btcPrice = time < preciseFrom ? "48345" : "48345.26";
         const text = instrumentId === pepe.id ? "0.00000381" : btcPrice;
-        const price = time < expensiveFrom ? usualPrice : usualPrice * 100;
         return {
           ...candle(time, text),
           close: price,
@@ -85,7 +87,7 @@ afterEach(() => {
 
 it("keeps the time and the candle width when the price axis gets wider", async () => {
   await open({ timeframe: "1m", leftEdgeTime: MARCH });
-  await press("-", 8);
+  await zoom("out", 8);
   const place = chart.currentLeftEdgeTime;
   const { width, candleWidth } = canvas;
 
@@ -98,6 +100,19 @@ it("keeps the time and the candle width when the price axis gets wider", async (
   expect(chart.firstVisibleTime).toBe(place);
   expect(canvas.width).toBe(width);
   expect(canvas.candleWidth).toBeCloseTo(candleWidth, 1);
+});
+
+it("keeps the new candle width when it is switched before that is drawn", async () => {
+  await open({});
+  await zoom("in", 10);
+  expect(canvas.candleWidth).toBeGreaterThan(12);
+
+  const reset = chart.show(viewOf({ hasNormalZoom: true }));
+  await nextMicrotasks();
+  const switched = chart.show(viewOf({ timeframe: "4h" }));
+  await drawn(Promise.all([reset, switched]));
+
+  expect(canvas.candleWidth).toBeCloseTo(8, 1);
 });
 
 it("keeps the candle width when the chart is resized while it loads", async () => {
@@ -122,6 +137,18 @@ it("shows everything asked for when it is resized while a block's last candles l
 
   expect(chart.firstVisibleTime).toBe(place);
   expect(canvas.candleWidth).toBeCloseTo(8, 1);
+});
+
+it("opens Go to at its date, also when it is resized while loading", async () => {
+  const place = NEWEST - (NEWEST % HOUR) - 10 * HOUR;
+
+  const shown = chart.show(
+    viewOf({ leftEdgeTime: place, canLeaveSpace: true }),
+  );
+  await screen.resizeTo(900);
+  await drawn(shown);
+
+  expect(chart.firstVisibleTime).toBe(place);
 });
 
 it("is ready only when it has the width it keeps", async () => {
@@ -194,9 +221,9 @@ it("keeps the place after a turn of the wheel that moved nothing", async () => {
 it("keeps the place on a filled screen with the widest candles", async () => {
   const place = NEWEST - 200 * MINUTE_MS;
   await open({ timeframe: "1m", leftEdgeTime: place });
+  await zoom("in", 30);
 
   await open({ timeframe: "1d", leftEdgeTime: place });
-  await press("+", 12);
 
   expect(canvas.candleWidth).toBeCloseTo(60, 0);
   expect(chart.getSnapshot().isNewestVisible).toBe(true);
@@ -213,55 +240,6 @@ it("opens at the normal width after a gap that ends just before a block does", a
   expect(canvas.candleWidth).toBeCloseTo(8, 1);
   expect(chart.firstVisibleTime).toBe(nextCandle);
   expect(chart.currentLeftEdgeTime).toBe(MARCH);
-});
-
-it("steps once for every arrow key, also faster than the screen is drawn", async () => {
-  await open({ leftEdgeTime: MARCH });
-  await press("PageUp", 1);
-  const lastOnScreen = chart.getSnapshot().candleToRead?.openTime ?? 0;
-
-  for (let i = 0; i < 3; i++) {
-    chart.handleKey("ArrowRight");
-  }
-  await drawn(nextMicrotasks());
-
-  expect(chart.getSnapshot().candleToRead?.openTime).toBe(
-    lastOnScreen + 3 * HOUR,
-  );
-});
-
-it("steps from the last candle to the next one with the mouse on the chart", async () => {
-  await open({ leftEdgeTime: MARCH });
-  const lastOnScreen = chart.getSnapshot().candleToRead?.openTime ?? 0;
-  pointAtRightEdge();
-  await nextFrames();
-  expect(chart.getSnapshot().candleToRead?.openTime).toBe(lastOnScreen);
-
-  await press("ArrowRight", 1);
-  await press("-", 1);
-
-  expect(chart.getSnapshot().candleToRead?.openTime).toBe(lastOnScreen + HOUR);
-});
-
-it("shows the whole period from Go to when its prices make the axis wider", async () => {
-  expensiveFrom = Date.parse("2025-07-01T00:00Z");
-  await open({ timeframe: "4h", leftEdgeTime: Date.parse("2024-03-10") });
-  const { width } = canvas;
-  const lastDay = new Date(Date.parse("2025-07-01") + (width / 12 - 1) * DAY);
-  const days = {
-    fromDay: "2025-07-01",
-    toDay: lastDay.toISOString().slice(0, 10),
-  };
-
-  const period = goToPeriod(days, "4h", width);
-  await open({ ...period, canLeaveSpace: true });
-
-  expect(canvas.width).toBeLessThan(width);
-  const lastOnScreen = chart.getSnapshot().candleToRead?.openTime ?? 0;
-  const { lengthMs } = TIMEFRAME_RULES[period?.timeframe ?? "4h"];
-  expect(lastOnScreen + lengthMs).toBeGreaterThanOrEqual(
-    period?.rightEdgeTime ?? Infinity,
-  );
 });
 
 it("leaves room for the values again when only the height changes", async () => {
@@ -286,7 +264,7 @@ it("keeps the left edge however often the window is resized", async () => {
 });
 
 describe("new candles", () => {
-  it("leave a period alone that was opened while they were loading", async () => {
+  it("leave a date alone that was opened while they were loading", async () => {
     await open({ timeframe: "1m" });
     newestSaved = NEWEST + 2000 * MINUTE_MS;
     const history = {
@@ -296,26 +274,26 @@ describe("new candles", () => {
     const grown = { ...btc, history };
     const blockEnd = Math.ceil(MARCH / (1000 * HOUR)) * 1000 * HOUR;
     vi.mocked(listCandles).mockClear();
+    const replaceCandles = vi.spyOn(canvas, "replaceCandles");
 
     const refreshed = chart.refresh(grown);
     const shown = chart.show(
       viewOf({
         instrument: grown,
-        leftEdgeTime: blockEnd - 30 * HOUR,
-        rightEdgeTime: blockEnd - 6 * HOUR,
+        leftEdgeTime: blockEnd - 300 * HOUR,
         canLeaveSpace: true,
       }),
     );
     await nextMicrotasks();
-    // The old update would ask for its own part of the new period.
+    // The old update would ask for its own part of what is shown now.
     const hourRequests = vi
       .mocked(listCandles)
       .mock.calls.filter(([{ timeframe }]) => timeframe === "1h");
     expect(hourRequests).toHaveLength(1);
 
     await drawn(Promise.all([refreshed, shown]));
-    expect(canvas.width / canvas.candleWidth).toBeCloseTo(24, 0);
-    expect(chart.firstVisibleTime).toBe(blockEnd - 30 * HOUR);
+    expect(replaceCandles).toHaveBeenCalledTimes(1);
+    expect(chart.firstVisibleTime).toBe(blockEnd - 300 * HOUR);
   });
 
   it("fill the screen of a young coin before the oldest ones leave it", async () => {
@@ -393,8 +371,65 @@ describe("new candles", () => {
   });
 });
 
+describe("live candles", () => {
+  const openLive = async () => {
+    binance.isUp = true;
+    binance.answerCandles = async () =>
+      candlesAnswer(
+        [0, 1, 2].map((i) => candle(NEWEST + i * MINUTE_MS, `4920${i}`)),
+      );
+    await open({ timeframe: "1m" });
+  };
+
+  it("give way to a saved one that isn't the newest", async () => {
+    await openLive();
+    const from = canvas.visibleRange?.from;
+    expect(drawnCloses().slice(-3)).toEqual([48345.26, 49201, 49202]);
+
+    await saveUntil(NEWEST + MINUTE_MS);
+
+    expect(drawnCloses().slice(-3)).toEqual([48345.26, 48345.26, 49202]);
+    expect(canvas.visibleRange?.from).toBeCloseTo(from ?? 0);
+  });
+
+  it("go on with the next one, and the chart follows", async () => {
+    await openLive();
+    const from = canvas.visibleRange?.from ?? 0;
+
+    binance.socket.sendCandle(candle(NEWEST + 2 * MINUTE_MS, "49300"), 2);
+    binance.socket.sendCandle(candle(NEWEST + 3 * MINUTE_MS, "49301"), 1);
+    await nextFrames();
+
+    expect(drawnCloses().slice(-3)).toEqual([49201, 49300, 49301]);
+    expect(canvas.visibleRange?.from).toBeCloseTo(from + 1);
+  });
+
+  it("let a scroll finish on a slow phone while prices tick", async () => {
+    await openLive();
+    useSlowFrames();
+    scrollSideways();
+
+    for (let i = 0; i < 20; i++) {
+      binance.socket.sendCandle(
+        candle(NEWEST + 2 * MINUTE_MS, String(49300 + i)),
+        2 + i,
+      );
+      await vi.advanceTimersByTimeAsync(100);
+    }
+
+    expect(chart.currentLeftEdgeTime).not.toBeNull();
+    expect(drawnCloses().at(-1)).toBe(49319);
+  });
+});
+
 function viewOf(changes: Partial<ChartView>): ChartView {
   return { instrument: btc, timeframe: "1h", leftEdgeTime: null, ...changes };
+}
+
+/** What the library really holds. */
+function drawnCloses(): number[] {
+  const series: ISeriesApi<"Candlestick"> = Reflect.get(canvas, "candleSeries");
+  return series.data().map((bar) => ("close" in bar ? bar.close : 0));
 }
 
 async function open(changes: Partial<ChartView>): Promise<void> {
@@ -436,17 +471,13 @@ function topMargin(): number {
   return scaleMargins.top;
 }
 
-function pointAtRightEdge(): void {
-  const place = { clientX: canvas.width - 2, clientY: 200, bubbles: true };
-  for (const part of screen.container.querySelectorAll("canvas")) {
-    part.dispatchEvent(new MouseEvent("mouseenter", place));
-    part.dispatchEvent(new MouseEvent("mousemove", place));
-  }
-}
-
-async function press(key: string, times: number): Promise<void> {
+/** With the mouse wheel, in the middle of the chart. */
+async function zoom(direction: "in" | "out", times: number): Promise<void> {
+  const deltaY = direction === "in" ? -100 : 100;
   for (let i = 0; i < times; i++) {
-    chart.handleKey(key);
+    screen.container.firstElementChild?.dispatchEvent(
+      new WheelEvent("wheel", { deltaY, clientX: 200, bubbles: true }),
+    );
     await nextFrames();
   }
 }

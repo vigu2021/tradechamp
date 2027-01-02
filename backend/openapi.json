@@ -199,6 +199,10 @@
             "title": "Id",
             "type": "integer"
           },
+          "is_trading": {
+            "title": "Is Trading",
+            "type": "boolean"
+          },
           "last_price": {
             "anyOf": [
               {
@@ -263,6 +267,7 @@
           "base_asset",
           "quote_asset",
           "market",
+          "is_trading",
           "oldest_open_time",
           "newest_open_time",
           "last_price",

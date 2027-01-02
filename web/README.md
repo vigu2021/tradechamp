@@ -88,18 +88,23 @@ Shared pieces in `components/`, each in a folder named after its purpose:
 
 ## The chart
 
-`features/chart/` is the page `/chart`. What it shares with the watchlist about a coin is in `lib/coins.ts`, because features never import each other: importing the chart would make the watchlist download the chart library too. The address says what it shows, so reload, Back and a sent link work.
+`features/chart/` is the page `/chart`. What it shares with the watchlist about a coin is in `lib/coins.ts`, because features never import each other: importing the chart would make the watchlist download the chart library too. The address says which coin and timeframe it shows, so reload, Back and a sent link keep those. Only the chart knows the date it was moved to, so a reload starts at the newest candles again.
 
 `engine/` is the chart itself. It lives outside React, because moving the chart changes it 60 times a second. `hooks.ts` connects the two: a component reads one value of the chart with `useChartValue`.
 
-- `chart-canvas.ts` is the only file that knows `lightweight-charts`, whose traps are explained there.
-- `candle-chart.ts` decides what is shown: the coin, the timeframe and the candle to read.
-- `chart-place.ts` knows where the chart belongs, and tells a move by hand from a shift the library made, which it corrects.
-- `loaded-candles.ts` gets the candles: what to load next, what to drop, and what to do when it fails.
-- `candle-blocks.ts` cuts the history into the blocks that are asked for.
-- `tests/features/chart/fake-canvas.ts` stands in for `ChartCanvas` in most tests. `chart-canvas.test.ts` checks the real library, so a rule about how the chart moves or zooms belongs there too.
+In `components/`, `chart-screen.tsx` is the page and `main-chart.tsx` puts its parts together: `top-bar/`, `plot/` (everything on and over the candles) and `dialogs/`.
 
-The chart remembers one thing: the time at its left edge, or nothing while it follows the newest candles. That is why switching timeframe or coin keeps your place. If hardly any candles come after it, the screen fills with older ones instead, but the place is still remembered. The address only follows it: a change the page made itself never moves the chart.
+- `canvas/chart-canvas.ts` is the only file that knows `lightweight-charts`, whose traps are explained there.
+- `candle-chart.ts` decides what is shown: the coin, the timeframe and the candle to read.
+- `canvas/chart-place.ts` knows where the chart belongs, and tells a move by hand from a shift the library made, which it corrects.
+- `saved/loaded-candles.ts` gets the candles: what to load next, what to drop, and what to do when it fails.
+- `live/live-prices.ts` decides when the chart follows Binance, and passes on the newest price and the live candles.
+- `live/live-feed.ts` keeps one chart connected, and `live/live-connection.ts` is one such connection: a websocket, and one request for what came before it.
+- `live/live-candles.ts` decides which candle wins, the saved or the live one. `binance.ts`, next to `engine/`, is the only file that knows Binance's addresses and formats.
+- `saved/candle-blocks.ts` cuts the history into the blocks that are asked for.
+- `tests/features/chart/fake-canvas.ts` stands in for `ChartCanvas` in most tests. `chart-canvas.test.ts` checks the real library, so a rule about how the chart moves or zooms belongs there too. `fake-binance.ts` stands in for Binance.
+
+The chart remembers one thing: the time at its left edge, or nothing while it follows the newest candles. That is why switching timeframe or coin keeps your place. If hardly any candles come after it, a switch fills the screen with older ones instead, but the place is still remembered. "Go to" always puts its date at the left edge, even if that leaves most of the screen empty.
 
 ## API types
 

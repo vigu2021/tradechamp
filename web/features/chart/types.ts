@@ -3,6 +3,8 @@ import type { History, TradingPair } from "@/lib/coins";
 
 export type Instrument = TradingPair & {
   id: number;
+  /** Whether Binance still trades it, as our server last saw. */
+  isTrading: boolean;
   history: History | null;
   lastPrice: string | null;
   price24hAgo: string | null;

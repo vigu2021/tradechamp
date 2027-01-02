@@ -17,7 +17,7 @@ import {
 import {
   formatTimeMark,
   LocalTimeScale,
-} from "@/features/chart/engine/local-time-scale";
+} from "@/features/chart/engine/canvas/local-time-scale";
 import { axisPriceFormat } from "@/features/chart/price-format";
 import { formatCandleTime } from "@/features/chart/time-format";
 import { TIMEFRAME_RULES } from "@/features/chart/timeframes";
@@ -25,8 +25,8 @@ import type { Candle } from "@/features/chart/types";
 import type { Timeframe } from "@/lib/api/generated";
 
 const SECOND_MS = 1000;
-/** Wide enough to read one candle; a short period shows what comes after it instead of stretching. */
-export const MAX_CANDLE_WIDTH = 60;
+/** Wide enough to read one candle. */
+const MAX_CANDLE_WIDTH = 60;
 /** Adding this many one by one is quicker than drawing everything again. */
 const MAX_SINGLE_UPDATES = 10;
 /** The library ignores the smallest candle width while both ends are closed, so the farther one opens before that. */
@@ -81,7 +81,6 @@ export class ChartCanvas {
   private outerWidth: number | null = null;
   private paneHeight: number | null = null;
   private isHeld = false;
-  private isPointedByCode = false;
 
   constructor(
     container: HTMLElement,
@@ -158,24 +157,20 @@ export class ChartCanvas {
   }
 
   applyRules(rules: CanvasRules): void {
-    const changed = <Rule extends keyof CanvasRules>(rule: Rule) =>
-      this.rules?.[rule] !== rules[rule];
-    const isNewTimeframe = changed("timeframe");
-    const isNewPrecision = changed("priceDecimals");
-    const isNewFollowing = changed("isFollowingNewest");
+    const oldRules = this.rules;
     this.rules = rules;
     this.timeScaleRules.timeframe = rules.timeframe;
 
-    if (isNewTimeframe) {
+    if (rules.timeframe !== oldRules?.timeframe) {
       const { minCandleWidth } = TIMEFRAME_RULES[rules.timeframe];
       this.chart.timeScale().applyOptions({ minBarSpacing: minCandleWidth });
     }
-    if (isNewPrecision) {
+    if (rules.priceDecimals !== oldRules?.priceDecimals) {
       this.candleSeries.applyOptions({
         priceFormat: axisPriceFormat(rules.priceDecimals),
       });
     }
-    if (isNewFollowing) {
+    if (rules.isFollowingNewest !== oldRules?.isFollowingNewest) {
       this.chart.timeScale().applyOptions({
         shiftVisibleRangeOnNewBar: rules.isFollowingNewest,
       });
@@ -197,9 +192,16 @@ export class ChartCanvas {
     this.reportViewAfterFrame();
   }
 
-  /** The same candles, except that the newest `changedCount` are new or have grown. */
+  /** The same candles, except that the newest `changedCount` are new or have other values. */
   updateNewest(candles: readonly Candle[], changedCount: number): void {
-    if (changedCount > MAX_SINGLE_UPDATES) {
+    const oldNewest = this.candles.at(-1);
+    const addedCount = candles.length - this.candles.length;
+    // The library only takes a newer candle, or another version of its newest one.
+    const isAtTheEnd =
+      changedCount <= addedCount ||
+      (changedCount === addedCount + 1 &&
+        candles.at(-changedCount)?.openTime === oldNewest?.openTime);
+    if (!isAtTheEnd || changedCount > MAX_SINGLE_UPDATES) {
       this.addCandles(candles);
       return;
     }
@@ -209,7 +211,9 @@ export class ChartCanvas {
       this.candleSeries.update(barFrom(candle));
       this.volumeSeries.update(this.volumeBarFrom(candle));
     }
-    this.reportViewAfterFrame();
+    if (addedCount > 0) {
+      this.reportViewAfterFrame();
+    }
   }
 
   /** Keep only part of the candles. The ones on screen stay where they are. */
@@ -232,20 +236,6 @@ export class ChartCanvas {
       .timeScale()
       .setVisibleLogicalRange({ from: from + 0.5, to: to - 0.5 });
     this.reportViewAfterFrame();
-  }
-
-  /** Put the crosshair on a candle, or take it away. */
-  pointAt(candle: Candle | null): void {
-    this.isPointedByCode = candle !== null;
-    if (candle) {
-      this.chart.setCrosshairPosition(
-        candle.close,
-        timeFrom(candle),
-        this.candleSeries,
-      );
-    } else {
-      this.chart.clearCrosshairPosition();
-    }
   }
 
   private optionsWith(
@@ -282,11 +272,11 @@ export class ChartCanvas {
         fixLeftEdge: true,
         maxBarSpacing: MAX_CANDLE_WIDTH,
         tickMarkFormatter: (time: Time, markType: TickMarkType) =>
-          formatTimeMark(msFrom(time), markType, this.timeframe),
+          formatTimeMark(msFrom(time), markType, this.timeScaleRules.timeframe),
       },
       localization: {
         timeFormatter: (time: Time) =>
-          formatCandleTime(msFrom(time), this.timeframe),
+          formatCandleTime(msFrom(time), this.timeScaleRules.timeframe),
       },
       // Resetting the time axis would jump to the newest loaded candle, which can be years old.
       handleScale: { axisDoubleClickReset: { time: false, price: true } },
@@ -306,10 +296,6 @@ export class ChartCanvas {
         bottom: VOLUME_HEIGHT + FREE_STRIP_HEIGHT,
       },
     });
-  }
-
-  private get timeframe(): Timeframe {
-    return this.rules?.timeframe ?? "1h";
   }
 
   private draw(candles: readonly Candle[]): void {
@@ -424,15 +410,9 @@ export class ChartCanvas {
           this.reportViewAfterFrame();
         }
       });
-    this.chart.subscribeCrosshairMove(({ time, sourceEvent }) => {
-      // Without a source event, it was `pointAt` or candles that moved under a still pointer.
-      if (sourceEvent) {
-        this.isPointedByCode = false;
-      }
-      if (!this.isPointedByCode) {
-        this.events.onPoint(time === undefined ? null : msFrom(time));
-      }
-    });
+    this.chart.subscribeCrosshairMove(({ time }) =>
+      this.events.onPoint(time === undefined ? null : msFrom(time)),
+    );
   }
 
   /** Asked for again on every change, so it always runs after the library's own frame. */

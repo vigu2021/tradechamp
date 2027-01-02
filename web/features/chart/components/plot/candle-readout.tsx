@@ -1,5 +1,3 @@
-"use client";
-
 import type { CandleChart } from "@/features/chart/engine/candle-chart";
 import { useChartValue } from "@/features/chart/hooks";
 import {

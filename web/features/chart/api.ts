@@ -47,6 +47,7 @@ function instrumentFrom(response: InstrumentResponse): Instrument {
   return {
     ...tradingPairFrom(response),
     id: response.id,
+    isTrading: response.is_trading,
     history: historyFrom(response),
     lastPrice: response.last_price,
     price24hAgo: response.price_24h_ago,

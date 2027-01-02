@@ -7,8 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   formatTimeMark,
   LocalTimeScale,
-} from "@/features/chart/engine/local-time-scale";
-import { goToPeriod } from "@/features/chart/go-to-period";
+} from "@/features/chart/engine/canvas/local-time-scale";
 import {
   dayInputValue,
   formatCandleTime,
@@ -19,8 +18,6 @@ import type { Timeframe } from "@/lib/api/generated";
 const BANGKOK = "Asia/Bangkok";
 const KOLKATA = "Asia/Kolkata";
 const NEW_YORK = "America/New_York";
-const LAPTOP_WIDTH = 1200;
-const PHONE_WIDTH = 320;
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -116,63 +113,5 @@ describe("day marks", () => {
     expect(
       formatTimeMark(Date.parse("2024-08-05T00:00Z"), markType, "1h"),
     ).toBe(text);
-  });
-});
-
-describe("Go to", () => {
-  function go(
-    fromDay: string,
-    toDay: string,
-    timeframe: Timeframe,
-    width = LAPTOP_WIDTH,
-  ) {
-    vi.stubEnv("TZ", BANGKOK);
-    return goToPeriod({ fromDay, toDay }, timeframe, width);
-  }
-
-  it("without To keeps the timeframe and starts at local midnight", () => {
-    expect(go("2024-08-05", "", "1m")).toEqual({
-      timeframe: "1m",
-      leftEdgeTime: Date.parse("2024-08-04T17:00Z"),
-      rightEdgeTime: null,
-    });
-  });
-
-  it("holds the whole last day", () => {
-    expect(go("2024-08-05", "2024-08-05", "1h")?.rightEdgeTime).toBe(
-      Date.parse("2024-08-05T17:00Z"),
-    );
-  });
-
-  it("holds all 25 hours of the day the clock goes back", () => {
-    vi.stubEnv("TZ", NEW_YORK);
-    const day = { fromDay: "2024-11-03", toDay: "2024-11-03" };
-
-    const period = goToPeriod(day, "1h", LAPTOP_WIDTH);
-
-    expect(period?.rightEdgeTime).toBe(Date.parse("2024-11-04T05:00Z"));
-  });
-
-  it("moves to the smallest larger timeframe that fits, never a smaller one", () => {
-    expect(go("2024-08-05", "2024-08-20", "1m")?.timeframe).toBe("1h");
-    expect(go("2024-08-05", "2024-08-20", "4h")?.timeframe).toBe("4h");
-  });
-
-  it("uses UTC days once it ends up on 1d", () => {
-    expect(go("2022-01-05", "2026-12-20", "1h")).toEqual({
-      timeframe: "1d",
-      leftEdgeTime: Date.parse("2022-01-05T00:00Z"),
-      rightEdgeTime: Date.parse("2026-12-21T00:00Z"),
-    });
-  });
-
-  it("opens 1d when not even that fits", () => {
-    expect(go("2022-01-05", "2026-12-20", "1h", PHONE_WIDTH)?.timeframe).toBe(
-      "1d",
-    );
-  });
-
-  it("does nothing without a From", () => {
-    expect(go("", "2024-08-20", "1h")).toBeNull();
   });
 });

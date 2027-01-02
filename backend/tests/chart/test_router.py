@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.candles.service import save_candles
 from app.candles.types import MINUTE_LENGTH, MinuteCandle
 from app.core.time import to_utc
-from app.instruments.models import Instrument, Market
+from app.instruments.models import Instrument, LoadProblem, Market
 from tests.support.helpers import assert_error
 from tests.support.instruments import add_usdt_instrument
 from tests.support.minute_candles import minute_candle
@@ -50,12 +50,25 @@ async def test_the_list_has_each_instruments_history_and_prices(
             "base_asset": "BTC",
             "quote_asset": "USDT",
             "market": "perp",
+            "is_trading": True,
             "oldest_open_time": "2026-12-01T00:00:00Z",
             "newest_open_time": "2026-12-02T00:01:00Z",
             "last_price": "400",
             "price_24h_ago": "200",
         }
     ]
+
+
+async def test_the_list_says_when_binance_stopped_trading_a_coin(
+    logged_in_client: httpx2.AsyncClient, database_session: AsyncSession, instrument: Instrument
+) -> None:
+    instrument.load_problem = LoadProblem.NOT_TRADING
+    await database_session.commit()
+
+    response = await logged_in_client.get("/chart/instruments")
+
+    [listed_instrument] = response.json()
+    assert listed_instrument["is_trading"] is False
 
 
 async def test_a_missing_minute_24h_ago_falls_back_to_the_one_before(

@@ -1,5 +1,3 @@
-"use client";
-
 import { Modal } from "@/components/dialogs/modal";
 
 /** In pixels from the top left corner of the page. */
@@ -27,13 +25,10 @@ export function ChartMenu({ place, onReset, onClose }: ChartMenuProps) {
       <div className="p-1.5">
         <button
           type="button"
-          aria-label="Reset chart"
-          aria-keyshortcuts="Alt+R"
           onClick={onReset}
-          className="flex min-h-11 w-full items-center justify-between rounded-lg px-3 hover:bg-raised"
+          className="flex min-h-11 w-full items-center rounded-lg px-3 hover:bg-raised"
         >
           Reset chart
-          <kbd className="font-sans text-sm text-soft">Alt+R</kbd>
         </button>
       </div>
     </Modal>

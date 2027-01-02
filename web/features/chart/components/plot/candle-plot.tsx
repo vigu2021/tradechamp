@@ -1,7 +1,5 @@
-"use client";
-
 import type { MouseEvent, RefObject } from "react";
-import type { MenuPlace } from "@/features/chart/components/chart-menu";
+import type { MenuPlace } from "@/features/chart/components/plot/chart-menu";
 import type { CandleChart } from "@/features/chart/engine/candle-chart";
 import { useChartValue } from "@/features/chart/hooks";
 import {
@@ -10,8 +8,7 @@ import {
   formatVolume,
 } from "@/features/chart/price-format";
 import { formatCandleTime } from "@/features/chart/time-format";
-import { candleStart } from "@/features/chart/timeframes";
-import type { Candle, Instrument } from "@/features/chart/types";
+import type { Candle } from "@/features/chart/types";
 import type { Timeframe } from "@/lib/api/generated";
 
 type CandlePlotProps = {
@@ -20,31 +17,20 @@ type CandlePlotProps = {
   /** The coin's full name. */
   name: string;
   timeframe: Timeframe;
-  history: Instrument["history"];
   onOpenMenu: (place: MenuPlace) => void;
 };
 
-/** Where the chart is drawn. To a screen reader it is a slider: the arrow keys go from candle to candle. */
+/** Where the chart is drawn. To a screen reader it is a picture, described by the candle to read. */
 export function CandlePlot({
   plotRef,
   chart,
   name,
   timeframe,
-  history,
   onOpenMenu,
 }: CandlePlotProps) {
   const candle = useChartValue(chart, "candleToRead");
   const decimals = useChartValue(chart, "priceDecimals");
   const drawnTimeframe = useChartValue(chart, "drawnTimeframe") ?? timeframe;
-  const oldestCandleTime = candleStart(
-    history?.oldestOpenTime ?? 0,
-    drawnTimeframe,
-  );
-  const newestCandleTime = candleStart(
-    history?.newestOpenTime ?? 0,
-    drawnTimeframe,
-  );
-
   function openMenu(event: MouseEvent<HTMLDivElement>) {
     // A long press reads a candle's values.
     const { nativeEvent } = event;
@@ -61,16 +47,12 @@ export function CandlePlot({
     <div
       ref={plotRef}
       onContextMenu={openMenu}
-      role="slider"
-      tabIndex={0}
+      role="img"
       aria-label={`${name} candles, ${drawnTimeframe}`}
-      aria-valuemin={oldestCandleTime}
-      aria-valuemax={newestCandleTime}
-      aria-valuenow={candle?.openTime ?? newestCandleTime}
-      aria-valuetext={
+      aria-description={
         candle ? spokenText(candle, drawnTimeframe, decimals) : "No candles"
       }
-      className="absolute inset-0 focus-visible:-outline-offset-2"
+      className="absolute inset-0"
     />
   );
 }

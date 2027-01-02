@@ -14,6 +14,10 @@ import {
 import type { Candle, Instrument } from "@/features/chart/types";
 import { makeQueryClient } from "@/lib/query-client";
 import { candle, openTimes } from "@/tests/features/chart/builders";
+import {
+  candlesAnswer,
+  FakeBinance,
+} from "@/tests/features/chart/fake-binance";
 import { FakeCanvas } from "@/tests/features/chart/fake-canvas";
 import { apiError } from "@/tests/support/api-error";
 import { instrument } from "@/tests/support/coins";
@@ -28,11 +32,15 @@ const newCoin = instrument({ id: 2, history: null, lastPrice: null });
 const pepe = instrument({ id: 3, lastPrice: "0.00000381" });
 const NEWEST = btc.history?.newestOpenTime ?? 0;
 const OLDEST = btc.history?.oldestOpenTime ?? 0;
+/** The blocks 1m candles are loaded in. */
+const BLOCK_MS = 1000 * MINUTE_MS;
 const AUGUST = Date.parse("2024-08-05T07:00Z");
 
 /** What the API has saved. Tests change it. */
 let saved: { newestOpenTime: number; missing: [number, number] };
 let requests: CandlesRequest[];
+let binance: FakeBinance;
+let tradeCount: number;
 let canvas: FakeCanvas;
 let chart: CandleChart;
 
@@ -40,6 +48,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   saved = { newestOpenTime: NEWEST, missing: [0, 0] };
   requests = [];
+  binance = new FakeBinance();
+  tradeCount = 1;
   answerWith(async (request) => savedCandles(request));
   chart = new CandleChart((events) => {
     canvas = new FakeCanvas(events);
@@ -50,6 +60,7 @@ beforeEach(() => {
 afterEach(() => {
   chart.destroy();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("opening", () => {
@@ -76,32 +87,6 @@ describe("opening", () => {
     expect(chart.getSnapshot().isNewestVisible).toBe(false);
   });
 
-  it("fits the asked period on the screen", async () => {
-    await open({ leftEdgeTime: AUGUST, rightEdgeTime: AUGUST + 5 * DAY });
-
-    expect(canvas.edges.left).toBe(AUGUST);
-    expect(canvas.edges.right).toBe(AUGUST + 5 * DAY - HOUR);
-  });
-
-  it.each([
-    ["4h in Bangkok", "4h", "2024-08-04T17:00Z", "2024-08-08T17:00Z"],
-    ["1h in Kolkata", "1h", "2024-08-04T18:30Z", "2024-08-06T18:30Z"],
-  ] as const)("holds the last hour of a day that ends inside a candle, %s", async (_place, timeframe, from, to) => {
-    const rightEdgeTime = Date.parse(to);
-
-    await open({ timeframe, leftEdgeTime: Date.parse(from), rightEdgeTime });
-
-    expect(canvas.edges.left).toBe(startOfCandle(Date.parse(from), timeframe));
-    expect(canvas.edges.right).toBe(startOfCandle(rightEdgeTime, timeframe));
-  });
-
-  it("never makes a candle wider than 60 pixels", async () => {
-    await open({ leftEdgeTime: AUGUST, rightEdgeTime: AUGUST + 2 * HOUR });
-
-    expect(canvas.edges.left).toBe(AUGUST);
-    expect(canvas.candleWidth).toBeCloseTo(60);
-  });
-
   it("starts at the first candle for a time before the history", async () => {
     await open({ leftEdgeTime: OLDEST - 100 * DAY });
 
@@ -109,10 +94,10 @@ describe("opening", () => {
     expect(chart.getSnapshot().isOldestVisible).toBe(true);
   });
 
-  it("follows the newest candle for a time after the history", async () => {
+  it("follows the newest candle for a time after the history, and remembers the time", async () => {
     await open({ leftEdgeTime: NEWEST + DAY });
 
-    expect(chart.currentLeftEdgeTime).toBeNull();
+    expect(chart.currentLeftEdgeTime).toBe(NEWEST + DAY);
     expect(canvas.rules?.isFollowingNewest).toBe(true);
   });
 
@@ -130,10 +115,10 @@ describe("opening", () => {
     await open({ leftEdgeTime: AUGUST });
 
     await open({ instrument: newCoin });
-    await press("PageUp", "Home", "ArrowLeft");
+    canvas.drag(-100);
+    await settle();
 
     expect(chart.getSnapshot()).toEqual(EMPTY_SNAPSHOT);
-    expect(chart.shownView).toBeNull();
   });
 
   it("uses the new coin's decimals while it loads", async () => {
@@ -241,6 +226,8 @@ describe("keeping the place", () => {
   });
 
   it("keeps it when the chart gets narrower or wider", async () => {
+    await open();
+    await zoomTo(20);
     await open({ leftEdgeTime: AUGUST });
     const { candleWidth } = canvas;
 
@@ -253,38 +240,16 @@ describe("keeping the place", () => {
     }
   });
 
-  it("tells the page at once when another place is opened", async () => {
-    await open({ leftEdgeTime: AUGUST });
-    expect(chart.getSnapshot().restingLeftEdgeTime).toBe(AUGUST);
-
-    await press("End");
-
-    expect(chart.getSnapshot().restingLeftEdgeTime).toBeNull();
-  });
-
-  it("tells the page about it only when the chart stands still", async () => {
-    await open();
-    canvas.drag(-500);
-    await vi.advanceTimersByTimeAsync(100);
-    expect(chart.getSnapshot().restingLeftEdgeTime).toBeNull();
-
-    await vi.advanceTimersByTimeAsync(REST_MS);
-
-    expect(chart.getSnapshot().restingLeftEdgeTime).toBe(
-      chart.currentLeftEdgeTime,
-    );
-    expect(chart.currentLeftEdgeTime).not.toBeNull();
-  });
-
   it("doesn't call half a pixel of rounding a move", async () => {
+    await open({ timeframe: "1d" });
+    await zoomTo(0.6);
     await open({
       timeframe: "1d",
       leftEdgeTime: Date.parse("2022-03-01T00:00Z"),
-      rightEdgeTime: NEWEST,
     });
     const { from, to } = canvas.visibleRange ?? { from: 0, to: 0 };
 
-    canvas.moveTo({ from: from + 1, to: to + 1 });
+    canvas.moveByHand({ from: from + 1, to: to + 1 });
     await settle();
 
     expect(canvas.candleWidth).toBeLessThan(1);
@@ -330,11 +295,10 @@ describe("a place with few candles after it", () => {
     expect(chart.currentLeftEdgeTime).toBe(place);
   });
 
-  it("is kept while new candles come in, zooming with the keys and resizing", async () => {
+  it("is kept while new candles come in and when resizing", async () => {
     await open({ leftEdgeTime: PLACE });
 
     await refreshWith(NEWEST + 3 * HOUR);
-    await press("-", "+", "+");
     canvas.resize(500);
     await settle();
 
@@ -386,7 +350,7 @@ describe("switching quickly", () => {
     const answers = holdAnswers();
 
     const shown = chart.show(viewOf({ timeframe: "1d", leftEdgeTime: AUGUST }));
-    await press("ArrowLeft");
+    await settle();
     expect(chart.getSnapshot()).toMatchObject({
       candleToRead,
       drawnTimeframe: "1h",
@@ -824,128 +788,21 @@ describe("reading candles", () => {
     expect(chart.getSnapshot().candleToRead?.openTime).toBe(canvas.edges.right);
   });
 
-  it("steps from candle to candle with the arrow keys", async () => {
-    await open();
-
-    await press("ArrowLeft", "ArrowLeft", "ArrowRight");
-
-    const expected = hourOf(NEWEST) - HOUR;
-    expect(chart.getSnapshot().candleToRead?.openTime).toBe(expected);
-    expect(canvas.pointedCandle?.openTime).toBe(expected);
-  });
-
-  it("keeps the crosshair on the chosen candle when zooming moves the candles", async () => {
-    await open();
-    await press("ArrowLeft");
-    // The library leaves it where it was on screen, which is another candle now.
-    canvas.pointedCandle = null;
-
-    await press("-");
-
-    expect(canvas.pointedCandle).toEqual(chart.getSnapshot().candleToRead);
-    expect(canvas.pointedCandle).toMatchObject({
-      openTime: hourOf(NEWEST) - HOUR,
-    });
-  });
-
-  it("lets go of the chosen candle once it is off the screen", async () => {
-    await open({ leftEdgeTime: AUGUST });
-    await press("ArrowLeft");
-
-    canvas.drag(300);
-    await settle();
-    canvas.drag(-300);
-    await settle();
-
-    expect(canvas.pointedCandle).toBeNull();
-    expect(chart.getSnapshot().candleToRead?.openTime).toBe(canvas.edges.right);
-  });
-
-  it("moves the chart along when a step leaves the screen", async () => {
-    await open({ leftEdgeTime: AUGUST });
-    canvas.events.onPoint(AUGUST);
-
-    await press("ArrowLeft");
-
-    expect(canvas.edges.left).toBe(AUGUST - HOUR);
-    expect(chart.getSnapshot().candleToRead?.openTime).toBe(AUGUST - HOUR);
-  });
-
-  it("goes to both ends of the history with Home and End", async () => {
-    await open({ leftEdgeTime: AUGUST });
-
-    await press("Home");
-    expect(canvas.edges.left).toBe(OLDEST);
-
-    await press("End");
-    expect(canvas.edges.right).toBe(hourOf(NEWEST));
-  });
-
-  it("moves by screens with Page Up and Page Down", async () => {
-    await open({ leftEdgeTime: AUGUST });
-
-    await press("PageUp");
-    expect(canvas.edges.left).toBe(AUGUST - 100 * HOUR);
-
-    await press("PageDown");
-    expect(canvas.edges.left).toBe(AUGUST);
-  });
-
-  it("lets go of the candle chosen with the arrow keys when moving by screens", async () => {
-    await open({ leftEdgeTime: AUGUST });
-    await press("ArrowLeft", "PageUp");
-
-    expect(canvas.pointedCandle).toBeNull();
-    expect(chart.getSnapshot().candleToRead?.openTime).toBe(canvas.edges.right);
-  });
-
-  it("zooms within the timeframe's limits", async () => {
-    await open({ leftEdgeTime: AUGUST });
-
-    await press(...Array<string>(20).fill("-"));
-    expect(canvas.candleWidth).toBeCloseTo(2);
-
-    await press(...Array<string>(30).fill("+"));
-    expect(canvas.candleWidth).toBeCloseTo(60);
-  });
-
-  it("leaves little space after the newest candle when zooming in on it", async () => {
+  it("leaves little space after the newest candle when the candles are wide", async () => {
     canvas.width = 300;
-    await open();
+    await open({ leftEdgeTime: AUGUST });
+    await zoomTo(60);
 
-    await press(...Array<string>(12).fill("+"));
+    await open();
 
     // A quarter of the five candles that fit.
     expect(canvas.candleWidth).toBeCloseTo(60);
     expect(canvas.visibleRange?.to).toBeCloseTo(canvas.candles.length + 0.25);
   });
 
-  it("zooms in on the candles, not on the empty space after them", async () => {
-    const leftEdgeTime = hourOf(NEWEST) - 13 * HOUR;
-    await open({ leftEdgeTime, canLeaveSpace: true });
-
-    await press(...Array<string>(6).fill("+"));
-
-    expect(canvas.edges.left).toBe(leftEdgeTime);
-    expect(canvas.edges.right).toBe(hourOf(NEWEST));
-  });
-
-  it("shows older candles, not more empty space, when zooming out of it", async () => {
-    await open({
-      leftEdgeTime: hourOf(NEWEST) - 13 * HOUR,
-      canLeaveSpace: true,
-    });
-    const spaceBefore = canvas.visibleRange?.to;
-
-    await press("-");
-
-    expect(canvas.edges.left).toBe(hourOf(NEWEST) - 38 * HOUR);
-    expect(canvas.visibleRange?.to).toBe(spaceBefore);
-  });
-
   it("resets to the newest candles at the normal zoom", async () => {
     await open({ leftEdgeTime: AUGUST });
-    await press("+", "+", "+");
+    await zoomTo(20);
 
     await open({ hasNormalZoom: true });
 
@@ -956,18 +813,404 @@ describe("reading candles", () => {
 
   it("resets the zoom while already at the newest candles", async () => {
     await open();
-    await press("-", "-");
+    await zoomTo(4);
 
     await open({ hasNormalZoom: true });
 
     expect(canvas.candleWidth).toBeCloseTo(8);
   });
+});
 
-  it("leaves every other key alone", async () => {
+describe("live candles", () => {
+  /** Half a minute after the newest saved one ended. */
+  const NOW = NEWEST + 1.5 * MINUTE_MS;
+
+  beforeEach(() => {
+    vi.setSystemTime(NOW);
+    binance.isUp = true;
+    binance.answerCandles = async () => {
+      const { searchParams } = binance.requests.at(-1)?.url ?? new URL("x:");
+      const timeframe = searchParams.get("interval") as ChartView["timeframe"];
+      const start = Number(searchParams.get("startTime"));
+      return candlesAnswer(
+        openTimes(timeframe, start, NOW).map((time) => candle(time, "200")),
+      );
+    };
+  });
+
+  it("connect only once the first saved candles are there", async () => {
+    const answers = holdAnswers();
+    void chart.show(viewOf());
+    await settle();
+    expect(binance.sockets).toHaveLength(0);
+
+    answers.release("1h");
+    await settle();
+
+    expect(binance.sockets).toHaveLength(1);
+    expect(chart.getSnapshot().liveStatus).toBe("live");
+  });
+
+  it("don't connect when those can't be loaded, until Try again works", async () => {
+    answerWith(failing);
+    void chart.show(viewOf());
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(chart.getSnapshot().status).toBe("failed");
+    expect(binance.sockets).toHaveLength(0);
+
+    answerWith(savedLater);
+    await chart.tryAgain();
+    await settle();
+
+    expect(binance.sockets).toHaveLength(1);
+  });
+
+  it("don't connect for a coin that stopped trading before Try again", async () => {
+    answerWith(failing);
+    void chart.show(viewOf());
+    await vi.advanceTimersByTimeAsync(10_000);
+    await chart.refresh({ ...btc, isTrading: false });
+
+    answerWith(savedLater);
+    await chart.tryAgain();
+    await settle();
+
+    expect(chart.getSnapshot().status).toBe("ready");
+    expect(binance.sockets).toHaveLength(0);
+  });
+
+  it("start from the newest saved minute on the chart, not the one in the coin list", async () => {
+    await open({ timeframe: "1m" });
+    answerWith(failing);
+    await refreshWith(NEWEST + 5 * MINUTE_MS);
+
+    binance.socket.drop();
+    await vi.advanceTimersByTimeAsync(1100);
+
+    const start = binance.requests.at(-1)?.url.searchParams.get("startTime");
+    expect(start).toBe(String(NEWEST));
+  });
+
+  it.each(
+    TIMEFRAMES,
+  )("move the newest candle and start the next one, %s", async (timeframe) => {
+    const { lengthMs } = TIMEFRAME_RULES[timeframe];
+    const newest = startOfCandle(NOW, timeframe);
+    await open({ timeframe });
+    expect(closeAt(newest)).toBe(200);
+    expect(isUnbroken()).toBe(true);
+
+    await tick(newest, "205.5");
+    expect(closeAt(newest)).toBe(205.5);
+    expect(chart.getSnapshot()).toMatchObject({
+      candleToRead: { openTime: newest, close: 205.5 },
+      livePrice: { price: "205.5", isLive: true },
+    });
+
+    await tick(newest + lengthMs, "206");
+
+    expect(closeAt(newest)).toBe(205.5);
+    expect(canvas.edges.right).toBe(newest + lengthMs);
+    expect(isUnbroken()).toBe(true);
+  });
+
+  it("show a candle as finished before our server saved it, also after a switch", async () => {
+    // The 5-minute candle of 06:15 ended, and our server has it up to 06:17.
+    vi.setSystemTime(Date.parse("2026-12-28T06:20:10Z"));
+    const finished = Date.parse("2026-12-28T06:15Z");
+    await open({ timeframe: "15m" });
+    binance.answerCandles = async () =>
+      candlesAnswer([
+        candle(finished, "300"),
+        candle(finished + 5 * MINUTE_MS, "301"),
+      ]);
+
+    await open({ timeframe: "5m" });
+
+    expect(closeAt(finished)).toBe(300);
+    expect(closeAt(finished + 5 * MINUTE_MS)).toBe(301);
+  });
+
+  it("give way to the saved ones", async () => {
+    await open({ timeframe: "1m" });
+    expect(closeAt(NEWEST + MINUTE_MS)).toBe(200);
+
+    await refreshWith(NEWEST + MINUTE_MS);
+    await tick(NEWEST + 2 * MINUTE_MS, "207");
+
+    expect(closeAt(NEWEST + MINUTE_MS)).toBe(101.5);
+    expect(closeAt(NEWEST + 2 * MINUTE_MS)).toBe(207);
+  });
+
+  it("aren't drawn again when the saved one is the same", async () => {
+    await open({ timeframe: "1m" });
+    await tick(NEWEST + MINUTE_MS, "101.5");
+    canvas.changes.length = 0;
+
+    await refreshWith(NEWEST + MINUTE_MS);
+
+    expect(canvas.changes).toEqual([]);
+  });
+
+  it("stay while older candles load and far ones are dropped", async () => {
+    await open({ timeframe: "1m" });
+    for (let i = 0; i < 40 && !canvas.changes.includes("drop"); i++) {
+      canvas.drag(-900);
+      await settle();
+      canvas.drag(900);
+      await vi.advanceTimersByTimeAsync(REST_MS);
+      canvas.drag(-500);
+      await settle();
+    }
+
+    expect(canvas.changes).toContain("drop");
+    await open({ timeframe: "1m" });
+
+    expect(closeAt(NEWEST + MINUTE_MS)).toBe(200);
+    expect(isUnbroken()).toBe(true);
+  });
+
+  it("stay when a new block starts while the newest is just off screen", async () => {
+    const blockStart = Math.ceil(NEWEST / BLOCK_MS) * BLOCK_MS;
+    saved.newestOpenTime = blockStart - MINUTE_MS;
+    vi.setSystemTime(blockStart + MINUTE_MS);
+    binance.answerCandles = async () =>
+      candlesAnswer([
+        candle(blockStart - MINUTE_MS),
+        candle(blockStart, "200"),
+      ]);
+    await open({
+      instrument: btcSavedUntil(blockStart - MINUTE_MS),
+      timeframe: "1m",
+    });
+    canvas.drag(-30);
+    await vi.advanceTimersByTimeAsync(REST_MS);
+    await tick(blockStart + MINUTE_MS, "201");
+    canvas.changes.length = 0;
+
+    await refreshWith(blockStart);
+
+    // Once, so they weren't gone for a moment.
+    expect(canvas.changes).toEqual(["update"]);
+    expect(closeAt(blockStart)).toBe(101.5);
+    expect(closeAt(blockStart + MINUTE_MS)).toBe(201);
+  });
+
+  it("wait while the chart is at an old date, and join once it is back", async () => {
+    await open({ timeframe: "1m", leftEdgeTime: AUGUST });
+    await tick(NEWEST + MINUTE_MS, "209");
+    expect(chart.getSnapshot().livePrice?.price).toBe("209");
+    expect(closeAt(NEWEST + MINUTE_MS)).toBeUndefined();
+
+    await open({ timeframe: "1m" });
+
+    expect(closeAt(NEWEST + MINUTE_MS)).toBe(209);
+    expect(isUnbroken()).toBe(true);
+    expect(binance.sockets).toHaveLength(1);
+  });
+
+  describe("while the canvas is still moving, as in a hidden tab", () => {
+    let finishDrawing: () => void;
+
+    beforeEach(async () => {
+      await open({ timeframe: "1m" });
+      const drawing = Promise.withResolvers<void>();
+      finishDrawing = drawing.resolve;
+      canvas.moveTo = (range) => {
+        canvas.visibleRange = range;
+        void drawing.promise.then(() => canvas.events.onView());
+      };
+      // As "Reset chart" does.
+      void chart.show(viewOf({ timeframe: "1m", hasNormalZoom: true }));
+      await settle();
+      canvas.settled = () => drawing.promise;
+      canvas.changes.length = 0;
+      await tick(NEWEST + MINUTE_MS, "210");
+      await tick(NEWEST + MINUTE_MS, "211");
+    });
+
+    it("only change the price, and are drawn once after it", async () => {
+      expect(chart.getSnapshot().livePrice?.price).toBe("211");
+      expect(canvas.changes).toEqual([]);
+
+      finishDrawing();
+      await settle();
+
+      const updates = canvas.changes.filter((name) => name === "update");
+      expect(updates).toHaveLength(1);
+      expect(closeAt(NEWEST + MINUTE_MS)).toBe(211);
+    });
+
+    it("are forgotten when another coin is opened meanwhile", async () => {
+      binance.isUp = false;
+      void chart.show(viewOf({ instrument: pepe, timeframe: "1m" }));
+      await settle();
+
+      finishDrawing();
+      await settle();
+
+      expect(closeAt(NEWEST + MINUTE_MS)).toBeUndefined();
+    });
+  });
+
+  it("don't stay for another coin", async () => {
+    await open({ timeframe: "1m" });
+    binance.isUp = false;
+
+    await open({ instrument: pepe, timeframe: "1m" });
+
+    expect(closeAt(NEWEST + MINUTE_MS)).toBeUndefined();
+  });
+
+  it("don't count as a move, so the chart comes to rest while prices tick", async () => {
+    await open({ timeframe: "1m" });
+    for (let i = 0; i < 20; i++) {
+      canvas.drag(-900);
+      await settle();
+    }
+    expect(canvas.changes).not.toContain("drop");
+
+    for (let i = 0; i < 10; i++) {
+      await tick(NEWEST + MINUTE_MS, String(210 + i));
+      await vi.advanceTimersByTimeAsync(REST_MS / 4);
+    }
+
+    // It only drops far candles at rest.
+    expect(canvas.changes).toContain("drop");
+  });
+
+  it("belong to one coin and timeframe", async () => {
     await open();
+    const { socket } = binance;
+    await open({ instrument: pepe, timeframe: "1m" });
+    expect(socket.isClosed).toBe(true);
 
-    expect(chart.handleKey("Tab")).toBe(false);
-    expect(chart.handleKey("constructor")).toBe(false);
+    socket.sendCandle(candle(hourOf(NOW), "999"), 9);
+    await settle();
+
+    expect(chart.getSnapshot().livePrice).toMatchObject({
+      instrumentId: pepe.id,
+      price: "200",
+    });
+    expect(binance.openSockets).toHaveLength(1);
+  });
+
+  it("keep the price live for 3 seconds after a switch of timeframe", async () => {
+    await open();
+    binance.isUp = false;
+
+    await open({ timeframe: "5m" });
+    expect(chart.getSnapshot().livePrice?.isLive).toBe(true);
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(chart.getSnapshot().livePrice?.isLive).toBe(false);
+    expect(chart.getSnapshot().liveStatus).toBe("lost");
+  });
+
+  it("get 3 seconds to connect for another coin, also after a lost connection", async () => {
+    await open();
+    binance.isUp = false;
+    binance.socket.drop();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await open({ instrument: pepe });
+    await vi.advanceTimersByTimeAsync(2900);
+
+    expect(chart.getSnapshot().liveStatus).toBe("connecting");
+  });
+
+  it("leave with the last coin's candle and decimals, all at once", async () => {
+    await open();
+    const firstSnapshots: ReturnType<typeof chart.getSnapshot>[] = [];
+    chart.subscribe(() => firstSnapshots.push(chart.getSnapshot()));
+
+    void chart.show(viewOf({ instrument: pepe }));
+
+    expect(firstSnapshots[0]).toMatchObject({
+      livePrice: null,
+      candleToRead: null,
+      priceDecimals: 8,
+    });
+  });
+
+  it("never show the last coin's price", async () => {
+    await open();
+    binance.isUp = false;
+
+    await open({ instrument: pepe });
+
+    expect(chart.getSnapshot().livePrice).toBeNull();
+  });
+
+  it("stop for a coin that stopped trading, and start again when it is back", async () => {
+    const coin = { ...btc, isTrading: false };
+    await open();
+    await tick(hourOf(NOW), "208");
+
+    await chart.refresh(coin);
+    expect(binance.openSockets).toHaveLength(0);
+    expect(chart.getSnapshot()).toMatchObject({
+      liveStatus: "off",
+      livePrice: { isLive: false },
+    });
+    expect(closeAt(hourOf(NOW))).toBe(208);
+
+    const history = {
+      oldestOpenTime: OLDEST,
+      newestOpenTime: NEWEST + 5 * MINUTE_MS,
+    };
+    saved.newestOpenTime = history.newestOpenTime;
+    await chart.refresh({ ...coin, history });
+    await settle();
+    expect(closeAt(hourOf(NOW))).toBe(101.5);
+
+    await chart.refresh({ ...btc, history });
+    await settle();
+    expect(chart.getSnapshot().liveStatus).toBe("live");
+  });
+
+  it("give way to newer saved ones while the connection is lost", async () => {
+    await open({ timeframe: "1m" });
+    binance.isUp = false;
+    binance.socket.drop();
+
+    await refreshWith(NEWEST + 5 * MINUTE_MS);
+
+    expect(closeAt(NEWEST + MINUTE_MS)).toBe(101.5);
+    expect(canvas.candles.at(-1)?.openTime).toBe(NEWEST + 5 * MINUTE_MS);
+  });
+});
+
+describe("news while candles are loading", () => {
+  it("is loaded once the first picture is there", async () => {
+    const history = {
+      oldestOpenTime: NEWEST - 50 * MINUTE_MS,
+      newestOpenTime: NEWEST,
+    };
+    const youngCoin = { ...btc, history };
+    const answers = holdAnswers();
+    void chart.show(viewOf({ instrument: youngCoin, timeframe: "1m" }));
+    await settle();
+    await refreshWith(NEWEST + 2 * MINUTE_MS, history.oldestOpenTime);
+
+    answers.release("1m");
+    await settle();
+
+    expect(canvas.candles.at(-1)?.openTime).toBe(NEWEST + 2 * MINUTE_MS);
+  });
+
+  it("is loaded once the newer candles are there", async () => {
+    await open({ timeframe: "1m", leftEdgeTime: NEWEST - 2500 * MINUTE_MS });
+    expect(isHoldingNewest()).toBe(false);
+    const answers = holdAnswers();
+    canvas.drag(900);
+    await settle();
+    await refreshWith(NEWEST + 2 * MINUTE_MS);
+
+    answers.release("1m");
+    await settle();
+
+    expect(canvas.candles.at(-1)?.openTime).toBe(NEWEST + 2 * MINUTE_MS);
   });
 });
 
@@ -981,21 +1224,32 @@ async function open(changes: Partial<ChartView> = {}): Promise<void> {
   await settle();
 }
 
-async function refreshWith(newestOpenTime: number): Promise<void> {
+async function refreshWith(
+  newestOpenTime: number,
+  oldestOpenTime = OLDEST,
+): Promise<void> {
   saved.newestOpenTime = newestOpenTime;
-  const refreshed: Instrument = {
-    ...btc,
-    history: { oldestOpenTime: OLDEST, newestOpenTime },
-  };
-  await chart.refresh(refreshed);
+  await chart.refresh({ ...btc, history: { oldestOpenTime, newestOpenTime } });
   await settle();
 }
 
-async function press(...keys: string[]): Promise<void> {
-  for (const key of keys) {
-    expect(chart.handleKey(key)).toBe(true);
-    await settle();
-  }
+function btcSavedUntil(newestOpenTime: number): Instrument {
+  return { ...btc, history: { oldestOpenTime: OLDEST, newestOpenTime } };
+}
+
+/** Binance sends a newer version of this candle. */
+async function tick(openTime: number, close: string): Promise<void> {
+  tradeCount += 1;
+  binance.socket.sendCandle(candle(openTime, close), tradeCount);
+  await settle();
+}
+
+/** By hand, keeping the right edge in place. */
+async function zoomTo(candleWidth: number): Promise<void> {
+  const { to } = canvas.visibleRange ?? { to: 0 };
+  canvas.moveByHand({ from: to - canvas.width / candleWidth, to });
+  await settle();
+  expect(canvas.candleWidth).toBeCloseTo(candleWidth);
 }
 
 /** Long enough for every answer and frame, too short for the chart to count as standing still. */
@@ -1058,6 +1312,11 @@ function startOfCandle(time: number, timeframe: ChartView["timeframe"]) {
 }
 
 const hourOf = (time: number) => startOfCandle(time, "1h");
+
+const isHoldingNewest = () => canvas.candles.at(-1)?.openTime === NEWEST;
+
+const closeAt = (time: number) =>
+  canvas.candles.find(({ openTime }) => openTime === time)?.close;
 
 const candlesBefore = (time: number) =>
   canvas.candles.filter(({ openTime }) => openTime < time).length;

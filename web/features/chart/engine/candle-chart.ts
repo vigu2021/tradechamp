@@ -1,33 +1,34 @@
 import type { QueryClient } from "@tanstack/react-query";
-
-import {
-  type CandleRun,
-  candlesFrom,
-} from "@/features/chart/engine/candle-blocks";
 import type {
   CanvasEvents,
   ChartCanvas,
-} from "@/features/chart/engine/chart-canvas";
-import { ChartPlace, type Zoom } from "@/features/chart/engine/chart-place";
+} from "@/features/chart/engine/canvas/chart-canvas";
+import { ChartPlace } from "@/features/chart/engine/canvas/chart-place";
+import type { LiveStatus } from "@/features/chart/engine/live/live-candles";
+import {
+  type LivePrice,
+  LivePrices,
+} from "@/features/chart/engine/live/live-prices";
+import {
+  type CandleRun,
+  candlesFrom,
+} from "@/features/chart/engine/saved/candle-blocks";
 import {
   type CandlesChange,
   LoadedCandles,
   type LoadedView,
-} from "@/features/chart/engine/loaded-candles";
+  type NewestChange,
+} from "@/features/chart/engine/saved/loaded-candles";
 import { decimalsIn, mostDecimalsIn } from "@/features/chart/price-format";
-import { candleCountIn } from "@/features/chart/timeframes";
 import type { Candle, Instrument } from "@/features/chart/types";
 import type { Timeframe } from "@/lib/api/generated";
 import { clamp } from "@/lib/clamp";
-import type { History } from "@/lib/coins";
 
 export type ChartView = {
   instrument: Instrument;
   timeframe: Timeframe;
   /** Null follows the newest candles. */
   leftEdgeTime: number | null;
-  /** Only decides how much is shown at first. */
-  rightEdgeTime?: number | null;
   /** For "Go to": the time goes at the left edge even if that leaves most of the screen empty. */
   canLeaveSpace?: boolean;
   /** For "Reset chart": candles as wide as when the page opened, not as they are now. */
@@ -37,16 +38,17 @@ export type ChartView = {
 export type ChartSnapshot = {
   status: "loading" | "ready" | "failed";
   chartError: unknown;
-  /** The one pointed at or chosen with the arrow keys, or else the last one on screen. */
+  /** The one pointed at, or else the last one on screen. */
   candleToRead: Candle | null;
   /** The timeframe of the candles on screen: while another one loads, still the old one. Null before the first ones. */
   drawnTimeframe: Timeframe | null;
   isLoadingMoreFailed: boolean;
   isUpdatingFailed: boolean;
+  /** "off" for a coin that Binance or our watchlist no longer has, or one without candles. */
+  liveStatus: LiveStatus | "off";
+  livePrice: LivePrice | null;
   isNewestVisible: boolean;
   isOldestVisible: boolean;
-  /** Only changes once the chart stands still. */
-  restingLeftEdgeTime: number | null;
   priceDecimals: number;
 };
 
@@ -55,7 +57,6 @@ export type CandleCanvas = Pick<ChartCanvas, keyof ChartCanvas>;
 
 const NORMAL_CANDLE_WIDTH = 8;
 const REST_MS = 150;
-const ZOOM_STEP = 1.25;
 
 export const EMPTY_SNAPSHOT: ChartSnapshot = {
   status: "loading",
@@ -64,25 +65,26 @@ export const EMPTY_SNAPSHOT: ChartSnapshot = {
   drawnTimeframe: null,
   isLoadingMoreFailed: false,
   isUpdatingFailed: false,
+  liveStatus: "off",
+  livePrice: null,
   isNewestVisible: true,
   isOldestVisible: false,
-  restingLeftEdgeTime: null,
   priceDecimals: 0,
 };
 
 /**
- * What the chart shows: which coin and timeframe, and the candle to read. `LoadedCandles` gets the candles, and
- * `ChartPlace` knows which part of them to show.
+ * What the chart shows: which coin and timeframe, and the candle to read. `LoadedCandles` gets the candles, `LivePrices`
+ * the live ones, and `ChartPlace` knows which part of them to show.
  */
 export class CandleChart {
   private readonly canvas: CandleCanvas;
   private readonly loaded: LoadedCandles;
   private readonly place: ChartPlace;
+  private readonly livePrices: LivePrices;
   private readonly listeners = new Set<() => void>();
   private snapshot = EMPTY_SNAPSHOT;
 
   private pointedTime: number | null = null;
-  private keyboardTime: number | null = null;
 
   /** Only the latest `show` may still change anything once its answer arrives. */
   private latestShowNumber = 0;
@@ -108,10 +110,14 @@ export class CandleChart {
       onSideFailed: () => this.publishView(),
     });
     this.place = new ChartPlace(this.canvas, this.loaded);
+    this.livePrices = new LivePrices(this.loaded, this.place, (change) =>
+      this.publish(change),
+    );
   }
 
   destroy(): void {
     this.latestShowNumber += 1;
+    this.livePrices.close();
     this.loaded.startOver(null);
     this.stopRestTimer();
     this.canvas.destroy();
@@ -129,39 +135,31 @@ export class CandleChart {
     return this.place.leftEdgeTime;
   }
 
-  /** What the chart is on, or null for a coin without candles. */
-  get shownView(): ChartView | null {
-    return (
-      this.view && { ...this.view, leftEdgeTime: this.currentLeftEdgeTime }
-    );
-  }
-
   /** The first candle on screen, also while following the newest. */
   get firstVisibleTime(): number | null {
     return this.place.firstVisibleTime;
   }
 
-  get width(): number {
-    return this.canvas.width;
-  }
-
-  /** Does nothing if the chart already shows it. The latest call wins. */
+  /**
+   * Does nothing if the chart already shows it, or failed to: `tryAgain` is for that. "Go to" and "Reset chart" always
+   * start over. The latest call wins.
+   */
   async show(view: ChartView): Promise<void> {
     const isShownAlready =
       this.view?.instrument.id === view.instrument.id &&
       this.view.timeframe === view.timeframe &&
-      this.place.leftEdgeTime ===
-        placeToRemember(view.leftEdgeTime, this.view.history) &&
-      !view.rightEdgeTime &&
-      !(view.canLeaveSpace && this.place.isFilledWithOlder) &&
-      !view.hasNormalZoom &&
-      this.failedView === null;
+      this.place.leftEdgeTime === view.leftEdgeTime &&
+      !view.canLeaveSpace &&
+      !view.hasNormalZoom;
     if (!isShownAlready) {
       await this.start(view);
     }
   }
 
-  /** A newer minute was saved: load what the chart doesn't have yet, if it is near the newest candles. */
+  /**
+   * What our server knows about the coin by now. If a newer minute was saved, this loads what the chart doesn't have
+   * yet, if it is near the newest candles.
+   */
   async refresh(instrument: Instrument): Promise<void> {
     const { view } = this;
     const { history } = instrument;
@@ -170,6 +168,7 @@ export class CandleChart {
     }
 
     this.loaded.view = { ...view, instrument, history };
+    this.livePrices.openOrTurnOff();
     const { isBehind } = this.loaded;
     if (isBehind === null) {
       return;
@@ -183,7 +182,9 @@ export class CandleChart {
 
   async tryAgain(): Promise<void> {
     if (this.failedView) {
-      await this.start(this.failedView);
+      // What our server says about the coin can have changed since.
+      const instrument = this.view?.instrument ?? this.failedView.instrument;
+      await this.start({ ...this.failedView, instrument });
       return;
     }
 
@@ -192,49 +193,36 @@ export class CandleChart {
     this.loadAhead();
   }
 
-  /** Returns whether the chart uses this key. */
-  handleKey(key: string): boolean {
-    const actions: Record<string, () => void> = {
-      ArrowLeft: () => this.pointAtNeighbour(-1),
-      ArrowRight: () => this.pointAtNeighbour(1),
-      PageUp: () => this.moveByScreens(-1),
-      PageDown: () => this.moveByScreens(1),
-      Home: () => this.showEnd("oldest"),
-      End: () => this.showEnd("newest"),
-      "+": () => this.place.zoomBy(1 / ZOOM_STEP),
-      "=": () => this.place.zoomBy(1 / ZOOM_STEP),
-      "-": () => this.place.zoomBy(ZOOM_STEP),
-    };
-    const act = Object.hasOwn(actions, key) ? actions[key] : undefined;
-    act?.();
-    return act !== undefined;
-  }
-
   private async start(chartView: ChartView): Promise<void> {
     const { instrument, timeframe } = chartView;
     const { history } = instrument;
     const isOtherInstrument = this.view?.instrument.id !== instrument.id;
+    const isOtherChart =
+      isOtherInstrument || this.view?.timeframe !== timeframe;
 
     this.latestShowNumber += 1;
     const showNumber = this.latestShowNumber;
-    const earlierZoom = this.place.currentZoom;
+    const earlierCandleWidth = this.place.candleWidth;
     this.loaded.startOver(history && { instrument, timeframe, history });
     this.failedView = null;
     this.pointedTime = null;
-    this.clearKeyboardPoint();
     this.stopRestTimer();
+    if (isOtherChart || !history) {
+      this.livePrices.startOver();
+    }
+    // Also a date this coin has no candles for: the next coin can have them.
+    this.place.startOver(chartView.leftEdgeTime);
     if (!history) {
-      this.place.startOver(null);
       this.publish(EMPTY_SNAPSHOT);
       return;
     }
 
     const view = { instrument, timeframe, history };
-    const leftEdgeTime = placeToRemember(chartView.leftEdgeTime, history);
-    this.place.startOver(leftEdgeTime);
     if (isOtherInstrument) {
+      this.livePrices.forgetInstrument();
       // The old picture stays until the new one is there, but its values aren't this coin's.
       this.publish({
+        livePrice: null,
         candleToRead: null,
         priceDecimals: decimalsIn(instrument.lastPrice ?? ""),
       });
@@ -243,13 +231,21 @@ export class CandleChart {
       status: "loading",
       isLoadingMoreFailed: false,
       isUpdatingFailed: false,
-      restingLeftEdgeTime: leftEdgeTime,
     });
+    this.livePrices.openOrTurnOff();
 
-    const zoom = this.zoomFor(chartView, history, earlierZoom);
+    const isFirstView = this.candles.length === 0;
+    const candleWidth =
+      isFirstView || chartView.hasNormalZoom
+        ? NORMAL_CANDLE_WIDTH
+        : earlierCandleWidth;
     let picture: { run: CandleRun; isFilledWithOlder: boolean };
     try {
-      picture = await this.loadPicture(view, chartView, zoom);
+      picture = await this.loadPicture(
+        view,
+        candleWidth,
+        chartView.canLeaveSpace,
+      );
     } catch (error) {
       if (showNumber === this.latestShowNumber) {
         this.failedView = chartView;
@@ -262,22 +258,24 @@ export class CandleChart {
     }
 
     this.place.isFilledWithOlder = picture.isFilledWithOlder;
-    this.drawPicture(picture.run, zoom);
+    this.drawPicture(picture.run, candleWidth);
+    this.livePrices.connect();
     // Not before the new candles are on screen, or the old values would show as the new chart's.
     await this.place.settled();
     if (showNumber === this.latestShowNumber) {
       this.publish({ status: "ready", chartError: null });
+      this.updateIfBehind();
     }
   }
 
   private async loadPicture(
     view: LoadedView,
-    { canLeaveSpace = false }: ChartView,
-    zoom: Zoom,
+    candleWidth: number,
+    canLeaveSpace = false,
   ): Promise<{ run: CandleRun; isFilledWithOlder: boolean }> {
     const { latestShowNumber } = this;
     const { leftEdgeTime } = this.place;
-    const candleCount = this.place.candleCountFor(zoom);
+    const candleCount = this.place.candleCountFor(candleWidth);
     const run = await this.loaded.loadPicture(view, leftEdgeTime, candleCount);
     const isMostlyEmpty =
       leftEdgeTime !== null &&
@@ -292,16 +290,26 @@ export class CandleChart {
       : run;
     const isResized =
       latestShowNumber === this.latestShowNumber &&
-      this.place.candleCountFor(zoom) !== candleCount;
+      this.place.candleCountFor(candleWidth) !== candleCount;
     return isResized
-      ? this.loadPicture(view, { ...view, leftEdgeTime, canLeaveSpace }, zoom)
+      ? this.loadPicture(view, candleWidth, canLeaveSpace)
       : { run: filledRun, isFilledWithOlder };
   }
 
-  private drawPicture(run: CandleRun, zoom: Zoom): void {
+  private drawPicture(run: CandleRun, candleWidth: number): void {
     this.loaded.replace(run);
     this.prepareCanvas(this.candles);
-    this.canvas.replaceCandles(this.candles, this.place.startPlacing(zoom));
+    this.canvas.replaceCandles(
+      this.candles,
+      this.place.startPlacing(candleWidth),
+    );
+  }
+
+  /** For what was saved while other candles were loading. */
+  private updateIfBehind(): void {
+    if (this.loaded.isBehind && !this.snapshot.isUpdatingFailed) {
+      void this.update();
+    }
   }
 
   /** The next `refresh` tries again if it fails. */
@@ -317,6 +325,7 @@ export class CandleChart {
     if (showNumber === this.latestShowNumber) {
       this.publish({ isUpdatingFailed: outcome === "failed" });
       this.loadAhead();
+      this.updateIfBehind();
     }
   }
 
@@ -334,26 +343,9 @@ export class CandleChart {
     if (run !== "too late" && this.place.leftEdgeTime === leftEdgeTime) {
       // Older blocks still on their way belong to the run this one replaces.
       this.loaded.startOver(this.view);
-      this.drawPicture(run, this.place.currentZoom);
+      this.drawPicture(run, this.place.candleWidth);
     }
     return "done";
-  }
-
-  /** Candles as wide as they are now, or the chosen period. */
-  private zoomFor(
-    { rightEdgeTime, timeframe, hasNormalZoom }: ChartView,
-    { oldestOpenTime }: History,
-    earlierZoom: Zoom,
-  ): Zoom {
-    const { leftEdgeTime } = this.place;
-    if (leftEdgeTime !== null && rightEdgeTime) {
-      const start = Math.max(leftEdgeTime, oldestOpenTime);
-      return { candleCount: candleCountIn(start, rightEdgeTime, timeframe) };
-    }
-    const isFirstView = this.candles.length === 0;
-    return isFirstView || hasNormalZoom
-      ? { candleWidth: NORMAL_CANDLE_WIDTH }
-      : earlierZoom;
   }
 
   private get candlesOnScreen(): number {
@@ -363,7 +355,7 @@ export class CandleChart {
   /** The library keeps the right edge where it was, but the place to keep is the left one. */
   private onResize(): void {
     if (this.loaded.isDrawn && this.place.leftEdgeTime !== null) {
-      this.place.putBack(this.place.currentZoom);
+      this.place.putBack();
     } else {
       this.onView();
     }
@@ -375,7 +367,6 @@ export class CandleChart {
       this.applyCanvasRules();
     }
     this.publishView();
-    this.keepCrosshairOnCandle();
     this.loadAhead();
     this.startRestTimer();
   }
@@ -388,28 +379,39 @@ export class CandleChart {
   }
 
   private draw(change: CandlesChange): void {
-    this.place.allowNewFits();
     switch (change.kind) {
       case "added":
+        this.place.allowNewFits();
         this.prepareCanvas(change.newCandles);
         this.canvas.addCandles(this.candles);
+        this.updateIfBehind();
         break;
       case "updated":
-        this.drawNewest(change.newCandles);
+        this.drawNewest(change);
         break;
       case "dropped":
+        this.place.allowNewFits();
         this.applyCanvasRules();
         this.canvas.dropCandles(this.candles, change.droppedAtStartCount);
         break;
     }
   }
 
-  private drawNewest(newCandles: readonly Candle[]): void {
+  private drawNewest({ newCandles, isSameCount }: NewestChange): void {
+    if (isSameCount) {
+      // The price moved and the chart didn't: with a few a second, a slow phone would never see it stand still.
+      this.prepareCanvas(newCandles);
+      this.canvas.updateNewest(this.candles, newCandles.length);
+      this.publishView();
+      return;
+    }
+
     const wasShowingWholeHistory = this.place.isShowingWholeHistory;
+    this.place.allowNewFits();
     this.prepareCanvas(newCandles);
     this.canvas.updateNewest(this.candles, newCandles.length);
     if (wasShowingWholeHistory) {
-      this.place.putBack(this.place.currentZoom);
+      this.place.putBack();
     }
   }
 
@@ -462,86 +464,11 @@ export class CandleChart {
 
     this.place.onRest(visibleRange);
     this.loaded.dropFarBlocks(visibleRange);
-    this.publish({ restingLeftEdgeTime: this.place.leftEdgeTime });
   }
 
   private onPoint(openTime: number | null): void {
     this.pointedTime = openTime;
-    this.keyboardTime = null;
     this.publishView();
-  }
-
-  private clearKeyboardPoint(): void {
-    if (this.keyboardTime !== null) {
-      this.keyboardTime = null;
-      this.canvas.pointAt(null);
-    }
-  }
-
-  /** The library leaves the crosshair where it is on screen when the candles move under it. */
-  private keepCrosshairOnCandle(): void {
-    if (this.keyboardTime === null) {
-      return;
-    }
-
-    const { candleToRead } = this.snapshot;
-    if (candleToRead?.openTime === this.keyboardTime) {
-      this.canvas.pointAt(candleToRead);
-    } else {
-      this.clearKeyboardPoint();
-    }
-  }
-
-  private pointAtNeighbour(step: -1 | 1): void {
-    const { visibleRange } = this.canvas;
-    // On the way to a candle off the screen, the one to read isn't that one yet.
-    const startTime =
-      this.keyboardTime ?? this.snapshot.candleToRead?.openTime ?? null;
-    if (!this.loaded.isDrawn || !visibleRange || startTime === null) {
-      return;
-    }
-
-    const index = clamp(
-      this.loaded.indexHolding(startTime) + step,
-      0,
-      this.candles.length - 1,
-    );
-    const candle = this.candles[index];
-    if (!candle) {
-      return;
-    }
-
-    const stepsOffScreen =
-      Math.min(0, index - 0.5 - visibleRange.from) +
-      Math.max(0, index + 0.5 - visibleRange.to);
-    if (stepsOffScreen !== 0) {
-      // Or the library reports the candle that moves under a still mouse, as if the mouse had chosen it.
-      this.canvas.pointAt(null);
-      this.place.moveByCandles(stepsOffScreen);
-    }
-    this.pointedTime = null;
-    this.keyboardTime = candle.openTime;
-    this.publishView();
-    void this.canvas.settled().then(() => {
-      if (this.keyboardTime === candle.openTime) {
-        this.canvas.pointAt(candle);
-      }
-    });
-  }
-
-  private moveByScreens(screens: number): void {
-    this.clearKeyboardPoint();
-    this.place.moveByScreens(screens);
-  }
-
-  private showEnd(end: "oldest" | "newest"): void {
-    const { view } = this;
-    if (!view) {
-      return;
-    }
-
-    const leftEdgeTime = end === "oldest" ? view.history.oldestOpenTime : null;
-    void this.start({ ...view, leftEdgeTime });
   }
 
   private publishView(): void {
@@ -557,11 +484,10 @@ export class CandleChart {
       0,
       this.candles.length - 1,
     );
-    const chosenTime = this.keyboardTime ?? this.pointedTime;
     const chosenIndex =
-      chosenTime === null
+      this.pointedTime === null
         ? lastVisibleIndex
-        : this.loaded.indexHolding(chosenTime);
+        : this.loaded.indexHolding(this.pointedTime);
     const isChosenVisible =
       chosenIndex > visibleRange.from - 0.5 && chosenIndex <= lastVisibleIndex;
     this.publish({
@@ -594,12 +520,4 @@ export class CandleChart {
       listener();
     }
   }
-}
-
-/** Null, for the newest candles, if the time is past them. One before the history stays: the next coin may be older. */
-function placeToRemember(
-  time: number | null,
-  { newestOpenTime }: History,
-): number | null {
-  return time !== null && time > newestOpenTime ? null : time;
 }
