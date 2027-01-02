@@ -74,6 +74,20 @@ describe("the range on screen", () => {
   });
 });
 
+describe("the ends of the loaded candles", () => {
+  it("stop the chart on either side, with newer candles not loaded", async () => {
+    await show({ from: 999.5, to: 1099.5 });
+
+    canvas.scrollBy(5000);
+    await nextFrames();
+    expect(canvas.visibleRange?.to).toBeCloseTo(candles.length - 0.5);
+
+    canvas.scrollBy(-5000);
+    await nextFrames();
+    expect(canvas.visibleRange?.from).toBeCloseTo(-0.5);
+  });
+});
+
 describe("the smallest candle width", () => {
   it.each([
     ["the newest loaded candle", 1880],

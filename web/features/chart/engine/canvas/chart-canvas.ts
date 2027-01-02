@@ -365,13 +365,15 @@ export class ChartCanvas {
     const { minCandleWidth } = TIMEFRAME_RULES[timeframe];
     const isNearlySmallest =
       this.candleWidth < minCandleWidth * NEARLY_SMALLEST;
-    // With all of them on screen, closing one end would make the other one nearer, without end.
-    const areAllOnScreen = range.to - range.from >= this.candles.length;
-    const isRightNearer =
-      !areAllOnScreen && this.candles.length - range.to < range.from;
-    const isRightClosed =
-      hasNewerCandles && (!isNearlySmallest || isRightNearer);
-    const isLeftClosed = !isRightClosed || !isNearlySmallest;
+    let isLeftClosed = true;
+    let isRightClosed = hasNewerCandles;
+    if (hasNewerCandles && isNearlySmallest) {
+      // Only the nearer end. With all candles on screen, closing one would make the other one nearer, without end.
+      const areAllOnScreen = range.to - range.from >= this.candles.length;
+      const isRightNearer = this.candles.length - range.to < range.from;
+      isRightClosed = isRightNearer && !areAllOnScreen;
+      isLeftClosed = !isRightClosed;
+    }
 
     const { fixLeftEdge, fixRightEdge } = this.chart.timeScale().options();
     if (fixLeftEdge !== isLeftClosed || fixRightEdge !== isRightClosed) {

@@ -65,13 +65,9 @@ function nameOfShortcut(
   init: KeyboardEventInit,
   target: Element = document.body,
 ): string | undefined {
-  let name: string | undefined;
-  const listener = (event: KeyboardEvent) => {
-    name = findShortcut(event)?.name;
-  };
-  window.addEventListener("keydown", listener, { once: true });
-  target.dispatchEvent(
-    new KeyboardEvent("keydown", { ...init, bubbles: true }),
-  );
-  return name;
+  const event = new KeyboardEvent("keydown", init);
+  // Gives it its target.
+  target.dispatchEvent(event);
+
+  return findShortcut(event)?.name;
 }

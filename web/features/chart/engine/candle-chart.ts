@@ -197,9 +197,10 @@ export class CandleChart {
       return;
     }
 
-    const hasEmptyPart =
+    const hasExtraSpaceOnRight =
       this.place.candlesToNewestPlace(visibleRange) < -ROUNDING_CANDLES;
-    if (direction === "out" || !hasEmptyPart) {
+    const mustKeepLeftEdge = direction === "in" && hasExtraSpaceOnRight;
+    if (!mustKeepLeftEdge) {
       this.canvas.zoomOneStep(direction, "right");
       return;
     }
@@ -207,9 +208,9 @@ export class CandleChart {
     // From the right, this would push the candles off a screen that is partly empty.
     this.canvas.zoomOneStep(direction, "left");
     const zoomedRange = this.canvas.visibleRange ?? visibleRange;
-    const candlesPastNewest = this.place.candlesToNewestPlace(zoomedRange);
-    if (candlesPastNewest > 0) {
-      this.canvas.scrollBy(candlesPastNewest);
+    const candlesToNewest = this.place.candlesToNewestPlace(zoomedRange);
+    if (candlesToNewest > 0) {
+      this.canvas.scrollBy(candlesToNewest);
     }
   }
 

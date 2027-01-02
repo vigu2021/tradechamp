@@ -470,10 +470,8 @@ describe("moved with keys", () => {
     await open({});
     const openingRange = canvas.visibleRange;
 
-    for (const screenShare of [-0.25, 0.1, 0.1, 0.1, 0.1]) {
-      chart.move(screenShare);
-      await nextFrames();
-    }
+    await moveWithKeys(-0.25, 1);
+    await moveWithKeys(0.1, 4);
 
     expect(canvas.visibleRange?.to).toBeCloseTo(openingRange?.to ?? 0);
     expect(chart.currentLeftEdgeTime).toBeNull();
