@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type {
   CanvasEvents,
   ChartCanvas,
+  VisibleRange,
 } from "@/features/chart/engine/canvas/chart-canvas";
 import { ChartPlace } from "@/features/chart/engine/canvas/chart-place";
 import type { LiveStatus } from "@/features/chart/engine/live/live-candles";
@@ -57,6 +58,8 @@ export type CandleCanvas = Pick<ChartCanvas, keyof ChartCanvas>;
 
 const NORMAL_CANDLE_WIDTH = 8;
 const REST_MS = 150;
+/** The library rounds to whole pixels, so the chart is rarely exactly where it belongs. */
+const ROUNDING_CANDLES = 0.5;
 
 export const EMPTY_SNAPSHOT: ChartSnapshot = {
   status: "loading",
@@ -153,6 +156,61 @@ export class CandleChart {
       !view.hasNormalZoom;
     if (!isShownAlready) {
       await this.start(view);
+    }
+  }
+
+  /** Also if it is on screen already, but not where it belongs. */
+  async goToNewest(): Promise<void> {
+    if (this.place.leftEdgeTime === null && this.snapshot.status === "ready") {
+      this.place.putBack();
+    } else if (this.view) {
+      await this.show({ ...this.view, leftEdgeTime: null });
+    }
+  }
+
+  /** A share of the screen: negative moves to older candles. Stops at the oldest loaded candle, and where the newest belongs. */
+  move(screenShare: number): void {
+    const visibleRange = this.rangeToMoveByKey;
+    if (!visibleRange) {
+      return;
+    }
+
+    const candleCount = screenShare * this.candlesOnScreen;
+    if (screenShare < 0) {
+      // A turn of the wheel that moves nothing would still count as a move by hand, and change the remembered place.
+      const isAtOldestLoaded = visibleRange.from <= 0;
+      if (!isAtOldestLoaded) {
+        this.canvas.scrollBy(candleCount);
+      }
+      return;
+    }
+
+    const candlesToNewest = this.place.candlesToNewestPlace(visibleRange);
+    if (candlesToNewest > 0) {
+      this.canvas.scrollBy(Math.min(candleCount, candlesToNewest));
+    }
+  }
+
+  zoom(direction: "in" | "out"): void {
+    const visibleRange = this.rangeToMoveByKey;
+    if (!visibleRange) {
+      return;
+    }
+
+    const hasExtraSpaceOnRight =
+      this.place.candlesToNewestPlace(visibleRange) < -ROUNDING_CANDLES;
+    const mustKeepLeftEdge = direction === "in" && hasExtraSpaceOnRight;
+    if (!mustKeepLeftEdge) {
+      this.canvas.zoomOneStep(direction, "right");
+      return;
+    }
+
+    // From the right, this would push the candles off a screen that is partly empty.
+    this.canvas.zoomOneStep(direction, "left");
+    const zoomedRange = this.canvas.visibleRange ?? visibleRange;
+    const candlesToNewest = this.place.candlesToNewestPlace(zoomedRange);
+    if (candlesToNewest > 0) {
+      this.canvas.scrollBy(candlesToNewest);
     }
   }
 
@@ -346,6 +404,14 @@ export class CandleChart {
       this.drawPicture(run, this.place.candleWidth);
     }
     return "done";
+  }
+
+  /** Null while a key may not move the chart. During a drag, the library would count the step from where the drag began. */
+  private get rangeToMoveByKey(): VisibleRange | null {
+    const isReady = this.snapshot.status === "ready";
+    return isReady && !this.canvas.isPointerDown
+      ? this.canvas.visibleRange
+      : null;
   }
 
   private get candlesOnScreen(): number {

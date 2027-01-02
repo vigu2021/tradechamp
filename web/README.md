@@ -94,6 +94,10 @@ Shared pieces in `components/`, each in a folder named after its purpose:
 
 In `components/`, `chart-screen.tsx` is the page and `main-chart.tsx` puts its parts together: `top-bar/`, `plot/` (everything on and over the candles) and `dialogs/`.
 
+`shortcuts.ts` is the one list of the chart's keys: what each is called and what it does. The page, the "?" window and the right-click menu all read it, so a new key is one more line there. A key that moves or zooms the chart is passed on as a turn of the mouse wheel, so whatever handles the wheel handles the keys too.
+
+In `engine/`:
+
 - `canvas/chart-canvas.ts` is the only file that knows `lightweight-charts`, whose traps are explained there.
 - `candle-chart.ts` decides what is shown: the coin, the timeframe and the candle to read.
 - `canvas/chart-place.ts` knows where the chart belongs, and tells a move by hand from a shift the library made, which it corrects.

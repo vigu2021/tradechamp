@@ -92,6 +92,20 @@ export class FakeCanvas implements CandleCanvas {
     queueMicrotask(() => this.events.onView());
   }
 
+  scrollBy(candleCount: number): void {
+    this.drag(candleCount);
+  }
+
+  zoomOneStep(direction: "in" | "out", fixedEdge: "left" | "right"): void {
+    const { from, to } = this.visibleRange ?? { from: 0, to: 0 };
+    const candleCount = (to - from) / (direction === "in" ? 1.1 : 0.9);
+    this.moveByHand(
+      fixedEdge === "left"
+        ? { from, to: from + candleCount }
+        : { from: to - candleCount, to },
+    );
+  }
+
   resize(width: number): void {
     const { to } = this.visibleRange ?? { to: 0 };
     const candleCount = width / this.candleWidth;

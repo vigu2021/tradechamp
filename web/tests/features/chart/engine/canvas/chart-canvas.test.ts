@@ -74,6 +74,30 @@ describe("the range on screen", () => {
   });
 });
 
+describe("the ends of the loaded candles", () => {
+  it("stop the chart on either side, with newer candles not loaded", async () => {
+    await show({ from: 999.5, to: 1099.5 });
+
+    canvas.scrollBy(5000);
+    await nextFrames();
+    expect(canvas.visibleRange?.to).toBeCloseTo(candles.length - 0.5);
+
+    canvas.scrollBy(-5000);
+    await nextFrames();
+    expect(canvas.visibleRange?.from).toBeCloseTo(-0.5);
+  });
+
+  it("stop the chart at the newest one at the smallest candle width too", async () => {
+    await show({ from: 1499.5, to: 1999.5 });
+    expect(canvas.candleWidth).toBeCloseTo(2);
+
+    canvas.scrollBy(50);
+    await nextFrames();
+
+    expect(canvas.visibleRange?.to).toBeCloseTo(candles.length - 0.5);
+  });
+});
+
 describe("the smallest candle width", () => {
   it.each([
     ["the newest loaded candle", 1880],
@@ -86,6 +110,18 @@ describe("the smallest candle width", () => {
       turnWheel(100);
       await nextFrames();
       expect(canvas.candleWidth).toBeGreaterThanOrEqual(2);
+    }
+
+    expect(canvas.candleWidth).toBeCloseTo(2);
+  });
+
+  it("is reached when all loaded candles fit on a wide screen, with newer candles not loaded", async () => {
+    await screen.resizeTo(2560);
+    await show({ from: 499.5, to: 820 }, candles.slice(0, 1000));
+
+    for (let i = 0; i < 40; i++) {
+      turnWheel(100);
+      await nextFrames();
     }
 
     expect(canvas.candleWidth).toBeCloseTo(2);
