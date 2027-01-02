@@ -110,21 +110,25 @@ export const MOUSE_MOVES = [
 ];
 
 /** Undefined while someone types or has a window open, and for the browser's own shortcuts, such as Ctrl+R. */
-export function findShortcut({
-  key,
-  ctrlKey,
-  altKey,
-  metaKey,
-  target,
-}: KeyboardEvent): Shortcut | undefined {
+export function findShortcut(event: KeyboardEvent): Shortcut | undefined {
+  const { key, target } = event;
   const isTyping =
     target instanceof Element &&
     target.closest("input, textarea, select") !== null;
   // Not where the key was pressed: Tab can take the focus out of a window.
   const isWindowOpen = document.querySelector("dialog[open]") !== null;
-  if (isTyping || isWindowOpen || ctrlKey || altKey || metaKey) {
+  if (isTyping || isWindowOpen || isBrowserShortcut(event)) {
     return undefined;
   }
 
   return SHORTCUTS.find(({ keys }) => keys.includes(key.toLowerCase()));
+}
+
+/** Keys with Ctrl, Alt or Cmd belong to the browser, such as Ctrl+R. */
+export function isBrowserShortcut({
+  ctrlKey,
+  altKey,
+  metaKey,
+}: KeyboardEvent): boolean {
+  return ctrlKey || altKey || metaKey;
 }

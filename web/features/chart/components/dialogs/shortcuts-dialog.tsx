@@ -1,15 +1,18 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { Sheet } from "@/components/dialogs/sheet";
-import { HELP_KEY, MOUSE_MOVES, SHORTCUTS } from "@/features/chart/shortcuts";
+import {
+  HELP_KEY,
+  isBrowserShortcut,
+  MOUSE_MOVES,
+  SHORTCUTS,
+} from "@/features/chart/shortcuts";
 
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const closeOnHelpKey = useEffectEvent((event: KeyboardEvent) => {
-    const { key, repeat, ctrlKey, altKey, metaKey } = event;
-    const isBrowserShortcut = ctrlKey || altKey || metaKey;
     // The press that opened the window may still be held down.
-    if (key === HELP_KEY && !repeat && !isBrowserShortcut) {
+    if (event.key === HELP_KEY && !event.repeat && !isBrowserShortcut(event)) {
       onClose();
     }
   });
