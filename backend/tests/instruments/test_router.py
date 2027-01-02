@@ -12,9 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.candles.models import Candle
 from app.candles.service import save_candles
 from app.candles.types import MINUTE_LENGTH
+from app.core.channel_listener import ChannelListener
 from app.core.time import to_utc
 from app.instruments.models import Instrument, LoadProblem, Market
+from app.instruments.types import COINS_CHANGED_CHANNEL
 from app.instruments.worker_signals import renew_heartbeat
+from tests.support.channels import hear
 from tests.support.fake_binance import FakeBinance
 from tests.support.helpers import FAKE_EMAIL, FAKE_PASSWORD, ORIGIN_HEADERS, assert_error, sign_up
 from tests.support.instruments import add_usdt_instrument
@@ -88,6 +91,19 @@ async def test_adding_follows_the_instrument_once(admin_client: httpx2.AsyncClie
     instrument = instruments.one()
     assert (instrument.symbol, instrument.base_asset, instrument.quote_asset) == ("BTCUSDT", "BTC", "USDT")
     assert (instrument.market, instrument.is_active, instrument.is_ready) == (Market.PERP, True, False)
+
+
+async def test_adding_and_removing_tell_the_open_charts(
+    admin_client: httpx2.AsyncClient, instrument: Instrument, channel_listener: ChannelListener
+) -> None:
+    with channel_listener.watch() as channel_watch:
+        channel_watch.set_channels(frozenset({COINS_CHANGED_CHANNEL}))
+
+        await _add(admin_client, "ETHUSDT", "perp")
+        assert COINS_CHANGED_CHANNEL in await hear(channel_watch)
+
+        await _remove(admin_client, instrument.id)
+        assert COINS_CHANGED_CHANNEL in await hear(channel_watch)
 
 
 async def test_an_instrument_added_back_is_hidden_again_until_it_caught_up(

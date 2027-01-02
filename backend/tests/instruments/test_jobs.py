@@ -14,13 +14,16 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionm
 from app.candles.models import Candle
 from app.candles.service import save_candles
 from app.candles.types import MINUTE_LENGTH
+from app.core.channel_listener import ChannelListener
 from app.core.db import create_database_session_factory, open_database_engine
 from app.core.time import UtcDateTime, to_utc
 from app.core.valkey import create_valkey_client
 from app.instruments.crud import insert_or_reactivate_instrument_unless_active, select_active_instrument_summaries, update_load_problem
 from app.instruments.jobs import CandleWorker, _seconds_until_next_update
 from app.instruments.models import Instrument, LoadProblem, Market
+from app.instruments.types import COINS_CHANGED_CHANNEL
 from app.instruments.worker_signals import worker_is_running
+from tests.support.channels import hear
 from tests.support.fake_binance import FakeBinance, milliseconds
 from tests.support.helpers import UNREACHABLE_DATABASE_URL, UNREACHABLE_VALKEY_URL
 from tests.support.instruments import add_usdt_instrument
@@ -92,6 +95,21 @@ async def test_a_first_load_saves_everything_and_makes_the_instrument_ready(
 
     assert await _saved_open_times(database_session, new_instrument) == _open_times(fake_binance)
     assert await _is_ready_and_problem(database_session, new_instrument) == (True, None)
+
+
+@pytest.mark.parametrize("symbol_ending", ["", "GONE"], ids=["saved", "not trading"])
+async def test_the_open_charts_are_told_about_an_update(
+    database_session: AsyncSession, worker: CandleWorker, new_instrument: Instrument, channel_listener: ChannelListener, symbol_ending: str
+) -> None:
+    new_instrument.symbol += symbol_ending
+    await database_session.commit()
+
+    with channel_listener.watch() as channel_watch:
+        channel_watch.set_channels(frozenset({COINS_CHANGED_CHANNEL}))
+
+        await worker.update_all_instruments()
+
+        assert COINS_CHANGED_CHANNEL in await hear(channel_watch)
 
 
 @pytest.mark.usefixtures("new_instrument")

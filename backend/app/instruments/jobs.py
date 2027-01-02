@@ -17,6 +17,7 @@ from app.core.db import DatabaseSessionFactory
 from app.core.time import UtcDateTime, to_utc
 from app.instruments import crud, worker_signals
 from app.instruments.binance.client import MAX_CANDLES_PER_PAGE, create_binance_clients
+from app.instruments.coin_news import publish_coins_changed
 from app.instruments.models import Instrument, LoadProblem, Market
 
 FIRST_LOAD_LENGTH: Final = timedelta(days=5 * 365)
@@ -138,6 +139,7 @@ class CandleWorker:
         async with self._database_session_factory() as database_session:
             await crud.update_instrument_to_ready(database_session, instrument.id)
             await database_session.commit()
+        await publish_coins_changed(self._valkey_client)
 
     async def _save_page_while_active(self, instrument_id: int, candles: Sequence[MinuteCandle]) -> bool:
         """Returns False, without saving, if the instrument was removed."""
@@ -158,6 +160,9 @@ class CandleWorker:
                 await database_session.commit()
         except SQLAlchemyError:
             log.exception("load_problem_not_saved", symbol=instrument.symbol, market=instrument.market, load_problem=load_problem)
+            return
+
+        await publish_coins_changed(self._valkey_client)
 
 
 def _seconds_until_next_update(now: UtcDateTime) -> float:

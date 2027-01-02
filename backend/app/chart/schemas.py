@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Annotated, Final
+from typing import Annotated, Final, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PlainSerializer
 
@@ -51,3 +51,18 @@ class CandleResponse(BaseModel):
     low: PlainDecimal
     close: PlainDecimal
     volume: PlainDecimal
+
+
+class CoinListUpdatedMessage(BaseModel):
+    """The whole list, as `GET /chart/instruments` answers it."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    type: Literal["coin_list_updated"] = "coin_list_updated"
+    instruments: list[InstrumentResponse]
+
+
+class StillConnectedMessage(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    type: Literal["still_connected"] = "still_connected"

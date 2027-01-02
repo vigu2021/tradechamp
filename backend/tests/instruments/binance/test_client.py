@@ -14,8 +14,8 @@ from app.instruments.binance.client import BinanceClient
 from app.instruments.errors import InstrumentError
 from app.instruments.models import Market
 from app.instruments.types import TradingPair
-from tests.instruments.fake_clock import FakeClock
 from tests.support.fake_binance import FakeBinance, milliseconds
+from tests.support.fake_clock import FakeClock
 
 pytestmark = pytest.mark.anyio
 

@@ -9,6 +9,7 @@ from pydantic import SecretStr
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.core.channel_listener import ChannelListener
 from app.core.config import LogFormat, Settings
 from app.core.db import create_database_engine
 from app.core.logging import configure_logging
@@ -16,6 +17,7 @@ from app.core.valkey import create_valkey_client
 from app.instruments.models import Instrument, Market
 from app.main import build_api, wrap_with_tracing
 from tests.support.api_test_routes import add_test_routes
+from tests.support.channels import run_channel_listener
 from tests.support.helpers import (
     FAKE_EMAIL,
     FAKE_PASSWORD,
@@ -99,6 +101,13 @@ async def valkey_client(settings: Settings) -> AsyncIterator[Redis]:
         yield test_valkey_client
     finally:
         await test_valkey_client.aclose()
+
+
+@pytest.fixture
+async def channel_listener(valkey_client: Redis) -> AsyncIterator[ChannelListener]:
+    """One of the test's own, already subscribed. The app of `client` runs another one."""
+    async with run_channel_listener(valkey_client) as listener:
+        yield listener
 
 
 @pytest.fixture

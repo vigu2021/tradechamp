@@ -1,9 +1,12 @@
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
+from typing import Final
 
 from app.core.time import UtcDateTime
 from app.instruments.models import LoadProblem, Market
+
+COINS_CHANGED_CHANNEL: Final = "coins_changed"
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

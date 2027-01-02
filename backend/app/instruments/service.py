@@ -17,6 +17,7 @@ from app.core.errors.codes import AppError
 from app.core.time import UtcDateTime
 from app.instruments import crud, worker_signals
 from app.instruments.binance.client import BinanceClient, BinanceClients
+from app.instruments.coin_news import publish_coins_changed
 from app.instruments.errors import InstrumentError
 from app.instruments.models import Instrument, LoadProblem, Market
 from app.instruments.types import InstrumentSummary, TradingPair, WatchedInstrument, WatchStatus
@@ -80,7 +81,9 @@ async def list_available_pairs(binance_clients: BinanceClients) -> list[TradingP
     return await _fetch_watchlist_pairs(binance_clients.values())
 
 
-async def add_to_watchlist(database_session: AsyncSession, binance_clients: BinanceClients, *, symbol: str, market: Market) -> None:
+async def add_to_watchlist(
+    database_session: AsyncSession, valkey_client: Redis, binance_clients: BinanceClients, *, symbol: str, market: Market
+) -> None:
     """Commits. The worker finds it within a minute. Changes nothing if the instrument is already on the watchlist.
 
     Raises `AppError(SYMBOL_NOT_TRADING)` for anything but a pair in `list_available_pairs`, and
@@ -99,12 +102,14 @@ async def add_to_watchlist(database_session: AsyncSession, binance_clients: Bina
         market=trading_pair.market,
     )
     await database_session.commit()
+    await publish_coins_changed(valkey_client)
 
 
-async def remove_from_watchlist(database_session: AsyncSession, instrument_id: int) -> None:
+async def remove_from_watchlist(database_session: AsyncSession, valkey_client: Redis, instrument_id: int) -> None:
     """Commits. The candles stay. Does nothing if it is already gone."""
     await crud.update_instrument_to_inactive(database_session, instrument_id)
     await database_session.commit()
+    await publish_coins_changed(valkey_client)
 
 
 async def _fetch_watchlist_pairs(binance_clients: Iterable[BinanceClient]) -> list[TradingPair]:
