@@ -1023,6 +1023,33 @@ describe("keyboard shortcuts", () => {
     }
   });
 
+  it("open the help window with ?, and close it with the next press, not by holding it", async () => {
+    await openPage("/chart");
+
+    await press("?");
+    await press("?", { repeat: true });
+    expect(
+      screen.getByRole("dialog", { name: "Keyboard shortcuts" }),
+    ).toBeTruthy();
+
+    await press("?");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await press("?");
+    expect(
+      screen.getByRole("dialog", { name: "Keyboard shortcuts" }),
+    ).toBeTruthy();
+  });
+
+  it("close the help window with its button", async () => {
+    await openPage("/chart");
+    await press("?");
+
+    await click("Close");
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("are shown beside the lines of the right-click menu", async () => {
     await openPage("/chart");
 

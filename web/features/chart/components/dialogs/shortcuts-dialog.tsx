@@ -1,11 +1,42 @@
+import { useEffect, useEffectEvent } from "react";
+
 import { Sheet } from "@/components/dialogs/sheet";
-import { MOUSE_MOVES, SHORTCUTS } from "@/features/chart/shortcuts";
+import { HELP_KEY, MOUSE_MOVES, SHORTCUTS } from "@/features/chart/shortcuts";
 
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
+  const closeOnHelpKey = useEffectEvent((event: KeyboardEvent) => {
+    // The press that opened the window may still be held down.
+    if (event.key === HELP_KEY && !event.repeat) {
+      onClose();
+    }
+  });
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => closeOnHelpKey(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
+
   return (
     <Sheet label="Keyboard shortcuts" onClose={onClose} className="md:mx-auto">
-      <div className="max-h-[80dvh] overflow-y-auto p-4">
-        <h2 className="mb-3 text-lg font-semibold">Keyboard shortcuts</h2>
+      <div className="flex items-center justify-between pt-2 pr-2 pl-4 md:pt-3 md:pr-3">
+        <h2 className="text-lg font-semibold">Keyboard shortcuts</h2>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="flex size-11 items-center justify-center rounded-lg text-soft hover:bg-raised md:size-8"
+        >
+          <svg
+            width="12"
+            height="12"
+            aria-hidden="true"
+            className="stroke-current stroke-2"
+          >
+            <path d="M1 1l10 10M11 1L1 11" />
+          </svg>
+        </button>
+      </div>
+      <div className="max-h-[70dvh] overflow-y-auto px-4 pt-1 pb-4">
         <dl>
           {SHORTCUTS.map(({ keyLabel, name }) => (
             <InputLine key={keyLabel} input={keyLabel} name={name} />

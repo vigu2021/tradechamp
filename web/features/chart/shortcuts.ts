@@ -28,6 +28,9 @@ export type Shortcut = {
 
 const MOVE_SCREEN_SHARE = 0.1;
 
+/** Opens the help window, and closes it again. */
+export const HELP_KEY = "?";
+
 /** Every key of the chart. The page, the help window and the right-click menu all read this list. */
 export const SHORTCUTS: Shortcut[] = [
   ...TIMEFRAMES.map((timeframe, index) => ({
@@ -91,8 +94,8 @@ export const SHORTCUTS: Shortcut[] = [
     canRepeat: true,
   },
   {
-    keys: ["?"],
-    keyLabel: "?",
+    keys: [HELP_KEY],
+    keyLabel: HELP_KEY,
     name: "Keyboard shortcuts",
     run: (actions) => actions.openShortcuts(),
     isInMenu: true,
