@@ -30,7 +30,8 @@ const nextConfig: NextConfig = {
       { source: "/:path*", headers: SECURITY_HEADERS },
       // Next.js redirects its own background requests (`rsc`) that lack `_rsc` in the address. Without this, the
       // browser keeps that redirect as the answer for the page itself, and Back then ends up at `/login?_rsc=...`.
-      // Once vercel/next.js#99361 is fixed, remove this; the end-to-end test about Back shows if it's safe.
+      // Once vercel/next.js#99361 is fixed, remove this if "Back never reuses the redirect" in `e2e/auth.spec.ts`
+      // passes without it.
       {
         source: "/:path*",
         has: [{ type: "header", key: "rsc" }],

@@ -188,6 +188,8 @@ test("Back never reuses the redirect Next.js gives its own background requests",
   request,
 }) => {
   await logIn(page);
+  // Or the home page's own background requests could still be under way, and the redirect may not be kept.
+  await page.waitForLoadState("networkidle");
   await context.clearCookies();
   // Next.js asks for the chart in the background, and that request is redirected to the login page.
   await page.getByRole("link", { name: "Open chart" }).click();
