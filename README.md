@@ -10,7 +10,7 @@ Status: early. The foundation, accounts (signup, login, sessions, an admin comma
 tradechamp/
 ├── backend/       # FastAPI API: Python 3.14, Postgres, Valkey (see backend/README.md)
 ├── web/           # Next.js web app: Bun, TypeScript (see web/README.md)
-├── docs/          # decisions.md: what is settled, and why; database.md: tables, Valkey keys and data rules; planning.md: handing out tasks; reviewing.md: reviewing a branch
+├── docs/          # decisions.md: what is settled, and why; database.md: tables, Valkey keys and data rules; planning.md: handing out tasks; reviewing.md: what each kind of review looks for
 ├── scripts/       # worktree.sh: extra working folders, each with its own databases and ports
 ├── compose.yaml   # local Postgres, Valkey and valkey-test (used by CI too)
 └── .github/       # the CI workflow
