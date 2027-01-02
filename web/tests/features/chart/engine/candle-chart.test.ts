@@ -249,7 +249,7 @@ describe("keeping the place", () => {
     });
     const { from, to } = canvas.visibleRange ?? { from: 0, to: 0 };
 
-    canvas.moveTo({ from: from + 1, to: to + 1 });
+    canvas.moveByHand({ from: from + 1, to: to + 1 });
     await settle();
 
     expect(canvas.candleWidth).toBeLessThan(1);

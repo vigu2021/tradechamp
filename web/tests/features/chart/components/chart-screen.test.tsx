@@ -497,6 +497,27 @@ describe("using it", () => {
     expect(leftEdge()).toBe("2024-08-04T17:00");
   });
 
+  it("goes to the same day on daily candles, which start at midnight UTC", async () => {
+    vi.stubEnv("TZ", "Asia/Bangkok");
+    await openPage("/chart?coin=BTCUSDT&market=perp&timeframe=1d");
+
+    await goTo("2024-08-05");
+
+    expect(leftEdge()).toBe("2024-08-05T00:00");
+  });
+
+  it("keeps the zoom and the address when going to a date", async () => {
+    await openPage("/chart");
+    const normalWidth = opened.canvas?.candleWidth ?? Number.NaN;
+    const address = window.location.search;
+    await zoomIn();
+
+    await goTo("2024-08-05");
+
+    expect(opened.canvas?.candleWidth).toBeCloseTo(2 * normalWidth);
+    expect(window.location.search).toBe(address);
+  });
+
   it("starts Go to at the left edge at the newest candles too", async () => {
     await openPage("/chart");
     await click("Go to a date");
@@ -716,6 +737,25 @@ describe("using it", () => {
 
       goToAddress("/home");
       await wait(3 * addressDelayMs);
+
+      expect(listCandles).not.toHaveBeenCalled();
+    });
+
+    it("loads nothing for a new coin list once the page is left", async () => {
+      const grownCoin = coinSavedUntil(NOW + MINUTE_MS);
+      let sendCoins = (_coins: Instrument[]) => {};
+      vi.mocked(listInstruments).mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            sendCoins = resolve;
+          }),
+      );
+      await wait(REFRESH_MS);
+      vi.mocked(listCandles).mockClear();
+
+      goToAddress("/home");
+      await act(async () => sendCoins([grownCoin]));
+      await wait(0);
 
       expect(listCandles).not.toHaveBeenCalled();
     });

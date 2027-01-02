@@ -274,6 +274,7 @@ describe("new candles", () => {
     const grown = { ...btc, history };
     const blockEnd = Math.ceil(MARCH / (1000 * HOUR)) * 1000 * HOUR;
     vi.mocked(listCandles).mockClear();
+    const replaceCandles = vi.spyOn(canvas, "replaceCandles");
 
     const refreshed = chart.refresh(grown);
     const shown = chart.show(
@@ -291,6 +292,7 @@ describe("new candles", () => {
     expect(hourRequests).toHaveLength(1);
 
     await drawn(Promise.all([refreshed, shown]));
+    expect(replaceCandles).toHaveBeenCalledTimes(1);
     expect(chart.firstVisibleTime).toBe(blockEnd - 300 * HOUR);
   });
 

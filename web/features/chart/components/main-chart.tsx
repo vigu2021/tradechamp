@@ -83,7 +83,12 @@ export function MainChart({
     }
   }, [chart, target]);
 
-  useEffect(() => void chart?.refresh(instrument), [chart, instrument]);
+  useEffect(() => {
+    const isPageLeft = currentAddressText() === null;
+    if (!isPageLeft) {
+      void chart?.refresh(instrument);
+    }
+  }, [chart, instrument]);
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
