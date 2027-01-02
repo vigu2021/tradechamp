@@ -81,7 +81,7 @@ for (const { device, screen } of [
       const day = new Date(Date.now() - 5 * DAY_MS).toISOString().slice(0, 10);
       await test.step("Go to opens a date, and a switch keeps it", async () => {
         await page.getByRole("button", { name: "Go to a date" }).click();
-        await page.getByLabel("From").fill(day);
+        await page.getByLabel("Date", { exact: true }).fill(day);
         await page.getByRole("button", { name: "Go", exact: true }).click();
         const startOfDay = new Date(`${day}T00:00`).getTime();
         await expect.poll(() => firstDayOnScreen(page)).toBe(day);
@@ -197,9 +197,9 @@ function chartOf(page: Page) {
 /** "Go to" starts from the day at the left edge. */
 async function firstDayOnScreen(page: Page): Promise<string> {
   await page.getByRole("button", { name: "Go to a date" }).click();
-  const day = await page.getByLabel("From").inputValue();
+  const day = await page.getByLabel("Date", { exact: true }).inputValue();
   await page.keyboard.press("Escape");
-  await expect(page.getByLabel("From")).toBeHidden();
+  await expect(page.getByLabel("Date", { exact: true })).toBeHidden();
   return day;
 }
 

@@ -69,7 +69,7 @@ function NoChart({ instruments, timeframe }: NoChartProps) {
   }, []);
 
   function open(instrument: Instrument) {
-    writeAddress({ instrument, timeframe }, "new step for Back");
+    writeAddress({ instrument, timeframe }, "push");
   }
 
   if (instruments.length === 0) {

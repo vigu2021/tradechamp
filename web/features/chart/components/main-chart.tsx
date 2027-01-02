@@ -4,10 +4,7 @@ import {
   currentAddressText,
   writeAddress,
 } from "@/features/chart/chart-address";
-import {
-  type ChosenDays,
-  GoToDialog,
-} from "@/features/chart/components/dialogs/go-to-dialog";
+import { GoToDialog } from "@/features/chart/components/dialogs/go-to-dialog";
 import { InstrumentPicker } from "@/features/chart/components/dialogs/instrument-picker";
 import { CandlePlot } from "@/features/chart/components/plot/candle-plot";
 import { CandleReadout } from "@/features/chart/components/plot/candle-readout";
@@ -18,8 +15,8 @@ import {
 import { ChartStatus } from "@/features/chart/components/plot/chart-status";
 import { ChartTopBar } from "@/features/chart/components/top-bar/chart-top-bar";
 import { TimeframeButtons } from "@/features/chart/components/top-bar/timeframe-buttons";
-import { goToPeriod } from "@/features/chart/go-to-period";
 import { useCandleChart, useChartValue } from "@/features/chart/hooks";
+import { startOfDay } from "@/features/chart/time-format";
 import type { Instrument } from "@/features/chart/types";
 import type { Timeframe } from "@/lib/api/generated";
 import { formatTradingPairAndMarket } from "@/lib/coins";
@@ -44,19 +41,22 @@ export function MainChart({
   const isNewestVisible = useChartValue(chart, "isNewestVisible");
 
   function openTimeframe(newTimeframe: Timeframe) {
-    writeAddress({ instrument, timeframe: newTimeframe }, "same step");
+    writeAddress({ instrument, timeframe: newTimeframe }, "replace");
   }
 
   function openInstrument(newInstrument: Instrument) {
-    writeAddress({ instrument: newInstrument, timeframe }, "new step for Back");
+    writeAddress({ instrument: newInstrument, timeframe }, "push");
   }
 
-  function goTo(days: ChosenDays) {
-    const period = chart && goToPeriod(days, timeframe, chart.width);
-    if (period) {
-      // First, so a new timeframe opens at the new date too.
-      void chart.show({ instrument, ...period, canLeaveSpace: true });
-      writeAddress({ instrument, timeframe: period.timeframe }, "same step");
+  function goTo(day: string) {
+    const leftEdgeTime = startOfDay(day, timeframe);
+    if (leftEdgeTime !== null) {
+      void chart?.show({
+        instrument,
+        timeframe,
+        leftEdgeTime,
+        canLeaveSpace: true,
+      });
     }
   }
 
@@ -78,7 +78,7 @@ export function MainChart({
   useEffect(() => {
     const isPageLeft = currentAddressText() === null;
     if (chart && !isPageLeft) {
-      writeAddress(target, "same step");
+      writeAddress(target, "replace");
       void chart.show({ ...target, leftEdgeTime: chart.currentLeftEdgeTime });
     }
   }, [chart, target]);

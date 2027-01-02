@@ -25,8 +25,8 @@ import type { Candle } from "@/features/chart/types";
 import type { Timeframe } from "@/lib/api/generated";
 
 const SECOND_MS = 1000;
-/** Wide enough to read one candle; a short period shows what comes after it instead of stretching. */
-export const MAX_CANDLE_WIDTH = 60;
+/** Wide enough to read one candle. */
+const MAX_CANDLE_WIDTH = 60;
 /** Adding this many one by one is quicker than drawing everything again. */
 const MAX_SINGLE_UPDATES = 10;
 /** The library ignores the smallest candle width while both ends are closed, so the farther one opens before that. */

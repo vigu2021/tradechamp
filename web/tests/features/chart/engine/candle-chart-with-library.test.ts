@@ -7,7 +7,6 @@ import {
   type ChartView,
 } from "@/features/chart/engine/candle-chart";
 import { ChartCanvas } from "@/features/chart/engine/canvas/chart-canvas";
-import { goToPeriod } from "@/features/chart/go-to-period";
 import { MINUTE_MS, TIMEFRAME_RULES } from "@/features/chart/timeframes";
 import type { Instrument } from "@/features/chart/types";
 import { makeQueryClient } from "@/lib/query-client";
@@ -44,7 +43,6 @@ let newestSaved: number;
 let oldestSaved: number;
 let missing: [number, number];
 let preciseFrom: number;
-let expensiveFrom: number;
 
 beforeEach(async () => {
   screen = openScreen();
@@ -52,21 +50,19 @@ beforeEach(async () => {
   newestSaved = NEWEST;
   missing = [0, 0];
   preciseFrom = 0;
-  expensiveFrom = Number.POSITIVE_INFINITY;
   oldestSaved = btc.history?.oldestOpenTime ?? 0;
   vi.mocked(listCandles).mockImplementation(
     async ({ instrumentId, timeframe, until, count }) => {
       const { lengthMs } = TIMEFRAME_RULES[timeframe];
       const start = Math.max(until - count * lengthMs, oldestSaved);
       const end = Math.min(until, newestSaved + MINUTE_MS);
-      const usualPrice = instrumentId === pepe.id ? 0.00000381 : 48345.26;
+      const price = instrumentId === pepe.id ? 0.00000381 : 48345.26;
       const times = openTimes(timeframe, start, end).filter(
         (time) => time < missing[0] || time >= missing[1],
       );
       return times.map((time) => {
         const btcPrice = time < preciseFrom ? "48345" : "48345.26";
         const text = instrumentId === pepe.id ? "0.00000381" : btcPrice;
-        const price = time < expensiveFrom ? usualPrice : usualPrice * 100;
         return {
           ...candle(time, text),
           close: price,
@@ -104,6 +100,19 @@ it("keeps the time and the candle width when the price axis gets wider", async (
   expect(chart.firstVisibleTime).toBe(place);
   expect(canvas.width).toBe(width);
   expect(canvas.candleWidth).toBeCloseTo(candleWidth, 1);
+});
+
+it("keeps the new candle width when it is switched before that is drawn", async () => {
+  await open({});
+  await zoom("in", 10);
+  expect(canvas.candleWidth).toBeGreaterThan(12);
+
+  const reset = chart.show(viewOf({ hasNormalZoom: true }));
+  await nextMicrotasks();
+  const switched = chart.show(viewOf({ timeframe: "4h" }));
+  await drawn(Promise.all([reset, switched]));
+
+  expect(canvas.candleWidth).toBeCloseTo(8, 1);
 });
 
 it("keeps the candle width when the chart is resized while it loads", async () => {
@@ -233,27 +242,6 @@ it("opens at the normal width after a gap that ends just before a block does", a
   expect(chart.currentLeftEdgeTime).toBe(MARCH);
 });
 
-it("shows the whole period from Go to when its prices make the axis wider", async () => {
-  expensiveFrom = Date.parse("2025-07-01T00:00Z");
-  await open({ timeframe: "4h", leftEdgeTime: Date.parse("2024-03-10") });
-  const { width } = canvas;
-  const lastDay = new Date(Date.parse("2025-07-01") + (width / 12 - 1) * DAY);
-  const days = {
-    fromDay: "2025-07-01",
-    toDay: lastDay.toISOString().slice(0, 10),
-  };
-
-  const period = goToPeriod(days, "4h", width);
-  await open({ ...period, canLeaveSpace: true });
-
-  expect(canvas.width).toBeLessThan(width);
-  const lastOnScreen = chart.getSnapshot().candleToRead?.openTime ?? 0;
-  const { lengthMs } = TIMEFRAME_RULES[period?.timeframe ?? "4h"];
-  expect(lastOnScreen + lengthMs).toBeGreaterThanOrEqual(
-    period?.rightEdgeTime ?? Infinity,
-  );
-});
-
 it("leaves room for the values again when only the height changes", async () => {
   await screen.resizeTo(PHONE_WIDTH, 900);
   await open({ leftEdgeTime: MARCH });
@@ -276,7 +264,7 @@ it("keeps the left edge however often the window is resized", async () => {
 });
 
 describe("new candles", () => {
-  it("leave a period alone that was opened while they were loading", async () => {
+  it("leave a date alone that was opened while they were loading", async () => {
     await open({ timeframe: "1m" });
     newestSaved = NEWEST + 2000 * MINUTE_MS;
     const history = {
@@ -291,21 +279,19 @@ describe("new candles", () => {
     const shown = chart.show(
       viewOf({
         instrument: grown,
-        leftEdgeTime: blockEnd - 30 * HOUR,
-        rightEdgeTime: blockEnd - 6 * HOUR,
+        leftEdgeTime: blockEnd - 300 * HOUR,
         canLeaveSpace: true,
       }),
     );
     await nextMicrotasks();
-    // The old update would ask for its own part of the new period.
+    // The old update would ask for its own part of what is shown now.
     const hourRequests = vi
       .mocked(listCandles)
       .mock.calls.filter(([{ timeframe }]) => timeframe === "1h");
     expect(hourRequests).toHaveLength(1);
 
     await drawn(Promise.all([refreshed, shown]));
-    expect(canvas.width / canvas.candleWidth).toBeCloseTo(24, 0);
-    expect(chart.firstVisibleTime).toBe(blockEnd - 30 * HOUR);
+    expect(chart.firstVisibleTime).toBe(blockEnd - 300 * HOUR);
   });
 
   it("fill the screen of a young coin before the oldest ones leave it", async () => {

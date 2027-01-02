@@ -25,7 +25,7 @@ afterEach(() => {
 
 describe("the address", () => {
   it("reads back what it wrote", () => {
-    writeAddress({ instrument: btc, timeframe: "4h" }, "same step");
+    writeAddress({ instrument: btc, timeframe: "4h" }, "replace");
     const text = window.location.search;
 
     expect(text).toBe("?coin=BTCUSDT&market=perp&timeframe=4h");
@@ -99,7 +99,7 @@ describe("writeAddress", () => {
   } as const;
 
   it("remembers the coin and timeframe", () => {
-    writeAddress(target, "same step");
+    writeAddress(target, "replace");
 
     expect(window.location.search).toBe(
       "?coin=ETHUSDT&market=perp&timeframe=1d",
@@ -114,7 +114,7 @@ describe("writeAddress", () => {
   it("leaves the address of the page Back went to alone", () => {
     window.history.replaceState(null, "", "/home");
 
-    writeAddress({ instrument: instrument(), timeframe: "1h" }, "same step");
+    writeAddress({ instrument: instrument(), timeframe: "1h" }, "replace");
 
     expect(window.location.search).toBe("");
     expect(loadLastAddress()).toBeNull();
@@ -123,11 +123,11 @@ describe("writeAddress", () => {
   it("adds a step for Back only when asked, and never for the same address", () => {
     const stepCount = window.history.length;
 
-    writeAddress(target, "same step");
+    writeAddress(target, "replace");
     expect(window.history.length).toBe(stepCount);
 
-    writeAddress({ ...target, instrument: btc }, "new step for Back");
-    writeAddress({ ...target, instrument: btc }, "new step for Back");
+    writeAddress({ ...target, instrument: btc }, "push");
+    writeAddress({ ...target, instrument: btc }, "push");
     expect(window.history.length).toBe(stepCount + 1);
   });
 
@@ -138,7 +138,7 @@ describe("writeAddress", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(refuse);
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(refuse);
 
-    writeAddress(target, "same step");
+    writeAddress(target, "replace");
 
     expect(window.location.search).toBe(
       "?coin=ETHUSDT&market=perp&timeframe=1d",

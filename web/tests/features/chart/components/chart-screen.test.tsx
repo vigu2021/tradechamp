@@ -33,7 +33,6 @@ vi.mock("@/features/chart/api");
 vi.mock("@/features/chart/engine/canvas/chart-canvas", async () => {
   const { FakeCanvas } = await import("@/tests/features/chart/fake-canvas");
   return {
-    MAX_CANDLE_WIDTH: 60,
     ChartCanvas: class extends FakeCanvas {
       constructor(
         _container: HTMLElement,
@@ -477,30 +476,37 @@ describe("using it", () => {
     await goTo("2025-03-01");
     const stepsBefore = window.history.length;
     await click("Go to a date");
-    const from = screen.getByLabelText<HTMLInputElement>("From");
-    expect(from.value).toBe("2025-03-01");
+    const date = screen.getByLabelText<HTMLInputElement>("Date");
+    expect(date.value).toBe("2025-03-01");
 
-    fireEvent.change(from, { target: { value: "2024-08-05" } });
-    fireEvent.change(screen.getByLabelText("To (optional)"), {
-      target: { value: "2026-08-05" },
-    });
+    fireEvent.change(date, { target: { value: "2024-08-05" } });
     await click("Go");
 
-    expect(window.location.search).toContain("timeframe=1d");
+    expect(window.location.search).toContain("timeframe=1h");
     expect(leftEdge()).toBe("2024-08-05T00:00");
     expect(window.history.length).toBe(stepsBefore);
+  });
+
+  it("goes to the start of the day in the viewer's own time", async () => {
+    vi.stubEnv("TZ", "Asia/Bangkok");
+    await openPage("/chart");
+
+    await goTo("2024-08-05");
+
+    // 7 hours before midnight UTC.
+    expect(leftEdge()).toBe("2024-08-04T17:00");
   });
 
   it("starts Go to at the left edge at the newest candles too", async () => {
     await openPage("/chart");
     await click("Go to a date");
 
-    const from = screen.getByLabelText<HTMLInputElement>("From");
+    const date = screen.getByLabelText<HTMLInputElement>("Date");
 
     // 100 candles of an hour back.
-    expect(from.value).toBe("2026-12-24");
-    expect(from.required).toBe(true);
-    expect(from.min).toBe("2022-01-01");
+    expect(date.value).toBe("2026-12-24");
+    expect(date.required).toBe(true);
+    expect(date.min).toBe("2022-01-01");
   });
 
   it("starts Go to at a day it accepts, also when the first candle opens a day earlier", async () => {
@@ -509,9 +515,9 @@ describe("using it", () => {
 
     await click("Go to a date");
 
-    const from = screen.getByLabelText<HTMLInputElement>("From");
-    expect(from.min).toBe("2026-08-06");
-    expect(from.value).toBe("2026-08-06");
+    const date = screen.getByLabelText<HTMLInputElement>("Date");
+    expect(date.min).toBe("2026-08-06");
+    expect(date.value).toBe("2026-08-06");
   });
 
   it("ignores the date in an old link, and takes it out of the address", async () => {
@@ -840,7 +846,7 @@ async function chooseEth(): Promise<void> {
 
 async function goTo(day: string): Promise<void> {
   await click("Go to a date");
-  fireEvent.change(screen.getByLabelText("From"), { target: { value: day } });
+  fireEvent.change(screen.getByLabelText("Date"), { target: { value: day } });
   await click("Go");
 }
 

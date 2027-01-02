@@ -1,17 +1,15 @@
-import { type ComponentProps, useState } from "react";
+import { useState } from "react";
 import { Sheet } from "@/components/dialogs/sheet";
 import { dayInputValue } from "@/features/chart/time-format";
 import type { Timeframe } from "@/lib/api/generated";
 import type { History } from "@/lib/coins";
-
-export type ChosenDays = { fromDay: string; toDay: string };
 
 type GoToDialogProps = {
   history: History;
   timeframe: Timeframe;
   /** Where the chart is now, to start from. */
   firstVisibleTime: number | null;
-  onGo: (days: ChosenDays) => void;
+  onGo: (day: string) => void;
   onClose: () => void;
 };
 
@@ -24,7 +22,7 @@ export function GoToDialog({
 }: GoToDialogProps) {
   const oldestDay = dayInputValue(history.oldestOpenTime, timeframe);
   const newestDay = dayInputValue(history.newestOpenTime, timeframe);
-  const [fromDay, setFromDay] = useState(() => {
+  const [day, setDay] = useState(() => {
     const firstVisibleDay = dayInputValue(
       firstVisibleTime ?? history.newestOpenTime,
       timeframe,
@@ -32,7 +30,6 @@ export function GoToDialog({
     // The first candle can open the day before the first saved minute.
     return firstVisibleDay < oldestDay ? oldestDay : firstVisibleDay;
   });
-  const [toDay, setToDay] = useState("");
 
   return (
     <Sheet label="Go to" onClose={onClose} className="md:mr-4 md:ml-auto">
@@ -40,28 +37,23 @@ export function GoToDialog({
         className="p-4"
         onSubmit={(event) => {
           event.preventDefault();
-          onGo({ fromDay, toDay });
+          onGo(day);
           onClose();
         }}
       >
         <h2 className="mb-3 text-lg font-semibold">Go to</h2>
-        <div className="mb-4 grid grid-cols-2 gap-3">
-          <DayField
-            label="From"
-            value={fromDay}
+        <label className="mb-4 block text-sm text-soft">
+          Date
+          <input
+            type="date"
+            value={day}
             min={oldestDay}
             max={newestDay}
             required
-            onChange={(event) => setFromDay(event.target.value)}
+            onChange={(event) => setDay(event.target.value)}
+            className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-edge bg-page px-2.5 text-base text-ink"
           />
-          <DayField
-            label="To (optional)"
-            value={toDay}
-            min={fromDay || oldestDay}
-            max={newestDay}
-            onChange={(event) => setToDay(event.target.value)}
-          />
-        </div>
+        </label>
         <button
           type="submit"
           className="min-h-11 w-full rounded-lg bg-accent font-bold text-accent-ink hover:bg-accent-hover"
@@ -70,20 +62,5 @@ export function GoToDialog({
         </button>
       </form>
     </Sheet>
-  );
-}
-
-type DayFieldProps = { label: string } & ComponentProps<"input">;
-
-function DayField({ label, ...inputProps }: DayFieldProps) {
-  return (
-    <label className="text-sm text-soft">
-      {label}
-      <input
-        type="date"
-        {...inputProps}
-        className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-edge bg-page px-2.5 text-base text-ink"
-      />
-    </label>
   );
 }

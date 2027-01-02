@@ -87,32 +87,6 @@ describe("opening", () => {
     expect(chart.getSnapshot().isNewestVisible).toBe(false);
   });
 
-  it("fits the asked period on the screen", async () => {
-    await open({ leftEdgeTime: AUGUST, rightEdgeTime: AUGUST + 5 * DAY });
-
-    expect(canvas.edges.left).toBe(AUGUST);
-    expect(canvas.edges.right).toBe(AUGUST + 5 * DAY - HOUR);
-  });
-
-  it.each([
-    ["4h in Bangkok", "4h", "2024-08-04T17:00Z", "2024-08-08T17:00Z"],
-    ["1h in Kolkata", "1h", "2024-08-04T18:30Z", "2024-08-06T18:30Z"],
-  ] as const)("holds the last hour of a day that ends inside a candle, %s", async (_place, timeframe, from, to) => {
-    const rightEdgeTime = Date.parse(to);
-
-    await open({ timeframe, leftEdgeTime: Date.parse(from), rightEdgeTime });
-
-    expect(canvas.edges.left).toBe(startOfCandle(Date.parse(from), timeframe));
-    expect(canvas.edges.right).toBe(startOfCandle(rightEdgeTime, timeframe));
-  });
-
-  it("never makes a candle wider than 60 pixels", async () => {
-    await open({ leftEdgeTime: AUGUST, rightEdgeTime: AUGUST + 2 * HOUR });
-
-    expect(canvas.edges.left).toBe(AUGUST);
-    expect(canvas.candleWidth).toBeCloseTo(60);
-  });
-
   it("starts at the first candle for a time before the history", async () => {
     await open({ leftEdgeTime: OLDEST - 100 * DAY });
 
@@ -252,7 +226,9 @@ describe("keeping the place", () => {
   });
 
   it("keeps it when the chart gets narrower or wider", async () => {
-    await open({ leftEdgeTime: AUGUST, rightEdgeTime: AUGUST + 50 * HOUR });
+    await open();
+    await zoomTo(20);
+    await open({ leftEdgeTime: AUGUST });
     const { candleWidth } = canvas;
 
     for (const width of [400, 1200]) {
@@ -265,10 +241,11 @@ describe("keeping the place", () => {
   });
 
   it("doesn't call half a pixel of rounding a move", async () => {
+    await open({ timeframe: "1d" });
+    await zoomTo(0.6);
     await open({
       timeframe: "1d",
       leftEdgeTime: Date.parse("2022-03-01T00:00Z"),
-      rightEdgeTime: NEWEST,
     });
     const { from, to } = canvas.visibleRange ?? { from: 0, to: 0 };
 

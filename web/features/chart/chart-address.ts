@@ -76,10 +76,14 @@ export function subscribeToAddress(listener: () => void): () => void {
   };
 }
 
-/** Changes the address without asking the server for the page again. Does nothing once the page was left. */
+/**
+ * Changes the address without asking the server for the page again. Does nothing once the page was left.
+ *
+ * "push" adds a step, so Back returns to the address before. "replace" adds none.
+ */
 export function writeAddress(
   { instrument: { symbol, market }, timeframe }: ChartTarget,
-  step: "new step for Back" | "same step",
+  historyChange: "push" | "replace",
 ): void {
   const oldText = currentAddressText();
   if (oldText === null) {
@@ -92,7 +96,7 @@ export function writeAddress(
     return;
   }
 
-  if (step === "new step for Back") {
+  if (historyChange === "push") {
     window.history.pushState(null, "", newText);
   } else {
     window.history.replaceState(null, "", newText);

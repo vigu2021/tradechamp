@@ -30,28 +30,3 @@ export const TIMEFRAME_RULES: Record<Timeframe, TimeframeRules> = {
 export function candleStart(time: number, timeframe: Timeframe): number {
   return time - (time % TIMEFRAME_RULES[timeframe].lengthMs);
 }
-
-/** Also counts the candles that start before the period or end after it. */
-export function candleCountIn(
-  start: number,
-  end: number,
-  timeframe: Timeframe,
-): number {
-  const { lengthMs } = TIMEFRAME_RULES[timeframe];
-  return Math.ceil(end / lengthMs) - Math.floor(start / lengthMs);
-}
-
-/** `timeframe` if the period fits on a chart this wide, or else the smallest larger one that does, up to 1d. */
-export function timeframeThatFits(
-  timeframe: Timeframe,
-  start: number,
-  end: number,
-  chartWidth: number,
-): Timeframe {
-  const largerOnes = TIMEFRAMES.slice(TIMEFRAMES.indexOf(timeframe));
-  const fitting = largerOnes.find((candidate) => {
-    const { minCandleWidth } = TIMEFRAME_RULES[candidate];
-    return candleCountIn(start, end, candidate) * minCandleWidth <= chartWidth;
-  });
-  return fitting ?? "1d";
-}
