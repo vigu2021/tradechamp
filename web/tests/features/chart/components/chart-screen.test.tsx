@@ -17,14 +17,15 @@ import {
   TIMEFRAME_RULES,
   TIMEFRAMES,
 } from "@/features/chart/timeframes";
-import type { Instrument } from "@/features/chart/types";
+import type { Candle, Instrument } from "@/features/chart/types";
 import { API_UNAVAILABLE_MESSAGE } from "@/lib/api/error-messages";
 import type { Timeframe } from "@/lib/api/generated";
-import { candle, openTimes } from "@/tests/features/chart/builders";
 import {
-  candlesAnswer,
-  FakeBinance,
-} from "@/tests/features/chart/fake-binance";
+  candle,
+  lastMinutes,
+  openTimes,
+} from "@/tests/features/chart/builders";
+import { FakeBackend } from "@/tests/features/chart/fake-backend";
 import type { FakeCanvas } from "@/tests/features/chart/fake-canvas";
 import { apiError } from "@/tests/support/api-error";
 import { instrument } from "@/tests/support/coins";
@@ -35,7 +36,11 @@ const opened = vi.hoisted((): { canvas: FakeCanvas | null } => ({
   canvas: null,
 }));
 
-vi.mock("@/features/chart/api");
+vi.mock("@/features/chart/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/chart/api")>()),
+  listCandles: vi.fn(),
+  listInstruments: vi.fn(),
+}));
 vi.mock("@/features/chart/engine/canvas/chart-canvas", async () => {
   const { FakeCanvas } = await import("@/tests/features/chart/fake-canvas");
   return {
@@ -56,7 +61,6 @@ vi.mock("next/navigation", () => ({
 
 const NOW = Date.parse("2026-12-28T06:18:30Z");
 const HOUR = 60 * MINUTE_MS;
-const REFRESH_MS = 60_000;
 const btc = instrument();
 const eth = instrument({
   id: 2,
@@ -68,13 +72,13 @@ const eth = instrument({
 /** Next.js can take a while to report a changed address. */
 let addressDelayMs: number;
 let reportedAddress: string;
-let binance: FakeBinance;
+let backend: FakeBackend;
 
 beforeEach(() => {
   addressDelayMs = 0;
   vi.useFakeTimers({ now: NOW });
   vi.stubEnv("TZ", "UTC");
-  binance = new FakeBinance();
+  backend = new FakeBackend();
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
   HTMLDialogElement.prototype.showModal = function showModal() {
     this.open = true;
@@ -82,7 +86,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function close() {
     this.open = false;
   };
-  vi.mocked(listInstruments).mockImplementation(async () => [btc, eth]);
+  coinsAre([btc, eth]);
   candlesAreSaved();
 });
 
@@ -105,9 +109,7 @@ describe("what it says", () => {
 
   it("without a price in the tab once the last coin is removed", async () => {
     await openPage("/chart", [btc]);
-    vi.mocked(listInstruments).mockImplementation(async () => []);
-
-    await wait(REFRESH_MS);
+    await sendCoins([]);
 
     expect(screen.getByText("No coins yet.")).toBeTruthy();
     expect(document.title).toBe("Chart | Tradechamp");
@@ -156,8 +158,7 @@ describe("what it says", () => {
     expect(document.title).toBe("ETH/USDT");
     expect(readValues()).toBe("No candles");
 
-    vi.mocked(listInstruments).mockImplementation(async () => [btc, eth]);
-    await wait(REFRESH_MS);
+    await sendCoins([btc, eth]);
 
     expect(document.title).toBe("2,500.1 ETH/USDT");
     expect(readValues()).toContain("close 101.5");
@@ -210,7 +211,7 @@ describe("what it says", () => {
     expect(screen.getByRole("alert")).toBeTruthy();
     vi.mocked(listCandles).mockClear();
 
-    await wait(REFRESH_MS);
+    await sendCoins([coinSavedUntil(NOW)]);
     expect(listCandles).not.toHaveBeenCalled();
 
     candlesAreSaved();
@@ -244,13 +245,18 @@ describe("what it says", () => {
 
   it("when updates fail, and when they work again", async () => {
     await openPage("/chart");
-    vi.mocked(listInstruments).mockRejectedValueOnce(
+    vi.mocked(listInstruments).mockRejectedValue(
       apiError(500, "internal_error"),
     );
-    await wait(REFRESH_MS);
+    backend.isUp = false;
+    act(() => backend.socket.drop());
+    await wait(1000);
+    act(() => backend.socket.drop());
+    await wait(0);
     expect(screen.getByText("Not updating.")).toBeTruthy();
 
-    await wait(REFRESH_MS);
+    backend.isUp = true;
+    await wait(2000);
 
     expect(screen.queryByText("Not updating.")).toBeNull();
   });
@@ -264,9 +270,7 @@ describe("what it says", () => {
 
   it("when the coin on screen is removed", async () => {
     await openPage("/chart?coin=BTCUSDT&market=perp");
-    vi.mocked(listInstruments).mockImplementation(async () => [eth]);
-
-    await wait(REFRESH_MS);
+    await sendCoins([eth]);
 
     expect(screen.getByText("We don't have this coin.")).toBeTruthy();
     expect(screen.getByRole("dialog")).toBeTruthy();
@@ -274,13 +278,117 @@ describe("what it says", () => {
   });
 });
 
+describe("the coin list", () => {
+  it("is asked for once, also when the window gets the focus, and then comes by websocket", async () => {
+    await openPage("/chart");
+
+    for (let minute = 0; minute < 10; minute++) {
+      await wait(MINUTE_MS);
+      act(() => {
+        document.dispatchEvent(
+          new Event("visibilitychange", { bubbles: true }),
+        );
+      });
+    }
+
+    expect(listInstruments).toHaveBeenCalledOnce();
+    expect(backend.sockets).toHaveLength(1);
+  });
+
+  it("comes before the websocket, and prices only after the candles", async () => {
+    const coins = Promise.withResolvers<Instrument[]>();
+    const candles = Promise.withResolvers<Candle[]>();
+    vi.mocked(listInstruments).mockReturnValue(coins.promise);
+    vi.mocked(listCandles).mockReturnValue(candles.promise);
+    await openPage("/chart");
+    expect(backend.sockets).toHaveLength(0);
+
+    coins.resolve([btc]);
+    await wait(0);
+    expect(backend.sockets).toHaveLength(1);
+    expect(listCandles).toHaveBeenCalled();
+    expect(backend.followed).toEqual([]);
+
+    candles.resolve(
+      openTimes("1h", NOW - 200 * HOUR, NOW).map((t) => candle(t)),
+    );
+    await wait(0);
+    expect(backend.followed).toEqual([btc.id]);
+  });
+
+  it("shows the first coin on a page that had none", async () => {
+    await openPage("/chart", []);
+
+    await sendCoins([btc]);
+
+    expect(screen.getByRole("heading", { name: /BTC\/USDT/ })).toBeTruthy();
+    expect(readValues()).toContain("close 101.5");
+    expect(backend.followed).toEqual([btc.id]);
+  });
+
+  it("isn't replaced by an older answer that arrives late", async () => {
+    await openPage("/chart");
+    const slowAnswer = Promise.withResolvers<Instrument[]>();
+    vi.mocked(listInstruments).mockReturnValue(slowAnswer.promise);
+    await refuseConnections(1);
+    await sendCoinsAfterReconnecting([{ ...btc, lastPrice: "50000" }]);
+    expect(document.title).toBe("50,000.00 BTC/USDT");
+
+    slowAnswer.resolve([{ ...btc, lastPrice: "40000" }]);
+    await wait(0);
+
+    expect(document.title).toBe("50,000.00 BTC/USDT");
+  });
+
+  it("is asked for when we are refused, and a slow answer isn't cut off by the next try", async () => {
+    await openPage("/chart");
+    vi.mocked(listInstruments).mockClear();
+    const slowAnswer = Promise.withResolvers<Instrument[]>();
+    vi.mocked(listInstruments).mockReturnValue(slowAnswer.promise);
+
+    await refuseConnections(3);
+    expect(listInstruments).toHaveBeenCalledOnce();
+    slowAnswer.resolve([{ ...btc, lastPrice: "40000" }]);
+    await wait(0);
+
+    expect(document.title).toBe("40,000.00 BTC/USDT");
+  });
+
+  it("is no longer listened to once the page is closed", async () => {
+    await openPage("/chart");
+
+    cleanup();
+    await wait(MINUTE_MS);
+
+    expect(backend.openSockets).toEqual([]);
+    expect(backend.sockets).toHaveLength(1);
+  });
+
+  /** The connection is lost, and then this many tries fail. */
+  async function refuseConnections(count: number): Promise<void> {
+    backend.isUp = false;
+    act(() => backend.socket.drop());
+    for (let i = 0; i < count; i++) {
+      await wait(1000 * 2 ** i);
+      act(() => backend.socket.drop());
+    }
+    await wait(0);
+  }
+
+  async function sendCoinsAfterReconnecting(
+    instruments: Instrument[],
+  ): Promise<void> {
+    backend.coins = instruments;
+    backend.isUp = true;
+    await wait(2000);
+  }
+});
+
 describe("the live price", () => {
-  const NEWEST_HOUR = NOW - (NOW % HOUR);
+  const LIVE_MINUTE = NOW - (NOW % MINUTE_MS);
 
   beforeEach(() => {
-    binance.isUp = true;
-    binance.answerCandles = async () =>
-      candlesAnswer([candle(NEWEST_HOUR, "49000")]);
+    backend.minutes = lastMinutes(LIVE_MINUTE, "49000");
   });
 
   it("moves on the page, in the readout and in the browser tab", async () => {
@@ -299,14 +407,14 @@ describe("the live price", () => {
   it("goes grey with a note when the connection is lost, until it is back", async () => {
     await openPage("/chart");
     await tick("50500.5");
-    binance.isUp = false;
+    backend.isUp = false;
 
-    act(() => binance.socket.drop());
+    act(() => backend.socket.drop());
     expect(priceOnTop("50,500.50").className).toContain("text-soft");
     expect(screen.getByText("Not live. Reconnecting...")).toBeTruthy();
-    binance.isUp = true;
-    await wait(11_000);
-    await tick("50600", 3);
+    backend.isUp = true;
+    await wait(1000);
+    await tick("50600");
 
     expect(priceOnTop("50,600.00").className).not.toContain("text-soft");
     expect(screen.queryByText(/Not live/)).toBeNull();
@@ -315,38 +423,35 @@ describe("the live price", () => {
   it("falls back to our server's once that is newer", async () => {
     await openPage("/chart");
     await tick("50500.5");
-    binance.isUp = false;
-    act(() => binance.socket.drop());
     const newerCoin = {
       ...coinSavedUntil(NOW + MINUTE_MS),
       lastPrice: "50700.25",
     };
-    vi.mocked(listInstruments).mockImplementation(async () => [newerCoin]);
-
-    await wait(REFRESH_MS);
+    await loseConnection([newerCoin]);
 
     expect(priceOnTop("50,700.25").className).toContain("text-soft");
   });
 
-  it("falls back to our server's once that corrected the candle", async () => {
-    const minute = NOW - MINUTE_MS - 30_000;
-    binance.answerCandles = async () =>
-      candlesAnswer([candle(minute - MINUTE_MS, "208")]);
-    await openPage("/chart?coin=BTCUSDT&market=perp&timeframe=1m", [
-      coinSavedUntil(minute - MINUTE_MS),
-    ]);
-    act(() =>
-      // Binance's last message of a candle comes a little after its end.
-      binance.socket.sendCandle(candle(minute, "209"), 5, minute + 60_300),
-    );
-    await wait(0);
-    expect(priceOnTop("209.00")).toBeTruthy();
-    binance.isUp = false;
-    act(() => binance.socket.drop());
-    const corrected = { ...coinSavedUntil(minute), lastPrice: "101.5" };
-    vi.mocked(listInstruments).mockImplementation(async () => [corrected]);
+  it.each([
+    { saved: "a newer minute", savedUntil: NOW + MINUTE_MS },
+    { saved: "the same minute", savedUntil: LIVE_MINUTE },
+  ])("gives way to $saved once that is saved, and stays live", async ({
+    savedUntil,
+  }) => {
+    await openPage("/chart");
+    await tick("50500.5");
 
-    await wait(REFRESH_MS);
+    await sendCoins([{ ...coinSavedUntil(savedUntil), lastPrice: "50700.25" }]);
+
+    expect(priceOnTop("50,700.25").className).not.toContain("text-soft");
+  });
+
+  it("falls back to our server's once that corrected the candle", async () => {
+    await openPage("/chart?coin=BTCUSDT&market=perp&timeframe=1m");
+    await tick("209");
+    expect(priceOnTop("209.00")).toBeTruthy();
+    const corrected = { ...coinSavedUntil(LIVE_MINUTE), lastPrice: "101.5" };
+    await loseConnection([corrected]);
 
     expect(priceOnTop("101.50")).toBeTruthy();
   });
@@ -366,13 +471,12 @@ describe("the live price", () => {
     );
   });
 
-  it("says nothing of our server failing while Binance goes on", async () => {
+  it("says nothing of candles that can't be loaded while it goes on", async () => {
     await openPage("/chart");
-    vi.mocked(listInstruments).mockRejectedValue(
-      apiError(500, "internal_error"),
-    );
+    vi.mocked(listCandles).mockRejectedValue(apiError(500, "internal_error"));
 
-    await wait(REFRESH_MS + 10_000);
+    await sendCoins([coinSavedUntil(LIVE_MINUTE)]);
+    await wait(10_000);
 
     expect(screen.queryByText("Not updating.")).toBeNull();
   });
@@ -382,46 +486,48 @@ describe("the live price", () => {
 
     expect(screen.getByText("Not trading on Binance.")).toBeTruthy();
     expect(priceOnTop("48,345.26").className).toContain("text-soft");
-    expect(binance.sockets).toHaveLength(0);
+    expect(backend.followed).toEqual([]);
   });
 
   it("stops for a coin that is removed", async () => {
     await openPage("/chart?coin=BTCUSDT&market=perp");
-    expect(binance.openSockets).toHaveLength(1);
-    vi.mocked(listInstruments).mockImplementation(async () => [eth]);
+    expect(backend.followed).toEqual([btc.id]);
 
-    await wait(REFRESH_MS);
+    await sendCoins([eth]);
 
-    expect(binance.openSockets).toHaveLength(0);
+    expect(backend.followed).toEqual([btc.id, null]);
   });
 
   it("has no 24h change when our newest candle is over an hour old", async () => {
-    const savedMinute = NEWEST_HOUR - 50 * MINUTE_MS;
-    binance.answerCandles = async () =>
-      candlesAnswer([
-        candle(NEWEST_HOUR - HOUR, "50400"),
-        candle(NEWEST_HOUR, "50500.5"),
-      ]);
+    backend.minutes = lastMinutes(LIVE_MINUTE, "50500.5");
 
-    // Also before the first message, when only the candle's opening time is known.
-    await openPage("/chart", [coinSavedUntil(savedMinute)]);
+    await openPage("/chart", [coinSavedUntil(LIVE_MINUTE - 68 * MINUTE_MS)]);
     expect(priceOnTop("50,500.50")).toBeTruthy();
     expect(screen.queryByText("24h")).toBeNull();
   });
 
   it("has none for an old saved price either", async () => {
-    binance.isUp = false;
+    backend.minutes = [];
 
-    await openPage("/chart", [coinSavedUntil(NEWEST_HOUR - 50 * MINUTE_MS)]);
+    await openPage("/chart", [coinSavedUntil(LIVE_MINUTE - 68 * MINUTE_MS)]);
 
     expect(priceOnTop("48,345.26")).toBeTruthy();
     expect(screen.queryByText("24h")).toBeNull();
   });
 
-  async function tick(close: string, tradeCount = 2): Promise<void> {
-    act(() =>
-      binance.socket.sendCandle(candle(NEWEST_HOUR, close), tradeCount),
-    );
+  async function tick(close: string): Promise<void> {
+    const minutes = lastMinutes(LIVE_MINUTE, close);
+    act(() => backend.socket.sendMinutes(btc.id, minutes));
+    await wait(0);
+  }
+
+  /** Our server can't be connected to any more, but still answers with these coins. */
+  async function loseConnection(coins: Instrument[]): Promise<void> {
+    coinsAre(coins);
+    backend.isUp = false;
+    act(() => backend.socket.drop());
+    await wait(1000);
+    act(() => backend.socket.drop());
     await wait(0);
   }
 
@@ -748,20 +854,10 @@ describe("using it", () => {
     });
 
     it("loads nothing for a new coin list once the page is left", async () => {
-      const grownCoin = coinSavedUntil(NOW + MINUTE_MS);
-      let sendCoins = (_coins: Instrument[]) => {};
-      vi.mocked(listInstruments).mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            sendCoins = resolve;
-          }),
-      );
-      await wait(REFRESH_MS);
       vi.mocked(listCandles).mockClear();
 
       goToAddress("/home");
-      await act(async () => sendCoins([grownCoin]));
-      await wait(0);
+      await sendCoins([coinSavedUntil(NOW + MINUTE_MS)]);
 
       expect(listCandles).not.toHaveBeenCalled();
     });
@@ -806,15 +902,12 @@ describe("using it", () => {
   it("tries again on its own when loading new candles failed", async () => {
     await openPage("/chart");
     const grownCoin = coinSavedUntil(NOW + MINUTE_MS);
-    vi.mocked(listInstruments).mockImplementation(async () => [
-      { ...grownCoin },
-    ]);
     vi.mocked(listCandles).mockRejectedValue(apiError(500, "internal_error"));
-    await wait(REFRESH_MS);
+    await sendCoins([grownCoin]);
     expect(screen.getByText("Not updating.")).toBeTruthy();
 
     candlesAreSaved();
-    await wait(REFRESH_MS);
+    await sendCoins([grownCoin]);
 
     expect(screen.queryByText("Not updating.")).toBeNull();
   });
@@ -1096,11 +1189,24 @@ async function openPage(
   instruments?: Instrument[],
 ): Promise<void> {
   if (instruments) {
-    vi.mocked(listInstruments).mockImplementation(async () => instruments);
+    coinsAre(instruments);
   }
   goToAddress(address);
   reportedAddress = window.location.search;
   renderWithQueryClient(<ChartScreen />);
+  await wait(0);
+}
+
+/** What our server answers from now on, both ways. */
+function coinsAre(instruments: Instrument[]): void {
+  backend.coins = instruments;
+  vi.mocked(listInstruments).mockImplementation(async () => instruments);
+}
+
+/** Our server tells the open page about a change. */
+async function sendCoins(instruments: Instrument[]): Promise<void> {
+  coinsAre(instruments);
+  act(() => backend.socket.sendCoins(instruments));
   await wait(0);
 }
 

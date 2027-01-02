@@ -1,9 +1,12 @@
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
+from typing import Final
 
 from app.core.time import UtcDateTime
 from app.instruments.models import LoadProblem, Market
+
+COINS_CHANGED_CHANNEL: Final = "coins_changed"
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -39,6 +42,19 @@ class InstrumentSummary:
     def is_trading(self) -> bool:
         """What the worker last saw at Binance."""
         return self.load_problem is not LoadProblem.NOT_TRADING
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class LiveMinute:
+    """A minute that can still change. It isn't a `MinuteCandle`, so ty refuses to save one."""
+
+    open_time: UtcDateTime
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume: Decimal
+    trade_count: int
 
 
 class WatchStatus(StrEnum):

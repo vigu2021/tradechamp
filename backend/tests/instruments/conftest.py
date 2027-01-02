@@ -14,8 +14,9 @@ from app.instruments.dependencies import get_binance_clients
 from app.instruments.models import Market
 from app.users.models import Role
 from app.users.service import create_user
-from tests.instruments.fake_clock import FakeClock
+from tests.instruments.fake_binance_stream import FakeBinanceStream, run_fake_binance_stream
 from tests.support.fake_binance import RECORDED_ANSWERS, FakeBinance
+from tests.support.fake_clock import FakeClock
 from tests.support.helpers import FAKE_EMAIL, FAKE_PASSWORD, ORIGIN_HEADERS
 
 
@@ -37,6 +38,14 @@ def fake_binance() -> FakeBinance:
     """
     recorded_rows = json.loads((RECORDED_ANSWERS / "btcusdt_spot_around_a_gap.json").read_text())
     return FakeBinance(rows=recorded_rows, now=to_utc(datetime(2023, 3, 24, 14, 21, tzinfo=UTC)))
+
+
+@pytest.fixture
+async def fake_stream(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[FakeBinanceStream]:
+    """Everything that opens Binance's websocket gets this one."""
+    async with run_fake_binance_stream() as running_stream:
+        monkeypatch.setattr("app.instruments.binance.stream.STREAM_URLS", {Market.PERP: running_stream.url})
+        yield running_stream
 
 
 @pytest.fixture

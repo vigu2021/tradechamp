@@ -7,14 +7,6 @@ const COIN = "BTC/USDT";
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
-const TIMEFRAME_LENGTHS_MS: Record<string, number> = {
-  "1m": MINUTE_MS,
-  "5m": 5 * MINUTE_MS,
-  "15m": 15 * MINUTE_MS,
-  "1h": 60 * MINUTE_MS,
-  "4h": 240 * MINUTE_MS,
-  "1d": DAY_MS,
-};
 const NETWORK_DELAY_MS = 300;
 /** More than two requests of 1000 candles, so the chart has to load more on the way. */
 const MINUTES_TO_DRAG_BACK = 2500;
@@ -33,7 +25,7 @@ for (const { device, screen } of [
   test.describe(() => {
     test.use(screen);
     test(`reading a coin's history on ${device}`, async ({ page }) => {
-      const binance = await pretendBinance(page);
+      const prices = await addLivePrices(page);
       await page.route("**/api/chart/**", async (route) => {
         await new Promise((resolve) => setTimeout(resolve, NETWORK_DELAY_MS));
         await route.continue();
@@ -44,13 +36,23 @@ for (const { device, screen } of [
       await expect(page.getByRole("button", { name: COIN })).toBeVisible();
 
       await test.step("the price moves live, and says so when it can't", async () => {
-        await expect.poll(() => binance.sendPrice("50000.5")).toBe(true);
+        // On the chart, the pointer would pick an older candle to describe.
+        await page.mouse.move(0, 0);
+        await expect.poll(() => prices.send("50000.5")).toBe(true);
         await expect(page).toHaveTitle(/^50,000\.5/);
+        await expect(chartOf(page)).toHaveAccessibleDescription(
+          /close 50,000\.5/,
+        );
 
-        await binance.goDown();
+        await prices.goDown();
 
         await expect(page.getByText("Not live.")).toBeVisible();
-        binance.comeBack();
+        prices.comeBack();
+        await expect.poll(() => prices.send("50001.5")).toBe(true);
+        await expect(page).toHaveTitle(/^50,001\.5/);
+        await expect(chartOf(page)).toHaveAccessibleDescription(
+          /close 50,001\.5/,
+        );
         await expect(page.getByText("Not live.")).toBeHidden();
       });
 
@@ -122,60 +124,84 @@ for (const { device, screen } of [
   });
 }
 
-/** So the tests never depend on the real one. Its price stays the one last sent. */
-async function pretendBinance(page: Page) {
-  let isDown = false;
-  let tradeCount = 1;
-  let connection: { socket: WebSocketRoute; candleStart: () => number } | null =
-    null;
+test("logging out in another tab ends an open chart", async ({
+  page,
+  context,
+}) => {
+  test.slow();
+  const firstMessage = page
+    .waitForEvent("websocket", (socket) => socket.url().endsWith("/chart/live"))
+    .then((socket) => socket.waitForEvent("framereceived"));
+  await logIn(page);
+  await page.getByRole("link", { name: "Open chart" }).click();
+  expect((await firstMessage).payload).toContain("coin_list_updated");
+  await expect(chartOf(page)).toHaveAccessibleDescription(/close/);
+  const otherTab = await context.newPage();
+  await otherTab.goto("/home");
 
-  await page.route("https://fapi.binance.com/**", (route) => {
-    const { searchParams } = new URL(route.request().url());
-    const openTime = Number(searchParams.get("startTime"));
-    const prices = ["1000", "1000", "1000", "1000"];
-    return route.fulfill({
-      json: [[openTime, ...prices, "1", openTime + 1, "1", 1]],
-      headers: { "access-control-allow-origin": "*" },
-    });
-  });
-  await page.routeWebSocket(/fstream\.binance\.com/, async (socket) => {
+  await otherTab.getByRole("button", { name: "Log out" }).click();
+
+  // The server looks once a minute whether the login still holds.
+  await expect(page).toHaveURL(/\/login/, { timeout: 75_000 });
+});
+
+/**
+ * The websocket is the real one. No price feed runs in these tests, so they add the prices, and leave out that our
+ * server has none.
+ */
+async function addLivePrices(page: Page) {
+  let isDown = false;
+  let socket: WebSocketRoute | null = null;
+  let followedId: number | null = null;
+
+  await page.routeWebSocket(/\/api\/chart\/live$/, async (browserSide) => {
     if (isDown) {
-      await socket.close();
+      await browserSide.close();
       return;
     }
-    const timeframe = socket.url().split("_").at(-1) ?? "";
-    const lengthMs = TIMEFRAME_LENGTHS_MS[timeframe] ?? MINUTE_MS;
-    const candleStart = () => Date.now() - (Date.now() % lengthMs);
-    connection = { socket, candleStart };
-    socket.onMessage((message) => {
-      const { id } = JSON.parse(String(message));
-      socket.send(JSON.stringify({ result: [], id }));
+    const serverSide = browserSide.connectToServer();
+    socket = browserSide;
+    browserSide.onMessage((message) => {
+      followedId = JSON.parse(String(message)).instrument_id;
+      serverSide.send(message);
+    });
+    serverSide.onMessage((message) => {
+      if (JSON.parse(String(message)).type !== "price_feed_stopped") {
+        browserSide.send(message);
+      }
     });
   });
 
   return {
-    /** False while the chart isn't connected. */
-    sendPrice(price: string): boolean {
-      if (!connection) {
+    /** False while the chart follows no coin. */
+    send(price: string): boolean {
+      if (!socket || followedId === null) {
         return false;
       }
-      tradeCount += 1;
-      const candle = {
-        t: connection.candleStart(),
-        o: price,
-        h: price,
-        l: price,
-        c: price,
-        v: "1",
-        n: tradeCount,
-      };
-      connection.socket.send(JSON.stringify({ E: Date.now(), k: candle }));
+      const now = Date.now();
+      const thisMinute = now - (now % MINUTE_MS);
+      const candles = Array.from({ length: 15 }, (_empty, index) => ({
+        open_time: new Date(thisMinute - (14 - index) * MINUTE_MS),
+        open: price,
+        high: price,
+        low: price,
+        close: price,
+        volume: "1",
+      }));
+      socket.send(
+        JSON.stringify({
+          type: "price_updated",
+          instrument_id: followedId,
+          candles,
+        }),
+      );
       return true;
     },
     async goDown() {
       isDown = true;
-      await connection?.socket.close();
-      connection = null;
+      followedId = null;
+      await socket?.close();
+      socket = null;
     },
     comeBack() {
       isDown = false;

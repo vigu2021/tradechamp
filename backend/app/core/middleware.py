@@ -19,6 +19,8 @@ CORRELATION_ID_HEADER: Final = "X-Correlation-ID"
 TRACING_ID_PATTERN: Final = re.compile(r"[A-Za-z0-9-]{1,64}")
 SAFE_METHODS: Final = frozenset({"GET", "HEAD", "OPTIONS"})
 UNMATCHED_ROUTE: Final = "<unmatched>"
+# The second one is how a websocket is refused.
+RESPONSE_START_TYPES: Final = frozenset({"http.response.start", "websocket.http.response.start"})
 
 log = structlog.get_logger()
 
@@ -29,6 +31,7 @@ class TracingMiddleware:
     The IDs are bound to every log line of the request, stored in the request scope for error bodies,
     and added to the response headers. The access line logs the route template (`/users/{user_id}`), never
     the raw path, which could hold an email or a token. It wraps FastAPI from outside: see `wrap_with_tracing`.
+    A websocket gets its IDs too, but no access line.
 
     FastAPI re-raises an unexpected exception after answering it with a 500; that exception was already
     logged by the error handler, so it is not raised again here. Any other exception is re-raised for
@@ -39,7 +42,7 @@ class TracingMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
+        if scope["type"] not in {"http", "websocket"}:
             await self.app(scope, receive, send)
             return
         tracing_ids = _tracing_ids_for(Headers(scope=scope))
@@ -53,21 +56,22 @@ class TracingMiddleware:
             if response_tracker.status != HTTPStatus.INTERNAL_SERVER_ERROR:
                 raise
         finally:
-            log.info(
-                "request",
-                method=scope["method"],
-                route=getattr(scope.get("route"), "path", UNMATCHED_ROUTE),
-                status=response_tracker.status,
-                duration_ms=round((time.perf_counter() - started_at) * 1000, 1),
-            )
+            if scope["type"] == "http":
+                log.info(
+                    "request",
+                    method=scope["method"],
+                    route=getattr(scope.get("route"), "path", UNMATCHED_ROUTE),
+                    status=response_tracker.status,
+                    duration_ms=round((time.perf_counter() - started_at) * 1000, 1),
+                )
             structlog.contextvars.clear_contextvars()
 
 
 class OriginCheckMiddleware:
-    """Rejects state-changing requests unless their `Origin` header is exactly the web app's origin.
+    """Rejects state-changing requests and websockets unless their `Origin` header is exactly the web app's origin.
 
     This is the CSRF protection: a page on another site can't make the browser send such a request
-    with our cookie. Missing and `null` origins are rejected too.
+    with our cookie, or open a websocket and read what it sends. Missing and `null` origins are rejected too.
     """
 
     def __init__(self, app: ASGIApp, allowed_origin: str) -> None:
@@ -75,7 +79,8 @@ class OriginCheckMiddleware:
         self.allowed_origin = allowed_origin
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["method"] not in SAFE_METHODS and Headers(scope=scope).get("origin") != self.allowed_origin:
+        needs_origin = scope["type"] == "websocket" or (scope["type"] == "http" and scope["method"] not in SAFE_METHODS)
+        if needs_origin and Headers(scope=scope).get("origin") != self.allowed_origin:
             await error_response(scope, CoreError.ORIGIN_NOT_ALLOWED)(scope, receive, send)
             return
         await self.app(scope, receive, send)
@@ -90,7 +95,7 @@ class _ResponseTracker:
         self.status: int | None = None
 
     async def send(self, message: Message) -> None:
-        is_response_start = message["type"] == "http.response.start"
+        is_response_start = message["type"] in RESPONSE_START_TYPES
         if is_response_start:
             response_headers = MutableHeaders(scope=message)
             response_headers.append(REQUEST_ID_HEADER, self._tracing_ids.request_id)

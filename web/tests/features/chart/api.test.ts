@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { listCandles, listInstruments } from "@/features/chart/api";
+import {
+  listCandles,
+  listInstruments,
+  liveUrl,
+  readLiveMessage,
+} from "@/features/chart/api";
 import type { CandleResponse, InstrumentResponse } from "@/lib/api/generated";
 
 const { signal } = new AbortController();
@@ -81,4 +86,40 @@ it("listCandles asks for one coin's candles", async () => {
   expect(fetchMock.mock.calls[0]?.[0]).toBe(
     "/api/chart/instruments/7/candles?timeframe=1m&until=2026-12-01T00%3A01%3A00.000Z&count=1000",
   );
+});
+
+it("liveUrl is secure exactly when the page is", () => {
+  expect(liveUrl()).toBe("ws://localhost:3000/api/chart/live");
+
+  vi.stubGlobal("location", { href: "https://tradechamp.example/chart?a=b" });
+
+  expect(liveUrl()).toBe("wss://tradechamp.example/api/chart/live");
+});
+
+it("readLiveMessage ignores a type it doesn't know", () => {
+  expect(readLiveMessage('{"type":"alert_fired"}')).toBeNull();
+});
+
+it("readLiveMessage reads a coin's last minutes", () => {
+  const candles: CandleResponse[] = [
+    {
+      open_time: "2026-12-01T00:00:00Z",
+      open: "100",
+      high: "102",
+      low: "99.5",
+      close: "101.5",
+      volume: "3",
+    },
+  ];
+  const text = JSON.stringify({
+    type: "price_updated",
+    instrument_id: 7,
+    candles,
+  });
+
+  expect(readLiveMessage(text)).toMatchObject({
+    type: "price_updated",
+    instrumentId: 7,
+    minutes: [{ openTime: Date.parse("2026-12-01T00:00Z"), close: 101.5 }],
+  });
 });

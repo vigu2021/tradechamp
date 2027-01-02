@@ -1,4 +1,4 @@
-import { TIMEFRAME_RULES } from "@/features/chart/timeframes";
+import { MINUTE_MS, TIMEFRAME_RULES } from "@/features/chart/timeframes";
 import type { Candle } from "@/features/chart/types";
 import type { CandleResponse, Timeframe } from "@/lib/api/generated";
 
@@ -41,4 +41,15 @@ export function openTimes(
     { length: count },
     (_empty, index) => (first + index) * lengthMs,
   );
+}
+
+/** What our server sends of a coin's price: its last 15 minutes up to this one, which has this price. */
+export function lastMinutes(newestMinute: number, close: string): Candle[] {
+  const oldestMinute = newestMinute - 14 * MINUTE_MS;
+  return [
+    ...openTimes("1m", oldestMinute, newestMinute).map((openTime) =>
+      candle(openTime, "200"),
+    ),
+    candle(newestMinute, close),
+  ];
 }

@@ -6,6 +6,7 @@ import {
   type ChartView,
   EMPTY_SNAPSHOT,
 } from "@/features/chart/engine/candle-chart";
+import { LiveSocket } from "@/features/chart/engine/live/live-socket";
 import {
   MINUTE_MS,
   TIMEFRAME_RULES,
@@ -13,16 +14,20 @@ import {
 } from "@/features/chart/timeframes";
 import type { Candle, Instrument } from "@/features/chart/types";
 import { makeQueryClient } from "@/lib/query-client";
-import { candle, openTimes } from "@/tests/features/chart/builders";
 import {
-  candlesAnswer,
-  FakeBinance,
-} from "@/tests/features/chart/fake-binance";
+  candle,
+  lastMinutes,
+  openTimes,
+} from "@/tests/features/chart/builders";
+import { FakeBackend } from "@/tests/features/chart/fake-backend";
 import { FakeCanvas } from "@/tests/features/chart/fake-canvas";
 import { apiError } from "@/tests/support/api-error";
 import { instrument } from "@/tests/support/coins";
 
-vi.mock("@/features/chart/api");
+vi.mock("@/features/chart/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/chart/api")>()),
+  listCandles: vi.fn(),
+}));
 
 const HOUR = 60 * MINUTE_MS;
 const DAY = 24 * HOUR;
@@ -39,8 +44,8 @@ const AUGUST = Date.parse("2024-08-05T07:00Z");
 /** What the API has saved. Tests change it. */
 let saved: { newestOpenTime: number; missing: [number, number] };
 let requests: CandlesRequest[];
-let binance: FakeBinance;
-let tradeCount: number;
+let backend: FakeBackend;
+let liveSocket: LiveSocket;
 let canvas: FakeCanvas;
 let chart: CandleChart;
 
@@ -48,17 +53,22 @@ beforeEach(() => {
   vi.useFakeTimers();
   saved = { newestOpenTime: NEWEST, missing: [0, 0] };
   requests = [];
-  binance = new FakeBinance();
-  tradeCount = 1;
+  backend = new FakeBackend();
+  liveSocket = new LiveSocket({ onCoinList: () => {}, onRefused: () => {} });
   answerWith(async (request) => savedCandles(request));
-  chart = new CandleChart((events) => {
-    canvas = new FakeCanvas(events);
-    return canvas;
-  }, makeQueryClient());
+  chart = new CandleChart(
+    (events) => {
+      canvas = new FakeCanvas(events);
+      return canvas;
+    },
+    makeQueryClient(),
+    liveSocket,
+  );
 });
 
 afterEach(() => {
   chart.destroy();
+  liveSocket.close();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -822,32 +832,20 @@ describe("reading candles", () => {
 });
 
 describe("live candles", () => {
-  /** Half a minute after the newest saved one ended. */
-  const NOW = NEWEST + 1.5 * MINUTE_MS;
-
   beforeEach(() => {
-    vi.setSystemTime(NOW);
-    binance.isUp = true;
-    binance.answerCandles = async () => {
-      const { searchParams } = binance.requests.at(-1)?.url ?? new URL("x:");
-      const timeframe = searchParams.get("interval") as ChartView["timeframe"];
-      const start = Number(searchParams.get("startTime"));
-      return candlesAnswer(
-        openTimes(timeframe, start, NOW).map((time) => candle(time, "200")),
-      );
-    };
+    backend.minutes = lastMinutes(NEWEST + MINUTE_MS, "200");
   });
 
   it("connect only once the first saved candles are there", async () => {
     const answers = holdAnswers();
     void chart.show(viewOf());
     await settle();
-    expect(binance.sockets).toHaveLength(0);
+    expect(backend.followed).toEqual([]);
 
     answers.release("1h");
     await settle();
 
-    expect(binance.sockets).toHaveLength(1);
+    expect(backend.followed).toEqual([btc.id]);
     expect(chart.getSnapshot().liveStatus).toBe("live");
   });
 
@@ -856,13 +854,13 @@ describe("live candles", () => {
     void chart.show(viewOf());
     await vi.advanceTimersByTimeAsync(10_000);
     expect(chart.getSnapshot().status).toBe("failed");
-    expect(binance.sockets).toHaveLength(0);
+    expect(backend.followed).toEqual([]);
 
     answerWith(savedLater);
     await chart.tryAgain();
     await settle();
 
-    expect(binance.sockets).toHaveLength(1);
+    expect(backend.followed).toEqual([btc.id]);
   });
 
   it("don't connect for a coin that stopped trading before Try again", async () => {
@@ -876,54 +874,66 @@ describe("live candles", () => {
     await settle();
 
     expect(chart.getSnapshot().status).toBe("ready");
-    expect(binance.sockets).toHaveLength(0);
+    expect(backend.followed).toEqual([]);
   });
 
-  it("start from the newest saved minute on the chart, not the one in the coin list", async () => {
+  it("stay until a minute in the coin list is also loaded", async () => {
     await open({ timeframe: "1m" });
     answerWith(failing);
-    await refreshWith(NEWEST + 5 * MINUTE_MS);
 
-    binance.socket.drop();
-    await vi.advanceTimersByTimeAsync(1100);
+    await refreshWith(NEWEST + MINUTE_MS);
+    await tick(NEWEST + 2 * MINUTE_MS, "207");
 
-    const start = binance.requests.at(-1)?.url.searchParams.get("startTime");
-    expect(start).toBe(String(NEWEST));
+    expect(chart.getSnapshot().isUpdatingFailed).toBe(true);
+    expect(closeAt(NEWEST + MINUTE_MS)).toBe(200);
+    expect(closeAt(NEWEST + 2 * MINUTE_MS)).toBe(207);
+
+    answerWith(savedLater);
+    await refreshWith(NEWEST + MINUTE_MS);
+
+    expect(closeAt(NEWEST + MINUTE_MS)).toBe(101.5);
+    expect(closeAt(NEWEST + 2 * MINUTE_MS)).toBe(207);
   });
 
   it.each(
     TIMEFRAMES,
   )("move the newest candle and start the next one, %s", async (timeframe) => {
-    const { lengthMs } = TIMEFRAME_RULES[timeframe];
-    const newest = startOfCandle(NOW, timeframe);
-    await open({ timeframe });
+    const midnight = Date.parse("2026-12-29T00:00Z");
+    const newest = midnight - TIMEFRAME_RULES[timeframe].lengthMs;
+    saved.newestOpenTime = midnight - 3 * MINUTE_MS;
+    backend.minutes = lastMinutes(midnight - MINUTE_MS, "200");
+    const instrument = btcSavedUntil(saved.newestOpenTime);
+    await open({ instrument, timeframe });
     expect(closeAt(newest)).toBe(200);
     expect(isUnbroken()).toBe(true);
 
-    await tick(newest, "205.5");
+    await tick(midnight - MINUTE_MS, "205.5");
     expect(closeAt(newest)).toBe(205.5);
     expect(chart.getSnapshot()).toMatchObject({
       candleToRead: { openTime: newest, close: 205.5 },
       livePrice: { price: "205.5", isLive: true },
     });
 
-    await tick(newest + lengthMs, "206");
+    backend.socket.sendMinutes(btc.id, [
+      ...lastMinutes(midnight - MINUTE_MS, "205.5"),
+      candle(midnight, "206"),
+    ]);
+    await settle();
 
     expect(closeAt(newest)).toBe(205.5);
-    expect(canvas.edges.right).toBe(newest + lengthMs);
+    expect(closeAt(midnight)).toBe(206);
+    expect(canvas.edges.right).toBe(midnight);
     expect(isUnbroken()).toBe(true);
   });
 
   it("show a candle as finished before our server saved it, also after a switch", async () => {
     // The 5-minute candle of 06:15 ended, and our server has it up to 06:17.
-    vi.setSystemTime(Date.parse("2026-12-28T06:20:10Z"));
     const finished = Date.parse("2026-12-28T06:15Z");
+    backend.minutes = [
+      ...lastMinutes(finished + 4 * MINUTE_MS, "300"),
+      candle(finished + 5 * MINUTE_MS, "301"),
+    ];
     await open({ timeframe: "15m" });
-    binance.answerCandles = async () =>
-      candlesAnswer([
-        candle(finished, "300"),
-        candle(finished + 5 * MINUTE_MS, "301"),
-      ]);
 
     await open({ timeframe: "5m" });
 
@@ -973,12 +983,7 @@ describe("live candles", () => {
   it("stay when a new block starts while the newest is just off screen", async () => {
     const blockStart = Math.ceil(NEWEST / BLOCK_MS) * BLOCK_MS;
     saved.newestOpenTime = blockStart - MINUTE_MS;
-    vi.setSystemTime(blockStart + MINUTE_MS);
-    binance.answerCandles = async () =>
-      candlesAnswer([
-        candle(blockStart - MINUTE_MS),
-        candle(blockStart, "200"),
-      ]);
+    backend.minutes = lastMinutes(blockStart, "200");
     await open({
       instrument: btcSavedUntil(blockStart - MINUTE_MS),
       timeframe: "1m",
@@ -1006,7 +1011,7 @@ describe("live candles", () => {
 
     expect(closeAt(NEWEST + MINUTE_MS)).toBe(209);
     expect(isUnbroken()).toBe(true);
-    expect(binance.sockets).toHaveLength(1);
+    expect(backend.followed).toEqual([btc.id]);
   });
 
   describe("while the canvas is still moving, as in a hidden tab", () => {
@@ -1042,7 +1047,7 @@ describe("live candles", () => {
     });
 
     it("are forgotten when another coin is opened meanwhile", async () => {
-      binance.isUp = false;
+      backend.minutes = [];
       void chart.show(viewOf({ instrument: pepe, timeframe: "1m" }));
       await settle();
 
@@ -1055,7 +1060,7 @@ describe("live candles", () => {
 
   it("don't stay for another coin", async () => {
     await open({ timeframe: "1m" });
-    binance.isUp = false;
+    backend.minutes = [];
 
     await open({ instrument: pepe, timeframe: "1m" });
 
@@ -1079,44 +1084,63 @@ describe("live candles", () => {
     expect(canvas.changes).toContain("drop");
   });
 
-  it("belong to one coin and timeframe", async () => {
+  it("belong to one coin", async () => {
     await open();
-    const { socket } = binance;
     await open({ instrument: pepe, timeframe: "1m" });
-    expect(socket.isClosed).toBe(true);
 
-    socket.sendCandle(candle(hourOf(NOW), "999"), 9);
+    backend.socket.sendMinutes(btc.id, lastMinutes(NEWEST + MINUTE_MS, "999"));
     await settle();
 
     expect(chart.getSnapshot().livePrice).toMatchObject({
       instrumentId: pepe.id,
       price: "200",
     });
-    expect(binance.openSockets).toHaveLength(1);
+    expect(backend.followed).toEqual([btc.id, null, pepe.id]);
   });
 
-  it("keep the price live for 3 seconds after a switch of timeframe", async () => {
+  it("stop at once when another coin is opened, before its candles are there", async () => {
     await open();
-    binance.isUp = false;
+    holdAnswers();
+    void chart.show(viewOf({ instrument: pepe }));
+    await settle();
+    expect(backend.followed).toEqual([btc.id, null]);
+
+    backend.socket.drop();
+    await vi.advanceTimersByTimeAsync(1100);
+
+    expect(backend.openSockets).toHaveLength(1);
+    expect(backend.followed).toEqual([btc.id, null]);
+  });
+
+  it("stay live through a switch of timeframe", async () => {
+    await open();
+    const liveStatuses = new Set<string>();
+    chart.subscribe(() => {
+      const { liveStatus, livePrice } = chart.getSnapshot();
+      liveStatuses.add(`${liveStatus}, ${livePrice?.isLive}`);
+    });
 
     await open({ timeframe: "5m" });
-    expect(chart.getSnapshot().livePrice?.isLive).toBe(true);
-    await vi.advanceTimersByTimeAsync(3000);
+    await tick(NEWEST + MINUTE_MS, "202");
 
-    expect(chart.getSnapshot().livePrice?.isLive).toBe(false);
-    expect(chart.getSnapshot().liveStatus).toBe("lost");
+    expect([...liveStatuses]).toEqual(["live, true"]);
+    expect(closeAt(startOfCandle(NEWEST, "5m"))).toBe(202);
+    expect(backend.followed).toEqual([btc.id]);
   });
 
   it("get 3 seconds to connect for another coin, also after a lost connection", async () => {
     await open();
-    binance.isUp = false;
-    binance.socket.drop();
+    backend.isUp = false;
+    backend.socket.drop();
     await vi.advanceTimersByTimeAsync(10_000);
+    expect(chart.getSnapshot().liveStatus).toBe("lost");
 
     await open({ instrument: pepe });
     await vi.advanceTimersByTimeAsync(2900);
-
     expect(chart.getSnapshot().liveStatus).toBe("connecting");
+
+    await vi.advanceTimersByTimeAsync(200);
+    expect(chart.getSnapshot().liveStatus).toBe("lost");
   });
 
   it("leave with the last coin's candle and decimals, all at once", async () => {
@@ -1135,7 +1159,7 @@ describe("live candles", () => {
 
   it("never show the last coin's price", async () => {
     await open();
-    binance.isUp = false;
+    backend.minutes = [];
 
     await open({ instrument: pepe });
 
@@ -1145,15 +1169,15 @@ describe("live candles", () => {
   it("stop for a coin that stopped trading, and start again when it is back", async () => {
     const coin = { ...btc, isTrading: false };
     await open();
-    await tick(hourOf(NOW), "208");
+    await tick(NEWEST + MINUTE_MS, "208");
 
     await chart.refresh(coin);
-    expect(binance.openSockets).toHaveLength(0);
+    expect(backend.followed).toEqual([btc.id, null]);
     expect(chart.getSnapshot()).toMatchObject({
       liveStatus: "off",
       livePrice: { isLive: false },
     });
-    expect(closeAt(hourOf(NOW))).toBe(208);
+    expect(closeAt(hourOf(NEWEST))).toBe(208);
 
     const history = {
       oldestOpenTime: OLDEST,
@@ -1162,7 +1186,7 @@ describe("live candles", () => {
     saved.newestOpenTime = history.newestOpenTime;
     await chart.refresh({ ...coin, history });
     await settle();
-    expect(closeAt(hourOf(NOW))).toBe(101.5);
+    expect(closeAt(hourOf(NEWEST))).toBe(101.5);
 
     await chart.refresh({ ...btc, history });
     await settle();
@@ -1171,8 +1195,8 @@ describe("live candles", () => {
 
   it("give way to newer saved ones while the connection is lost", async () => {
     await open({ timeframe: "1m" });
-    binance.isUp = false;
-    binance.socket.drop();
+    backend.isUp = false;
+    backend.socket.drop();
 
     await refreshWith(NEWEST + 5 * MINUTE_MS);
 
@@ -1237,10 +1261,9 @@ function btcSavedUntil(newestOpenTime: number): Instrument {
   return { ...btc, history: { oldestOpenTime: OLDEST, newestOpenTime } };
 }
 
-/** Binance sends a newer version of this candle. */
-async function tick(openTime: number, close: string): Promise<void> {
-  tradeCount += 1;
-  binance.socket.sendCandle(candle(openTime, close), tradeCount);
+/** Our server sends a newer version of this minute, with the 14 before it. */
+async function tick(minute: number, close: string): Promise<void> {
+  backend.socket.sendMinutes(btc.id, lastMinutes(minute, close));
   await settle();
 }
 

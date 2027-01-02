@@ -229,6 +229,19 @@ def test_log_level_also_applies_to_uvicorn_loggers(capsys: pytest.CaptureFixture
     assert "shown_error_line" in output
 
 
+@pytest.mark.parametrize("logger_name", ["uvicorn.error", "websockets.client"])
+def test_websocket_headers_are_not_logged(capsys: pytest.CaptureFixture[str], logger_name: str) -> None:
+    """Both log every header and message of a websocket, but only at DEBUG."""
+    configure_logging(LogFormat.JSON, "DEBUG")
+
+    logging.getLogger(logger_name).debug("< cookie: tradechamp_session=%s", FAKE_SESSION_TOKEN)
+    logging.getLogger(logger_name).info("shown_info_line")
+
+    output = capsys.readouterr().err
+    assert FAKE_SESSION_TOKEN not in output
+    assert "shown_info_line" in output
+
+
 async def test_urls_we_request_are_not_logged(capsys: pytest.CaptureFixture[str]) -> None:
     configure_logging(LogFormat.TEXT, "DEBUG")
     transport = httpx2.MockTransport(lambda _request: httpx2.Response(200))

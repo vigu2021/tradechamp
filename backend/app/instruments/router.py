@@ -49,13 +49,16 @@ async def list_available_pairs(binance_clients: BinanceClientsForRequest) -> lis
     "", status_code=status.HTTP_204_NO_CONTENT, responses=documented_errors(InstrumentError.SYMBOL_NOT_TRADING, CoreError.VALIDATION_ERROR)
 )
 async def add_to_watchlist(
-    add_request: AddToWatchlistRequest, database_session: DatabaseSession, binance_clients: BinanceClientsForRequest
+    add_request: AddToWatchlistRequest,
+    database_session: DatabaseSession,
+    valkey_client: ValkeyClient,
+    binance_clients: BinanceClientsForRequest,
 ) -> None:
     """Follow an instrument. The worker starts loading its candles within a minute. Succeeds if we already follow it."""
-    await service.add_to_watchlist(database_session, binance_clients, symbol=add_request.symbol, market=add_request.market)
+    await service.add_to_watchlist(database_session, valkey_client, binance_clients, symbol=add_request.symbol, market=add_request.market)
 
 
 @router.delete("/{instrument_id}", status_code=status.HTTP_204_NO_CONTENT, responses=documented_errors(CoreError.VALIDATION_ERROR))
-async def remove_from_watchlist(instrument_id: InstrumentId, database_session: DatabaseSession) -> None:
+async def remove_from_watchlist(instrument_id: InstrumentId, database_session: DatabaseSession, valkey_client: ValkeyClient) -> None:
     """Stop following an instrument. Its candles stay. Succeeds if it is already gone."""
-    await service.remove_from_watchlist(database_session, instrument_id)
+    await service.remove_from_watchlist(database_session, valkey_client, instrument_id)

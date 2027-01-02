@@ -15,6 +15,7 @@ from pydantic import SecretStr
 from sqlalchemy import Enum, MetaData, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
+from starlette.requests import HTTPConnection
 
 CONNECT_TIMEOUT_SECONDS: Final = 5
 POOL_CHECKOUT_TIMEOUT_SECONDS: Final = 5
@@ -112,9 +113,9 @@ async def get_database_session(request: Request) -> AsyncIterator[AsyncSession]:
         yield database_session
 
 
-async def get_database_session_factory(request: Request) -> async_sessionmaker[AsyncSession]:
+async def get_database_session_factory(connection: HTTPConnection) -> async_sessionmaker[AsyncSession]:
     """The app's session factory, for code that needs a short session of its own, apart from the request's."""
-    return request.app.state.database_session_factory
+    return connection.app.state.database_session_factory
 
 
 def is_postgres_unavailable(exception: Exception) -> bool:

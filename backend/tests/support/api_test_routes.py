@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from typing import Annotated, Final
 
 import anyio
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
@@ -23,6 +23,7 @@ POOL_WAIT_SECONDS: Final = 0.05
 def add_test_routes(api: FastAPI) -> None:
     _add_error_routes(api)
     _add_store_routes(api)
+    _add_websocket_route(api)
 
 
 def _add_store_routes(api: FastAPI) -> None:
@@ -101,6 +102,15 @@ def _add_error_routes(api: FastAPI) -> None:
     @api.get("/_test/page")
     async def page(limit: Annotated[int, Query(le=100)]) -> dict[str, int]:
         return {"limit": limit}
+
+
+def _add_websocket_route(api: FastAPI) -> None:
+    @api.websocket("/_test/websocket")
+    async def say_hello(websocket: WebSocket) -> None:
+        """Needs no login."""
+        await websocket.accept()
+        await websocket.send_text("hello")
+        await websocket.receive()
 
 
 class _Credentials(BaseModel):

@@ -5,11 +5,12 @@ from typing import Annotated, Final
 import anyio
 import redis.exceptions
 import structlog
-from fastapi import Depends, Request
+from fastapi import Depends
 from pydantic import SecretStr
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
+from starlette.requests import HTTPConnection
 
 VALKEY_TIMEOUT_SECONDS: Final = 2
 
@@ -42,9 +43,14 @@ async def valkey_is_reachable(valkey_client: Redis, *, timeout_seconds: float) -
     return True
 
 
-async def get_valkey_client(request: Request) -> Redis:
+def is_valkey_unavailable(exception: Exception) -> bool:
+    """Valkey couldn't be reached or didn't answer in time."""
+    return isinstance(exception, redis.exceptions.ConnectionError | redis.exceptions.TimeoutError)
+
+
+async def get_valkey_client(connection: HTTPConnection) -> Redis:
     """The app's one Valkey client, created when the server starts (see `main.py`)."""
-    return request.app.state.valkey_client
+    return connection.app.state.valkey_client
 
 
 ValkeyClient = Annotated[Redis, Depends(get_valkey_client)]

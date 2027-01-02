@@ -4,9 +4,10 @@ from enum import StrEnum
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from fastapi import Depends, Request
+from fastapi import Depends
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from starlette.requests import HTTPConnection
 
 
 class LogFormat(StrEnum):
@@ -41,9 +42,9 @@ def get_settings() -> Settings:
     return Settings()
 
 
-async def get_app_settings(request: Request) -> Settings:
+async def get_app_settings(connection: HTTPConnection) -> Settings:
     """The settings the app was built with (see `main.py`), so tests can run it with their own."""
-    return request.app.state.settings
+    return connection.app.state.settings
 
 
 AppSettings = Annotated[Settings, Depends(get_app_settings)]

@@ -1,6 +1,9 @@
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
+from types import TracebackType
+from typing import override
 
+import anyio
 import httpx2
 import pytest
 from alembic import command
@@ -9,6 +12,7 @@ from pydantic import SecretStr
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.core.channel_listener import ChannelListener
 from app.core.config import LogFormat, Settings
 from app.core.db import create_database_engine
 from app.core.logging import configure_logging
@@ -16,6 +20,7 @@ from app.core.valkey import create_valkey_client
 from app.instruments.models import Instrument, Market
 from app.main import build_api, wrap_with_tracing
 from tests.support.api_test_routes import add_test_routes
+from tests.support.channels import run_channel_listener
 from tests.support.helpers import (
     FAKE_EMAIL,
     FAKE_PASSWORD,
@@ -99,6 +104,37 @@ async def valkey_client(settings: Settings) -> AsyncIterator[Redis]:
         yield test_valkey_client
     finally:
         await test_valkey_client.aclose()
+
+
+@pytest.fixture
+def turn_taking_session_factory(database_connection: AsyncConnection) -> async_sessionmaker[AsyncSession]:
+    """For code that opens several sessions at once: a test's sessions share one connection, so each waits until the one
+    before it is closed."""
+    turn_lock = anyio.Lock()
+
+    class TurnTakingSession(AsyncSession):
+        @override
+        async def __aenter__(self) -> AsyncSession:
+            await turn_lock.acquire()
+            return await super().__aenter__()
+
+        @override
+        async def __aexit__(self, type_: type[BaseException] | None, value: BaseException | None, traceback: TracebackType | None) -> None:
+            try:
+                await super().__aexit__(type_, value, traceback)
+            finally:
+                turn_lock.release()
+
+    return async_sessionmaker(
+        bind=database_connection, class_=TurnTakingSession, join_transaction_mode="create_savepoint", expire_on_commit=False
+    )
+
+
+@pytest.fixture
+async def channel_listener(valkey_client: Redis) -> AsyncIterator[ChannelListener]:
+    """One of the test's own, already subscribed. The app of `client` runs another one."""
+    async with run_channel_listener(valkey_client) as listener:
+        yield listener
 
 
 @pytest.fixture

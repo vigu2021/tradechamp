@@ -5,12 +5,14 @@ from contextlib import asynccontextmanager
 from functools import partial
 from typing import Any, Final
 
+from anyio import create_task_group
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from starlette.types import ASGIApp
 
 from app.auth.router import router as auth_router
 from app.chart.router import router as chart_router
+from app.core.channel_listener import ChannelListener
 from app.core.config import Settings, get_settings
 from app.core.db import create_database_session_factory, open_database_engine
 from app.core.errors.codes import CoreError
@@ -45,10 +47,10 @@ def create_app() -> ASGIApp:
 def build_api(settings: Settings) -> FastAPI:
     """Create the FastAPI app with its stores, Origin check, error handlers and routers.
 
-    The Postgres engine and Valkey client are created when the server starts (opening no connection
-    until first used) and closed when it stops. Request bodies over `MAX_REQUEST_BODY_BYTES` are refused
-    (413) before they are parsed; a route that needs more sets its own limit. The schema documents the
-    answers any route can give (`API_WIDE_RESPONSES`).
+    The Postgres engine and Valkey client are created when the server starts (opening no connection until
+    first used) and closed when it stops, and the channel listener runs as long. Request bodies over
+    `MAX_REQUEST_BODY_BYTES` are refused (413) before they are parsed; a route that needs more sets its own
+    limit. The schema documents the answers any route can give (`API_WIDE_RESPONSES`).
     """
     api = FastAPI(
         title="Tradechamp",
@@ -82,7 +84,11 @@ async def _open_and_close_stores(api: FastAPI, *, settings: Settings) -> AsyncGe
         api.state.database_engine = database_engine
         api.state.database_session_factory = create_database_session_factory(database_engine)
         api.state.valkey_client = valkey_client
-        yield
+        api.state.channel_listener = ChannelListener(valkey_client)
+        async with create_task_group() as task_group:
+            task_group.start_soon(api.state.channel_listener.run)
+            yield
+            task_group.cancel_scope.cancel()
 
 
 def _operation_id(route: APIRoute) -> str:

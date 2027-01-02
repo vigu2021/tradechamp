@@ -3,6 +3,7 @@ import { useSearchParams } from "next/navigation";
 import {
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useEffectEvent,
   useRef,
@@ -20,6 +21,7 @@ import {
   EMPTY_SNAPSHOT,
 } from "@/features/chart/engine/candle-chart";
 import { ChartCanvas } from "@/features/chart/engine/canvas/chart-canvas";
+import { LiveSocketContext } from "@/features/chart/live-socket-context";
 import { type ChartActions, findShortcut } from "@/features/chart/shortcuts";
 import { MINUTE_MS } from "@/features/chart/timeframes";
 import type { Instrument } from "@/features/chart/types";
@@ -27,48 +29,47 @@ import { CHART_COINS_KEY } from "@/lib/coins";
 
 const subscribeToNothing = () => () => {};
 
-const INSTRUMENTS_REFRESH_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 
 /**
- * The coins, asked for again every minute: a newer `history` is how the chart knows that live candles were saved. Also
- * how it notices an added or removed coin, and that the login ended.
+ * The coins. Asked for once: after that, `LiveSocketProvider` puts every new list here. A newer `history` is how the
+ * chart knows that live candles were saved.
  */
 export function useInstruments() {
   return useQuery({
     queryKey: CHART_COINS_KEY,
     queryFn: ({ signal }) => listInstruments(signal),
-    // Without a list yet, asking again would swap the error message and its "Try again" for "Loading..." each time.
-    refetchInterval: ({ state }) =>
-      state.data ? INSTRUMENTS_REFRESH_MS : false,
+    refetchOnWindowFocus: false,
     // A new object each time, even if nothing changed: that is what lets the chart try again after a failed update.
     structuralSharing: false,
   });
 }
 
-/** A chart filling the container, or null before it is there. */
+/** A chart filling the container, or null before it and the page's websocket are there. */
 export function useCandleChart(
   containerRef: RefObject<HTMLElement | null>,
 ): CandleChart | null {
   const queryClient = useQueryClient();
+  const liveSocket = useContext(LiveSocketContext);
   const [chart, setChart] = useState<CandleChart | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) {
+    if (!container || !liveSocket) {
       return;
     }
 
     const newChart = new CandleChart(
       (events) => new ChartCanvas(container, events),
       queryClient,
+      liveSocket,
     );
     setChart(newChart);
     return () => {
       newChart.destroy();
       setChart(null);
     };
-  }, [containerRef, queryClient]);
+  }, [containerRef, queryClient, liveSocket]);
 
   return chart;
 }
@@ -133,13 +134,14 @@ export function useNewestPrice(
   const savedUntil = history.newestOpenTime + MINUTE_MS;
   // `price24hAgo` is a day before our newest saved candle. If that one is old, it isn't 24 hours ago any more.
   const isSavedPriceRecent = Date.now() - savedUntil <= HOUR_MS;
+  const coinLivePrice = livePrice?.instrumentId === id ? livePrice : null;
   const isLivePriceNewest =
-    livePrice?.instrumentId === id &&
-    (livePrice.isLive || livePrice.knownUntil > savedUntil);
+    coinLivePrice !== null && coinLivePrice.minute > history.newestOpenTime;
   return {
-    price: isLivePriceNewest ? livePrice.price : lastPrice,
+    price: isLivePriceNewest ? coinLivePrice.price : lastPrice,
     price24hAgo: isSavedPriceRecent ? price24hAgo : null,
-    isLive: isLivePriceNewest && livePrice.isLive,
+    // Also for a quiet coin, whose newest minute is already saved.
+    isLive: coinLivePrice?.isLive ?? false,
   };
 }
 

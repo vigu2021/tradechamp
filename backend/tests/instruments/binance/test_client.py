@@ -14,8 +14,8 @@ from app.instruments.binance.client import BinanceClient
 from app.instruments.errors import InstrumentError
 from app.instruments.models import Market
 from app.instruments.types import TradingPair
-from tests.instruments.fake_clock import FakeClock
 from tests.support.fake_binance import FakeBinance, milliseconds
+from tests.support.fake_clock import FakeClock
 
 pytestmark = pytest.mark.anyio
 
@@ -283,3 +283,12 @@ async def test_an_answer_that_makes_no_sense_stops_at_once_and_is_logged(
 async def _send_one_request(binance_client: BinanceClient) -> None:
     """Any call does: they all wait and fail in the same way."""
     await binance_client.fetch_last_finished_open_time()
+
+
+async def test_the_recent_minutes_include_the_unfinished_one(binance_client: BinanceClient, fake_binance: FakeBinance) -> None:
+    fake_binance.now = to_utc(datetime(2023, 3, 24, 14, 19, 30, tzinfo=UTC))
+
+    minutes = await binance_client.fetch_recent_minutes("BTCUSDT", 2)
+
+    assert [minute.open_time.minute for minute in minutes] == [18, 19]
+    assert minutes[-1].trade_count == fake_binance.rows[-1][8]

@@ -20,7 +20,7 @@ from app.core.time import UNIX_EPOCH, UtcDateTime
 from app.instruments.binance.answers import CandlePage, CandleRow, Clock, Refusal, SymbolList
 from app.instruments.errors import InstrumentError
 from app.instruments.models import Market
-from app.instruments.types import TradingPair
+from app.instruments.types import LiveMinute, TradingPair
 
 BASE_URLS: Final[dict[Market, str]] = {Market.PERP: "https://fapi.binance.com/fapi/v1"}
 MAX_CANDLES_PER_PAGE: Final = 1000
@@ -86,7 +86,7 @@ class BinanceClient:
         response = await self._get("time", {})
         clock = _read_answer(response, Clock)
 
-        newest_possible_open_time = _from_milliseconds(clock.server_time_milliseconds) - SETTLING_TIME - MINUTE_LENGTH
+        newest_possible_open_time = from_milliseconds(clock.server_time_milliseconds) - SETTLING_TIME - MINUTE_LENGTH
         return newest_possible_open_time.replace(second=0, microsecond=0)
 
     async def fetch_candles(self, symbol: str, *, start: UtcDateTime, end: UtcDateTime) -> list[MinuteCandle]:
@@ -109,6 +109,12 @@ class BinanceClient:
 
         return candles
 
+    async def fetch_recent_minutes(self, symbol: str, count: int) -> list[LiveMinute]:
+        """The newest minutes, the unfinished one included. A new coin can have fewer."""
+        response = await self._get("klines", {"symbol": symbol, "interval": "1m", "limit": count})
+        candle_page = _read_answer(response, CandlePage)
+        return [_to_live_minute(row) for row in candle_page.root]
+
     async def _get(self, endpoint: str, query: Mapping[str, str | int]) -> httpx2.Response:
         """Returns any answer except one that tells us to slow down, so it can be a refusal."""
         await self._wait_for_turn()
@@ -120,10 +126,10 @@ class BinanceClient:
             raise AppError(InstrumentError.EXCHANGE_UNAVAILABLE) from error
 
         if response.status_code in SLOW_DOWN_STATUSES:
-            requested_wait_seconds = _requested_wait_seconds(response)
-            log.warning("binance_slow_down", market=self._market, http_status=response.status_code, wait_seconds=requested_wait_seconds)
-            self._pause_requests(requested_wait_seconds)
-            raise AppError(InstrumentError.EXCHANGE_UNAVAILABLE, retry_after_seconds=requested_wait_seconds)
+            wait_seconds = requested_wait_seconds(response.headers.get("Retry-After"))
+            log.warning("binance_slow_down", market=self._market, http_status=response.status_code, wait_seconds=wait_seconds)
+            self._pause_requests(wait_seconds)
+            raise AppError(InstrumentError.EXCHANGE_UNAVAILABLE, retry_after_seconds=wait_seconds)
 
         return response
 
@@ -145,9 +151,13 @@ class BinanceClient:
         self._next_request_time = max(self._next_request_time, current_time() + wait_seconds)
 
 
-def _requested_wait_seconds(response: httpx2.Response) -> int:
-    retry_after = response.headers.get("Retry-After", "")
-    return int(retry_after) if retry_after.isdecimal() else DEFAULT_SLOW_DOWN_WAIT_SECONDS
+def requested_wait_seconds(retry_after: str | None) -> int:
+    """From the `Retry-After` header of an answer that tells us to slow down."""
+    return int(retry_after) if retry_after is not None and retry_after.isdecimal() else DEFAULT_SLOW_DOWN_WAIT_SECONDS
+
+
+def from_milliseconds(milliseconds: int) -> UtcDateTime:
+    return UNIX_EPOCH + timedelta(milliseconds=milliseconds)
 
 
 def _read_answer[Answer: BaseModel](response: httpx2.Response, answer_model: type[Answer]) -> Answer:
@@ -173,7 +183,7 @@ def _refusal_code(response: httpx2.Response) -> int | None:
 
 def _to_minute_candle(row: CandleRow) -> MinuteCandle:
     return MinuteCandle(
-        open_time=_from_milliseconds(row.open_time_milliseconds),
+        open_time=from_milliseconds(row.open_time_milliseconds),
         open=Decimal(row.open),
         high=Decimal(row.high),
         low=Decimal(row.low),
@@ -182,9 +192,17 @@ def _to_minute_candle(row: CandleRow) -> MinuteCandle:
     )
 
 
+def _to_live_minute(row: CandleRow) -> LiveMinute:
+    return LiveMinute(
+        open_time=from_milliseconds(row.open_time_milliseconds),
+        open=Decimal(row.open),
+        high=Decimal(row.high),
+        low=Decimal(row.low),
+        close=Decimal(row.close),
+        volume=Decimal(row.volume),
+        trade_count=row.trade_count,
+    )
+
+
 def _to_milliseconds(moment: UtcDateTime) -> int:
     return (moment - UNIX_EPOCH) // timedelta(milliseconds=1)
-
-
-def _from_milliseconds(milliseconds: int) -> UtcDateTime:
-    return UNIX_EPOCH + timedelta(milliseconds=milliseconds)

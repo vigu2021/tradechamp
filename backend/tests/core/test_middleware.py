@@ -5,10 +5,13 @@ from typing import Final
 import anyio
 import httpx2
 import pytest
+from fastapi import FastAPI
 
 from app.core.config import LogFormat
 from app.core.logging import configure_logging
+from app.main import wrap_with_tracing
 from tests.support.helpers import FAKE_EMAIL, FAKE_PASSWORD, ORIGIN_HEADERS, WEB_ORIGIN, assert_error
+from tests.support.websocket_client import open_websocket
 
 pytestmark = pytest.mark.anyio
 
@@ -81,6 +84,19 @@ async def test_post_from_other_origins_is_rejected(client: httpx2.AsyncClient, o
     response = await client.post("/_test/echo", json=VALID_CREDENTIALS, headers=origin_headers)
 
     assert_error(response, 403, "origin_not_allowed")
+
+
+@pytest.mark.parametrize("origin_headers", [{}, {"Origin": "null"}, {"Origin": "https://evil.example"}], ids=["missing", "null", "foreign"])
+async def test_a_websocket_from_another_origin_is_refused_like_any_request(api: FastAPI, origin_headers: dict[str, str]) -> None:
+    async with open_websocket(wrap_with_tracing(api), "/_test/websocket", headers=origin_headers) as connection:
+        assert connection.refusal is not None
+        assert_error(connection.refusal, 403, "origin_not_allowed")
+
+
+async def test_a_websocket_from_the_web_origin_opens(api: FastAPI) -> None:
+    async with open_websocket(wrap_with_tracing(api), "/_test/websocket") as connection:
+        assert connection.refusal is None
+        assert await connection.receive_text() == "hello"
 
 
 @pytest.mark.parametrize("method", ["PUT", "PATCH", "DELETE"])

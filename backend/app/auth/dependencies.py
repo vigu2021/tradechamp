@@ -6,6 +6,8 @@ from typing import Annotated, Final
 
 import structlog
 from fastapi import Depends, Request, Response
+from redis.asyncio import Redis
+from starlette.requests import HTTPConnection
 
 from app.auth.errors import AuthError
 from app.auth.service import Browser
@@ -14,7 +16,7 @@ from app.core.config import AppSettings, Settings
 from app.core.db import DatabaseSessionFactory
 from app.core.errors.codes import AppError
 from app.core.valkey import ValkeyClient
-from app.users.models import Role
+from app.users.models import Role, User
 from app.users.service import find_user_by_id
 
 SESSION_COOKIE_NAME: Final = "tradechamp_session"
@@ -48,16 +50,7 @@ async def get_current_user(
     Raises `AppError(AuthError.NOT_AUTHENTICATED)` when there is no valid session. If Valkey is down, its
     connection error propagates and becomes a 503: an outage is never treated as "logged out".
     """
-    if session_token is None:
-        raise AppError(AuthError.NOT_AUTHENTICATED)
-
-    user_id = await find_login_session_user_id(valkey_client, session_token)
-    if user_id is None:
-        raise AppError(AuthError.NOT_AUTHENTICATED)
-
-    # The session points at a user that no longer exists (deleted, or signup's commit failed).
-    async with database_session_factory() as lookup_session:
-        user = await find_user_by_id(lookup_session, user_id)
+    user = await _find_logged_in_user(database_session_factory, valkey_client, session_token)
     if user is None:
         raise AppError(AuthError.NOT_AUTHENTICATED)
 
@@ -66,14 +59,28 @@ async def get_current_user(
     return AuthenticatedUser(id=user.id, email=user.email, role=user.role)
 
 
+class LoginCheck:
+    """For a websocket: `get_current_user` checked the login when it opened, and this looks again while it stays open."""
+
+    def __init__(self, database_session_factory: DatabaseSessionFactory, valkey_client: ValkeyClient, session_token: SessionToken) -> None:
+        self._database_session_factory = database_session_factory
+        self._valkey_client = valkey_client
+        self._session_token = session_token
+
+    async def is_still_logged_in(self) -> bool:
+        """An outage raises, as in `get_current_user`: it is never treated as "logged out"."""
+        user = await _find_logged_in_user(self._database_session_factory, self._valkey_client, self._session_token)
+        return user is not None
+
+
 async def require_admin(current_user: CurrentUser) -> None:
     """Raises `AppError(AuthError.FORBIDDEN)` for a logged-in user who isn't an admin."""
     if current_user.role is not Role.ADMIN:
         raise AppError(AuthError.FORBIDDEN)
 
 
-async def get_session_token(request: Request, settings: AppSettings) -> str | None:
-    return request.cookies.get(session_cookie_name(settings))
+async def get_session_token(connection: HTTPConnection, settings: AppSettings) -> str | None:
+    return connection.cookies.get(session_cookie_name(settings))
 
 
 def session_cookie_name(settings: Settings) -> str:
@@ -109,8 +116,24 @@ class SessionCookieWriter:
 # What routes put in their signatures. Annotations are read lazily (Python 3.14), so these can sit below their use.
 SessionToken = Annotated[str | None, Depends(get_session_token)]
 CurrentUser = Annotated[AuthenticatedUser, Depends(get_current_user)]
+SessionLoginCheck = Annotated[LoginCheck, Depends()]
 SessionCookie = Annotated[SessionCookieWriter, Depends()]
 BrowserMakingRequest = Annotated[Browser, Depends(browser_from_request)]
+
+
+async def _find_logged_in_user(
+    database_session_factory: DatabaseSessionFactory, valkey_client: Redis, session_token: str | None
+) -> User | None:
+    if session_token is None:
+        return None
+
+    user_id = await find_login_session_user_id(valkey_client, session_token)
+    if user_id is None:
+        return None
+
+    # None if the session points at a user that no longer exists (deleted, or signup's commit failed).
+    async with database_session_factory() as lookup_session:
+        return await find_user_by_id(lookup_session, user_id)
 
 
 def _ip_or_unknown(client_host: str) -> str:
