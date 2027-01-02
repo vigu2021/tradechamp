@@ -182,6 +182,34 @@ test("Back after logging out shows nothing private", async ({ page }) => {
   await expect(page.getByText(EMAIL)).toBeHidden();
 });
 
+test("Back never reuses the redirect Next.js gives its own background requests", async ({
+  page,
+  context,
+  request,
+}) => {
+  await logIn(page);
+  await context.clearCookies();
+  // Next.js asks for the chart in the background, and that request is redirected to the login page.
+  await page.getByRole("link", { name: "Open chart" }).click();
+  await expectLoginPage(page);
+  await page.goto("/signup");
+
+  await page.goBack();
+
+  await expectLoginPage(page);
+  // Only that redirect is never kept: prefetches and pages still have the caching Next.js gives them.
+  const prefetch = await request.get("/login", {
+    headers: {
+      rsc: "1",
+      "next-router-prefetch": "1",
+      "next-router-segment-prefetch": "/_tree",
+    },
+  });
+  expect(prefetch.headers()["cache-control"]).not.toContain("no-store");
+  const loginPage = await request.get("/login");
+  expect(loginPage.headers()["cache-control"]).toContain("private");
+});
+
 async function logIn(page: Page) {
   await page.goto("/login");
   await submitForm(page, "Log in", EMAIL, PASSWORD);
