@@ -84,6 +84,8 @@ export class ChartCanvas {
   private outerWidth: number | null = null;
   private paneHeight: number | null = null;
   private isHeld = false;
+  /** Too few candles were loaded to fill the screen, and the ones after them aren't there yet. */
+  private hasGapOnRight = false;
 
   constructor(
     container: HTMLElement,
@@ -365,13 +367,17 @@ export class ChartCanvas {
     const { minCandleWidth } = TIMEFRAME_RULES[timeframe];
     const isNearlySmallest =
       this.candleWidth < minCandleWidth * NEARLY_SMALLEST;
+    const areAllOnScreen = range.to - range.from >= this.candles.length;
+    const isPastLastLoaded = range.to > this.candles.length;
+    // Older candles don't fill it, and closing the right end before newer ones do would pull the whole chart back.
+    this.hasGapOnRight =
+      areAllOnScreen || (this.hasGapOnRight && isPastLastLoaded);
+
     let isLeftClosed = true;
-    let isRightClosed = hasNewerCandles;
-    if (hasNewerCandles && isNearlySmallest) {
-      // Only the nearer end. With all candles on screen, closing one would make the other one nearer, without end.
-      const areAllOnScreen = range.to - range.from >= this.candles.length;
-      const isRightNearer = this.candles.length - range.to < range.from;
-      isRightClosed = isRightNearer && !areAllOnScreen;
+    let isRightClosed = hasNewerCandles && !this.hasGapOnRight;
+    if (isRightClosed && isNearlySmallest) {
+      // Only the nearer end.
+      isRightClosed = this.candles.length - range.to < range.from;
       isLeftClosed = !isRightClosed;
     }
 

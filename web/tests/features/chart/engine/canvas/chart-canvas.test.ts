@@ -87,14 +87,32 @@ describe("the ends of the loaded candles", () => {
     expect(canvas.visibleRange?.from).toBeCloseTo(-0.5);
   });
 
-  it("stop the chart at the newest one at the smallest candle width too", async () => {
-    await show({ from: 1499.5, to: 1999.5 });
+  it.each([
+    ["near it", 1499.5, 50],
+    ["with one big scroll from the middle", 599.5, 5000],
+  ])("stop the chart at the newest one at the smallest candle width too, %s", async (_place, from, candleCount) => {
+    await show({ from, to: from + 500 });
     expect(canvas.candleWidth).toBeCloseTo(2);
 
-    canvas.scrollBy(50);
+    canvas.scrollBy(candleCount);
     await nextFrames();
 
     expect(canvas.visibleRange?.to).toBeCloseTo(candles.length - 0.5);
+  });
+
+  it("stop the chart again once newer candles filled the empty part after them", async () => {
+    await show({ from: -0.5, to: 449.5 }, candles.slice(0, 300));
+    // The library only goes there once the right end is open.
+    canvas.moveTo({ from: -0.5, to: 449.5 });
+    await nextFrames();
+    expect(canvas.visibleRange?.to).toBeCloseTo(449.5);
+
+    canvas.addCandles(candles.slice(0, 1000));
+    await nextFrames();
+    canvas.scrollBy(5000);
+    await nextFrames();
+
+    expect(canvas.visibleRange?.to).toBeCloseTo(999.5);
   });
 });
 
