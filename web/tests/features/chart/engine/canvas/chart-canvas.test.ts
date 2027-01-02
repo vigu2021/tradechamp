@@ -90,6 +90,18 @@ describe("the smallest candle width", () => {
 
     expect(canvas.candleWidth).toBeCloseTo(2);
   });
+
+  it("is reached when all loaded candles fit on a wide screen, with newer candles not loaded", async () => {
+    await screen.resizeTo(2560);
+    await show({ from: 499.5, to: 820 }, candles.slice(0, 1000));
+
+    for (let i = 0; i < 40; i++) {
+      turnWheel(100);
+      await nextFrames();
+    }
+
+    expect(canvas.candleWidth).toBeCloseTo(2);
+  });
 });
 
 describe("another chart on the same canvas", () => {
