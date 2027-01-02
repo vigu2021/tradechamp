@@ -86,6 +86,16 @@ describe("the ends of the loaded candles", () => {
     await nextFrames();
     expect(canvas.visibleRange?.from).toBeCloseTo(-0.5);
   });
+
+  it("stop the chart at the newest one at the smallest candle width too", async () => {
+    await show({ from: 1499.5, to: 1999.5 });
+    expect(canvas.candleWidth).toBeCloseTo(2);
+
+    canvas.scrollBy(50);
+    await nextFrames();
+
+    expect(canvas.visibleRange?.to).toBeCloseTo(candles.length - 0.5);
+  });
 });
 
 describe("the smallest candle width", () => {

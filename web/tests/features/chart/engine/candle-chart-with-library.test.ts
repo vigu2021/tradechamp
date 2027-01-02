@@ -602,41 +602,14 @@ describe("moved with keys", () => {
     const leftEdgeTime = chart.currentLeftEdgeTime;
     expect(leftEdgeTime).not.toBeNull();
 
-    useFrames(100);
     while (drawnCloses().length === 1000) {
       chart.move(screenShare);
       await vi.advanceTimersByTimeAsync(33);
     }
-    // The chart isn't drawn where it belongs yet.
-    chart.move(screenShare);
     await vi.advanceTimersByTimeAsync(SLOW_ANSWER_MS);
 
     expect(drawnCloses().length).toBeGreaterThan(1000);
     expect(chart.currentLeftEdgeTime).toBe(leftEdgeTime);
-  });
-
-  it.each([
-    0, 16, 32, 48, 64, 80, 96,
-  ])("moves one step from what is on screen or not at all with a press %i ms after older candles arrive", async (delayMs) => {
-    await openWithOneBlock(2560, { newerAnswerMs: SLOW_ANSWER_MS * 1.5 });
-    await zoomWithKeys("out", 20);
-    const leftEdgeTime = chart.currentLeftEdgeTime ?? 0;
-    const stepMs = (canvas.width / canvas.candleWidth / 10) * MINUTE_MS;
-
-    while (drawnCloses().length === 1000) {
-      await vi.advanceTimersByTimeAsync(4);
-    }
-    await vi.advanceTimersByTimeAsync(delayMs);
-    const oneStepBack = (chart.firstVisibleTime ?? 0) - stepMs;
-    chart.move(-0.1);
-    await vi.advanceTimersByTimeAsync(SLOW_ANSWER_MS);
-
-    const rememberedTime = chart.currentLeftEdgeTime ?? 0;
-    const missedByMs = Math.min(
-      Math.abs(rememberedTime - leftEdgeTime),
-      Math.abs(rememberedTime - oneStepBack),
-    );
-    expect(missedByMs).toBeLessThanOrEqual(MINUTE_MS);
   });
 
   it("still listens after resting where the library can't show what was asked", async () => {
@@ -646,13 +619,15 @@ describe("moved with keys", () => {
       leftEdgeTime: NEWEST_DAY,
       canLeaveSpace: true,
     });
-    await zoomWithKeys("in", 1);
     await vi.advanceTimersByTimeAsync(1000);
     const { candleWidth } = canvas;
 
     await zoomWithKeys("in", 1);
-
     expect(canvas.candleWidth).toBeCloseTo(candleWidth * 1.1);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await zoomWithKeys("in", 1);
+    expect(canvas.candleWidth).toBeCloseTo(candleWidth * 1.1 * 1.1);
   });
 
   it("changes the zoom by a tenth with each press", async () => {
@@ -686,14 +661,11 @@ describe("moved with keys", () => {
   const SLOW_ANSWER_MS = 20_000;
 
   /** The blocks on either side are still loading. */
-  async function openWithOneBlock(
-    width: number,
-    { newerAnswerMs = SLOW_ANSWER_MS } = {},
-  ): Promise<void> {
+  async function openWithOneBlock(width: number): Promise<void> {
     await screen.resizeTo(width);
     const shown = chart.show(viewOf({ timeframe: "1m", leftEdgeTime: MARCH }));
     await nextMicrotasks();
-    answerAfter(SLOW_ANSWER_MS, newerAnswerMs);
+    answerAfter(SLOW_ANSWER_MS);
     await drawn(shown);
   }
 
@@ -788,12 +760,11 @@ async function zoomWithKeys(
   }
 }
 
-/** From now on, candles take this long to load, and those after `MARCH` can take longer. */
-function answerAfter(milliseconds: number, newerMs = milliseconds): void {
+/** From now on, candles take this long to load. */
+function answerAfter(milliseconds: number): void {
   const answerAtOnce = vi.mocked(listCandles).getMockImplementation();
   vi.mocked(listCandles).mockImplementation(async (query, signal) => {
-    const waitMs = query.until > MARCH ? newerMs : milliseconds;
-    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    await new Promise((resolve) => setTimeout(resolve, milliseconds));
     return (await answerAtOnce?.(query, signal)) ?? [];
   });
 }

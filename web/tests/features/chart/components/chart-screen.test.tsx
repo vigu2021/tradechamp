@@ -922,8 +922,8 @@ describe("keyboard shortcuts", () => {
     await goTo("2025-03-01");
     const range = visibleRange();
 
-    await press("ArrowLeft", { ctrlKey: true });
-    await press("ArrowLeft", { repeat: true });
+    expect(await press("ArrowLeft", { ctrlKey: true })).toBe(true);
+    expect(await press("ArrowLeft", { repeat: true })).toBe(true);
 
     expect(visibleRange()).toEqual(range);
   });

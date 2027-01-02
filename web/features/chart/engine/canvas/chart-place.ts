@@ -34,8 +34,6 @@ export class ChartPlace {
   private placement: Placement | null = null;
   /** The canvas was told to go to the placement and hasn't drawn it yet. */
   private isPlacing = false;
-  /** Other candles can have shifted the chart, and it isn't drawn with them yet. */
-  private isMaybeShifted = false;
   /** Since the chart last stood still. Every other change on screen came from the library or from new candles. */
   private isMovedByHand = false;
   private landing: Landing | null = null;
@@ -72,11 +70,6 @@ export class ChartPlace {
     );
   }
 
-  /** The chart can be about to leave where it is now, for where it belongs. The next time it is drawn ends that. */
-  get isOnItsWay(): boolean {
-    return !this.isMovedByHand && (this.isPlacing || this.isMaybeShifted);
-  }
-
   isNewestVisible({ to }: VisibleRange): boolean {
     return this.loaded.hasNewest && to >= this.loaded.candles.length - 1;
   }
@@ -107,7 +100,6 @@ export class ChartPlace {
     this.leftOffset = 0;
     this.placement = null;
     this.isPlacing = false;
-    this.isMaybeShifted = false;
   }
 
   /** Returns the range to send the canvas to. Nobody moved the chart, so the remembered time stays. */
@@ -133,7 +125,6 @@ export class ChartPlace {
   allowNewFits(): void {
     if (this.placement) {
       this.placement.fitsLeft = MAX_FITS;
-      this.isMaybeShifted = true;
     }
   }
 
@@ -145,7 +136,6 @@ export class ChartPlace {
   onView(): boolean {
     const wasPlacing = this.isPlacing;
     this.isPlacing = false;
-    this.isMaybeShifted = false;
     if (!this.loaded.isDrawn) {
       return false;
     }
