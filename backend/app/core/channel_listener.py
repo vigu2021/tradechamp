@@ -33,16 +33,18 @@ class ChannelListener:
         self._watches: set[ChannelWatch] = set()
         self._is_subscribed = False
         self._failed_tries = 0
+        self._lost_at: float | None = None
 
     async def run(self) -> None:
-        """Until it is cancelled. After a lost connection it subscribes again, for as long as it takes."""
+        """Until it is cancelled. Whatever goes wrong, it subscribes again, for as long as it takes."""
         while True:
             try:
                 await self._listen()
-            except (redis.exceptions.ConnectionError, redis.exceptions.TimeoutError) as error:
+            except Exception as error:
                 self._lose_watches()
                 # Only the first failure, or a long outage would fill the log.
-                if self._failed_tries == 0:
+                if self._lost_at is None:
+                    self._lost_at = anyio.current_time()
                     log.warning("channels_lost", exc_info=error)
 
             wait_seconds = RETRY_WAITS_SECONDS[min(self._failed_tries, len(RETRY_WAITS_SECONDS) - 1)]
@@ -76,8 +78,9 @@ class ChannelListener:
                     self._pass_on(message["channel"].removeprefix(channel_prefix), message["data"])
 
     def _start_watching(self) -> None:
-        if self._failed_tries > 0:
-            log.info("channels_found_again", failed_tries=self._failed_tries)
+        if self._lost_at is not None:
+            log.info("channels_found_again", lost_seconds=round(anyio.current_time() - self._lost_at))
+            self._lost_at = None
         self._failed_tries = 0
         self._is_subscribed = True
 

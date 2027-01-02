@@ -14,7 +14,7 @@ from app.instruments.binance.stream import MinuteStream, open_minute_stream
 from app.instruments.errors import InstrumentError
 from app.instruments.models import Market
 from app.instruments.types import LiveMinute
-from tests.support.fake_binance_stream import FakeBinanceStream, minute_message
+from tests.instruments.fake_binance_stream import FakeBinanceStream, minute_message
 
 pytestmark = pytest.mark.anyio
 
@@ -66,8 +66,8 @@ async def test_coins_are_added_and_removed_on_the_same_connection(fake_stream: F
 
     assert [(request["method"], request["params"]) for request in fake_stream.requests] == [
         ("SUBSCRIBE", ["btcusdt@kline_1m", "ethusdt@kline_1m"]),
-        ("SUBSCRIBE", ["solusdt@kline_1m"]),
         ("UNSUBSCRIBE", ["btcusdt@kline_1m"]),
+        ("SUBSCRIBE", ["solusdt@kline_1m"]),
     ]
     assert fake_stream.connection_count == 1
 

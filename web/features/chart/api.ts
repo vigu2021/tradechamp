@@ -64,7 +64,8 @@ export function liveUrl(): string {
   return url.href;
 }
 
-export function readLiveMessage(text: string): LiveMessage {
+/** Null for a type this page doesn't know: the server can be newer than an open page. */
+export function readLiveMessage(text: string): LiveMessage | null {
   const message: LiveMessageBody = JSON.parse(text);
   switch (message.type) {
     case "coin_list_updated":
@@ -82,6 +83,8 @@ export function readLiveMessage(text: string): LiveMessage {
       return { type: message.type, instrumentId: message.instrument_id };
     case "still_connected":
       return message;
+    default:
+      return null;
   }
 }
 

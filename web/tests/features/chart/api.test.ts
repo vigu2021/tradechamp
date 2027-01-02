@@ -96,6 +96,10 @@ it("liveUrl is secure exactly when the page is", () => {
   expect(liveUrl()).toBe("wss://tradechamp.example/api/chart/live");
 });
 
+it("readLiveMessage ignores a type it doesn't know", () => {
+  expect(readLiveMessage('{"type":"alert_fired"}')).toBeNull();
+});
+
 it("readLiveMessage reads a coin's last minutes", () => {
   const candles: CandleResponse[] = [
     {

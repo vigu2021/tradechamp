@@ -31,22 +31,6 @@ async def read_ready_instrument_candles(
     return await read_candles(database_session, instrument.id, timeframe=timeframe, until=until, max_count=max_count)
 
 
-@dataclass(kw_only=True)
-class _FollowedPrice:
-    """The coin whose prices the browser asked for."""
-
-    instrument_id: int
-    last_price_at: float
-    newest_message: str | None = None
-    # False for a coin that isn't in the list, or no longer trades.
-    can_have_prices: bool = False
-    is_stopped: bool = False
-
-    def stops_at(self) -> float:
-        """When to say that it stopped, if no price comes."""
-        return self.last_price_at + MAX_PRICE_SILENCE_SECONDS if self.can_have_prices else self.last_price_at
-
-
 class LiveChart:
     """What one open chart page should be told next."""
 
@@ -102,7 +86,7 @@ class LiveChart:
         return None
 
     async def _update_coin_list(self) -> CoinListUpdated:
-        # Before reading, so a change during the read leads to another list.
+        # Before reading, so `send_coin_list_again` during the read leads to another list.
         self._coin_list_due_at = None
         instruments = await self._read_coin_list()
         self._instruments = {instrument.id: instrument for instrument in instruments}
@@ -151,7 +135,27 @@ class LiveChart:
         followed_price = self._followed_price
         if followed_price is not None:
             instrument = self._instruments.get(followed_price.instrument_id)
-            followed_price.can_have_prices = instrument is not None and instrument.is_trading
             if instrument is not None and instrument.is_trading:
+                followed_price.can_have_prices = True
                 channels.add(live_price_channel(instrument))
+            else:
+                followed_price.can_have_prices = False
+                # One that came together with the new list.
+                followed_price.newest_message = None
         self._channel_watch.set_channels(frozenset(channels))
+
+
+@dataclass(kw_only=True)
+class _FollowedPrice:
+    """The coin whose prices the browser asked for."""
+
+    instrument_id: int
+    last_price_at: float
+    newest_message: str | None = None
+    # False for a coin that isn't in the list, or no longer trades.
+    can_have_prices: bool = False
+    is_stopped: bool = False
+
+    def stops_at(self) -> float:
+        """When to say that it stopped, if no price comes."""
+        return self.last_price_at + MAX_PRICE_SILENCE_SECONDS if self.can_have_prices else self.last_price_at

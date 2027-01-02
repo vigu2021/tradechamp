@@ -26,9 +26,9 @@ from app.instruments.jobs import PriceFeed
 from app.instruments.live_minutes import channel_name, read_message
 from app.instruments.models import Instrument, LoadProblem, Market
 from app.instruments.types import LiveMinute
+from tests.instruments.fake_binance_stream import FakeBinanceStream
 from tests.support.channels import hear
 from tests.support.fake_binance import FakeBinance
-from tests.support.fake_binance_stream import FakeBinanceStream
 from tests.support.instruments import add_usdt_instrument
 
 pytestmark = pytest.mark.anyio
@@ -103,6 +103,22 @@ async def test_nothing_goes_out_before_the_older_minutes_are_there(
     assert [minute.open_time for minute in minutes[-2:]] == [NEXT_OPEN_TIME - MINUTE_LENGTH, NEXT_OPEN_TIME]
 
 
+@pytest.mark.usefixtures("bitcoin")
+async def test_the_older_minutes_are_asked_for_only_once_the_coin_is_followed(
+    price_feed: PriceFeed, fake_binance: FakeBinance, fake_stream: FakeBinanceStream
+) -> None:
+    """A trade between the two would be lost."""
+    fake_stream.is_confirming = False
+
+    async with anyio.create_task_group() as task_group:
+        task_group.start_soon(price_feed.run)
+        await _wait_until(lambda: len(fake_stream.requests) == 1)
+        await anyio.sleep(SHORT_WAIT_SECONDS)
+        task_group.cancel_scope.cancel()
+
+    assert fake_binance.candle_requests() == []
+
+
 @pytest.mark.usefixtures("running_feed")
 async def test_every_change_goes_out(fake_stream: FakeBinanceStream, channel_watch: ChannelWatch) -> None:
     await hear(channel_watch)
@@ -154,6 +170,42 @@ async def test_a_connection_without_any_price_is_replaced(
     monkeypatch.setattr("app.instruments.jobs.MAX_FEED_SILENCE_SECONDS", 2 * A_MOMENT)
 
     await _wait_until(lambda: fake_stream.connection_count == 2)
+
+
+@pytest.mark.usefixtures("running_feed")
+async def test_silent_connections_send_nothing_until_a_price_arrives(
+    fake_stream: FakeBinanceStream, channel_watch: ChannelWatch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each one still gets the recent minutes, which would look like live prices."""
+    await hear(channel_watch)
+    monkeypatch.setattr("app.instruments.jobs.MAX_FEED_SILENCE_SECONDS", 2 * A_MOMENT)
+    await _wait_until(lambda: fake_stream.connection_count == 2)
+    await channel_watch.next_messages(max_wait_seconds=0)
+
+    assert await _hears_nothing(channel_watch)
+    assert fake_stream.connection_count > 2
+
+    monkeypatch.setattr("app.instruments.jobs.FEED_RETRY_WAITS_SECONDS", (0,))
+    with anyio.fail_after(5):
+        while await channel_watch.next_messages(max_wait_seconds=A_MOMENT) == {}:
+            await fake_stream.send_minute("BTCUSDT", NEXT_OPEN_TIME)
+
+
+async def test_a_coin_without_any_minute_goes_out_once_it_has_one(
+    fake_binance: FakeBinance, bitcoin: Instrument, price_feed: PriceFeed, fake_stream: FakeBinanceStream, channel_watch: ChannelWatch
+) -> None:
+    del bitcoin, fake_stream
+    later_rows = fake_binance.rows[:1]
+    fake_binance.rows = []
+
+    async with anyio.create_task_group() as task_group:
+        task_group.start_soon(price_feed.run)
+        await _wait_until(lambda: len(fake_binance.candle_requests()) > 1)
+        assert await _hears_nothing(channel_watch)
+
+        fake_binance.rows = later_rows
+        assert len(await _hear_minutes(channel_watch, BTC_CHANNEL)) == 1
+        task_group.cancel_scope.cancel()
 
 
 async def test_one_coin_whose_request_fails_does_not_stop_the_others(
@@ -299,8 +351,9 @@ async def test_without_valkey_it_keeps_its_connection_and_minutes(
     # It logs after sending, so wait for one more.
     await hear(channel_watch)
     assert fake_stream.connection_count == 1
-    events = [json.loads(log_line)["event"] for log_line in capsys.readouterr().err.splitlines()]
-    assert events == ["prices_not_sent", "prices_sent_again"]
+    log_entries = [json.loads(log_line) for log_line in capsys.readouterr().err.splitlines()]
+    assert [log_entry["event"] for log_entry in log_entries] == ["prices_not_sent", "prices_sent_again"]
+    assert log_entries[-1]["lost_seconds"] == 0
 
 
 async def test_it_waits_longer_after_every_failure_and_starts_over_once_it_works(

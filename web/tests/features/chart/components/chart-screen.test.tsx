@@ -426,6 +426,20 @@ describe("the live price", () => {
     expect(priceOnTop("50,700.25").className).toContain("text-soft");
   });
 
+  it.each([
+    { saved: "a newer minute", savedUntil: NOW + MINUTE_MS },
+    { saved: "the same minute", savedUntil: LIVE_MINUTE },
+  ])("gives way to $saved once that is saved, and stays live", async ({
+    savedUntil,
+  }) => {
+    await openPage("/chart");
+    await tick("50500.5");
+
+    await sendCoins([{ ...coinSavedUntil(savedUntil), lastPrice: "50700.25" }]);
+
+    expect(priceOnTop("50,700.25").className).not.toContain("text-soft");
+  });
+
   it("falls back to our server's once that corrected the candle", async () => {
     await openPage("/chart?coin=BTCUSDT&market=perp&timeframe=1m");
     await tick("209");

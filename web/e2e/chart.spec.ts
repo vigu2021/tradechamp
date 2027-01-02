@@ -38,6 +38,9 @@ for (const { device, screen } of [
       await test.step("the price moves live, and says so when it can't", async () => {
         await expect.poll(() => prices.send("50000.5")).toBe(true);
         await expect(page).toHaveTitle(/^50,000\.5/);
+        await expect(chartOf(page)).toHaveAccessibleDescription(
+          /close 50,000\.5/,
+        );
 
         await prices.goDown();
 
@@ -45,6 +48,9 @@ for (const { device, screen } of [
         prices.comeBack();
         await expect.poll(() => prices.send("50001.5")).toBe(true);
         await expect(page).toHaveTitle(/^50,001\.5/);
+        await expect(chartOf(page)).toHaveAccessibleDescription(
+          /close 50,001\.5/,
+        );
         await expect(page.getByText("Not live.")).toBeHidden();
       });
 
@@ -121,8 +127,12 @@ test("logging out in another tab ends an open chart", async ({
   context,
 }) => {
   test.slow();
+  const firstMessage = page
+    .waitForEvent("websocket", (socket) => socket.url().endsWith("/chart/live"))
+    .then((socket) => socket.waitForEvent("framereceived"));
   await logIn(page);
   await page.getByRole("link", { name: "Open chart" }).click();
+  expect((await firstMessage).payload).toContain("coin_list_updated");
   await expect(chartOf(page)).toHaveAccessibleDescription(/close/);
   const otherTab = await context.newPage();
   await otherTab.goto("/home");
@@ -166,7 +176,8 @@ async function addLivePrices(page: Page) {
       if (!socket || followedId === null) {
         return false;
       }
-      const thisMinute = Date.now() - (Date.now() % MINUTE_MS);
+      const now = Date.now();
+      const thisMinute = now - (now % MINUTE_MS);
       const candles = Array.from({ length: 15 }, (_empty, index) => ({
         open_time: new Date(thisMinute - (14 - index) * MINUTE_MS),
         open: price,

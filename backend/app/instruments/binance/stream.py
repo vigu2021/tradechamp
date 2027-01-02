@@ -59,8 +59,9 @@ class MinuteStream:
     async def follow(self, symbols: frozenset[str]) -> None:
         """Follows exactly these from now on, and returns once Binance confirmed it. `read` must run meanwhile, since the
         confirmation comes between the candles."""
-        await self._request("SUBSCRIBE", symbols - self._followed_symbols)
+        # First, or swapping one of 1024 coins would be one too many for a moment.
         await self._request("UNSUBSCRIBE", self._followed_symbols - symbols)
+        await self._request("SUBSCRIBE", symbols - self._followed_symbols)
         self._followed_symbols = symbols
 
     async def read(self) -> tuple[str, LiveMinute]:

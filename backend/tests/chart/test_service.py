@@ -154,7 +154,7 @@ async def test_five_seconds_without_a_price_is_said_once_until_prices_come_again
     channel_watch.will_hear(live_price_channel(BITCOIN), _price_message("1"), after_seconds=1)
     channel_watch.will_hear(live_price_channel(BITCOIN), _price_message("2"), after_seconds=10)
 
-    events = [(await coin_chart.next_event(), clock.now - START) for _ in range(5)]
+    events = [(await coin_chart.next_event(), clock.now - START) for _ in range(7)]
 
     assert events == [
         (_price_event(BITCOIN, "1"), 1),
@@ -162,6 +162,8 @@ async def test_five_seconds_without_a_price_is_said_once_until_prices_come_again
         (PriceFeedStopped(BITCOIN.id), 6),
         (StillConnected(), 9),
         (_price_event(BITCOIN, "2"), 10),
+        (StillConnected(), 13),
+        (PriceFeedStopped(BITCOIN.id), 15),
     ]
 
 
@@ -189,6 +191,23 @@ async def test_a_coin_without_prices_stops_at_once(channel_watch: ScriptedWatch,
     channel_watch.will_hear(live_price_channel(BITCOIN), _price_message("2"), after_seconds=2)
     assert await live_chart.next_event() == CoinListUpdated([BITCOIN])
     assert await live_chart.next_event() == _price_event(BITCOIN, "2")
+
+
+async def test_a_price_that_comes_together_with_the_removal_is_dropped(channel_watch: ScriptedWatch, clock: FakeClock) -> None:
+    coin_lists = iter([[BITCOIN], []])
+
+    async def read_next_list() -> Sequence[InstrumentSummary]:
+        return next(coin_lists)
+
+    live_chart = LiveChart(channel_watch, read_next_list, current_time=clock.current_time)
+    await live_chart.next_event()
+    live_chart.follow_price(BITCOIN.id)
+    channel_watch.will_hear(COINS_CHANGED_CHANNEL, after_seconds=1)
+    channel_watch.will_hear(live_price_channel(BITCOIN), _price_message("1"), after_seconds=2)
+
+    assert await live_chart.next_event() == CoinListUpdated([])
+    assert await live_chart.next_event() == PriceFeedStopped(BITCOIN.id)
+    assert await live_chart.next_event() == StillConnected()
 
 
 @pytest.fixture

@@ -63,8 +63,6 @@ class CoinListUpdatedMessage(BaseModel):
 
 
 class StillConnectedMessage(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     type: Literal["still_connected"] = "still_connected"
 
 

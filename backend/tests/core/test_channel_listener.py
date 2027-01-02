@@ -107,8 +107,26 @@ async def test_a_lost_connection_ends_every_watch_and_then_it_listens_again(
         new_watch.set_channels(frozenset({"prices:BTC"}))
         await publish(valkey_client, "prices:BTC", "100")
         assert await hear(new_watch) == {"prices:BTC": "100"}
-    events = [json.loads(log_line)["event"] for log_line in capsys.readouterr().err.splitlines()]
-    assert events == ["channels_lost", "channels_found_again"]
+    log_entries = [json.loads(log_line) for log_line in capsys.readouterr().err.splitlines()]
+    assert [log_entry["event"] for log_entry in log_entries] == ["channels_lost", "channels_found_again"]
+    assert log_entries[-1]["lost_seconds"] == 0
+
+
+async def test_a_refused_subscription_is_tried_again(valkey_client: Redis, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Valkey answers, so it isn't a lost connection."""
+    monkeypatch.setattr(channel_listener_module, "RETRY_WAITS_SECONDS", (0.05,))
+    refusals = [redis.exceptions.NoPermissionError()]
+    subscribe = PubSub.psubscribe
+
+    async def refuse_once(subscription: PubSub, pattern: str) -> None:
+        if refusals:
+            raise refusals.pop()
+        await subscribe(subscription, pattern)
+
+    monkeypatch.setattr(PubSub, "psubscribe", refuse_once)
+
+    async with run_channel_listener(valkey_client):
+        assert refusals == []
 
 
 async def test_silence_is_no_problem_while_valkey_answers(valkey_client: Redis, monkeypatch: pytest.MonkeyPatch) -> None:

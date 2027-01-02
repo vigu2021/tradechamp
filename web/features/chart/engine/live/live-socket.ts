@@ -107,7 +107,7 @@ export class LiveSocket {
 
     this.startSilenceTimer();
     const message = readLiveMessage(text);
-    switch (message.type) {
+    switch (message?.type) {
       case "coin_list_updated":
         this.onCoinList(message.instruments);
         break;

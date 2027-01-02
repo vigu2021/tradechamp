@@ -14,8 +14,8 @@ from app.instruments.dependencies import get_binance_clients
 from app.instruments.models import Market
 from app.users.models import Role
 from app.users.service import create_user
+from tests.instruments.fake_binance_stream import FakeBinanceStream, run_fake_binance_stream
 from tests.support.fake_binance import RECORDED_ANSWERS, FakeBinance
-from tests.support.fake_binance_stream import FakeBinanceStream, run_fake_binance_stream
 from tests.support.fake_clock import FakeClock
 from tests.support.helpers import FAKE_EMAIL, FAKE_PASSWORD, ORIGIN_HEADERS
 

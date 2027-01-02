@@ -223,6 +223,20 @@ describe("silence", () => {
     expect(backend.sockets).toHaveLength(1);
   });
 
+  it("isn't a message of a type this page doesn't know", async () => {
+    open();
+    await settle();
+    follow(BTC);
+    const { socket } = backend;
+    socket.isSilent = true;
+
+    await vi.advanceTimersByTimeAsync(4000);
+    socket.sendMessage({ type: "alert_fired" });
+    await vi.advanceTimersByTimeAsync(4000);
+
+    expect(heard).toEqual([]);
+  });
+
   it("of 5 seconds is a lost connection, and nothing later counts", async () => {
     open();
     await settle();

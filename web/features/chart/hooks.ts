@@ -100,13 +100,14 @@ export function useNewestPrice(
   const savedUntil = history.newestOpenTime + MINUTE_MS;
   // `price24hAgo` is a day before our newest saved candle. If that one is old, it isn't 24 hours ago any more.
   const isSavedPriceRecent = Date.now() - savedUntil <= HOUR_MS;
+  const coinLivePrice = livePrice?.instrumentId === id ? livePrice : null;
   const isLivePriceNewest =
-    livePrice?.instrumentId === id &&
-    (livePrice.isLive || livePrice.minute > history.newestOpenTime);
+    coinLivePrice !== null && coinLivePrice.minute > history.newestOpenTime;
   return {
-    price: isLivePriceNewest ? livePrice.price : lastPrice,
+    price: isLivePriceNewest ? coinLivePrice.price : lastPrice,
     price24hAgo: isSavedPriceRecent ? price24hAgo : null,
-    isLive: isLivePriceNewest && livePrice.isLive,
+    // Also for a quiet coin, whose newest minute is already saved.
+    isLive: coinLivePrice?.isLive ?? false,
   };
 }
 

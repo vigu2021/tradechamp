@@ -25,9 +25,9 @@ from app.instruments.jobs import CandleWorker, _seconds_until_next_update, run_c
 from app.instruments.models import Instrument, LoadProblem, Market
 from app.instruments.types import COINS_CHANGED_CHANNEL
 from app.instruments.worker_signals import worker_is_running
+from tests.instruments.fake_binance_stream import FakeBinanceStream
 from tests.support.channels import hear
 from tests.support.fake_binance import FakeBinance, milliseconds
-from tests.support.fake_binance_stream import FakeBinanceStream
 from tests.support.helpers import UNREACHABLE_DATABASE_URL, UNREACHABLE_VALKEY_URL
 from tests.support.instruments import add_usdt_instrument
 from tests.support.minute_candles import minute_candle

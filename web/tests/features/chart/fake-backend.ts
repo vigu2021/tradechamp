@@ -120,7 +120,7 @@ export class FakeSocket {
     });
   }
 
-  private sendMessage(message: object): void {
+  sendMessage(message: object): void {
     this.tell("message", { data: JSON.stringify(message) });
   }
 

@@ -193,27 +193,12 @@ class CandleWorker:
         await publish_coins_changed(self._valkey_client)
 
 
-@dataclass(kw_only=True)
-class _FollowedCoin:
-    symbol: str
-    last_message_at: float
-    minutes: RecentMinutes = field(default_factory=RecentMinutes)
-    # Until then its older minutes are missing, which a chart would show as a hole.
-    is_loaded: bool = False
-    has_news: bool = False
-    sent_at: float = 0.0
-
-    def should_be_sent(self, now: float) -> bool:
-        is_silent = now - self.last_message_at > MAX_COIN_SILENCE_SECONDS
-        is_due = self.has_news or now - self.sent_at >= QUIET_COIN_SECONDS
-        return self.is_loaded and not is_silent and is_due
-
-
 class PriceFeed:
     """Sends the newest minutes of one market's active coins through Valkey, for whoever shows live prices. They are never
     saved: only `CandleWorker` saves.
 
-    With a new connection to Binance every coin starts empty, so an old price is never sent as a new one.
+    With a new connection to Binance every coin starts empty, so an old price is never sent as a new one. And once Binance
+    was silent for too long, nothing is sent until a price arrives: the recent minutes we ask for don't show that it does.
     """
 
     def __init__(
@@ -225,14 +210,17 @@ class PriceFeed:
         self._valkey_client = valkey_client
         self._active_symbols: frozenset[str] = frozenset()
         self._coins: dict[str, _FollowedCoin] = {}
-        self._last_message_at = 0.0
+        self._last_price_at = 0.0
+        # As the one before, but also starts over with each connection.
+        self._silent_since = 0.0
         self._has_news = Event()
         self._failed_tries = 0
         self._lost_at: float | None = None
-        self._is_valkey_lost = False
+        self._valkey_lost_at: float | None = None
 
     async def run(self) -> None:
         """Until it is cancelled. Whatever goes wrong, it connects again."""
+        self._last_price_at = current_time()
         while True:
             retry_after_seconds = 0
             try:
@@ -262,10 +250,10 @@ class PriceFeed:
         """Never waits for Valkey, which can take seconds to fail."""
         while True:
             symbol, minute = await minute_stream.read()
-            self._last_message_at = current_time()
+            self._last_price_at = self._silent_since = current_time()
             coin = self._coins.get(symbol)
             if coin is not None:
-                coin.last_message_at = self._last_message_at
+                coin.last_message_at = self._last_price_at
                 coin.minutes.add([minute])
                 self._note_news(coin)
 
@@ -300,7 +288,7 @@ class PriceFeed:
         """Returns the added ones."""
         now = current_time()
         if not self._coins:
-            self._last_message_at = now
+            self._silent_since = now
 
         added_symbols = sorted(self._active_symbols - self._coins.keys())
         added_coins = [_FollowedCoin(symbol=symbol, last_message_at=now) for symbol in added_symbols]
@@ -313,14 +301,19 @@ class PriceFeed:
         failed_tries = 0
         while self._coins.get(coin.symbol) is coin:
             try:
-                coin.minutes.add(await self._binance_client.fetch_recent_minutes(coin.symbol, RECENT_MINUTES))
+                recent_minutes = await self._binance_client.fetch_recent_minutes(coin.symbol, RECENT_MINUTES)
             except AppError:
-                await sleep(_retry_wait_seconds(failed_tries))
-                failed_tries += 1
-            else:
+                recent_minutes = []
+
+            # A coin that Binance just listed can have none yet, and without any there is no price to send.
+            if recent_minutes:
+                coin.minutes.add(recent_minutes)
                 coin.is_loaded = True
                 self._note_news(coin)
                 return
+
+            await sleep(_retry_wait_seconds(failed_tries))
+            failed_tries += 1
 
     async def _send_prices(self) -> None:
         while True:
@@ -329,8 +322,8 @@ class PriceFeed:
                 await self._send_due_coins()
             except RedisError as error:
                 # The minutes stay, and go out as soon as Valkey is back.
-                if not self._is_valkey_lost:
-                    self._is_valkey_lost = True
+                if self._valkey_lost_at is None:
+                    self._valkey_lost_at = current_time()
                     log.warning("prices_not_sent", market=self._market, exc_info=error)
                 await sleep(VALKEY_RETRY_SECONDS)
                 continue
@@ -340,6 +333,9 @@ class PriceFeed:
             self._has_news = Event()
 
     async def _send_due_coins(self) -> None:
+        if current_time() - self._last_price_at > MAX_FEED_SILENCE_SECONDS:
+            return
+
         for coin in list(self._coins.values()):
             now = current_time()
             if not coin.should_be_sent(now):
@@ -353,7 +349,7 @@ class PriceFeed:
 
     def _check_silence(self) -> None:
         """A connection can stay open, and answer pings, without sending a single price."""
-        if self._coins and current_time() - self._last_message_at > MAX_FEED_SILENCE_SECONDS:
+        if self._coins and current_time() - self._silent_since > MAX_FEED_SILENCE_SECONDS:
             raise AppError(InstrumentError.EXCHANGE_UNAVAILABLE)
 
     def _note_news(self, coin: _FollowedCoin) -> None:
@@ -362,12 +358,28 @@ class PriceFeed:
 
     def _note_sent(self) -> None:
         self._failed_tries = 0
-        if self._is_valkey_lost:
-            self._is_valkey_lost = False
-            log.info("prices_sent_again", market=self._market)
+        if self._valkey_lost_at is not None:
+            log.info("prices_sent_again", market=self._market, lost_seconds=round(current_time() - self._valkey_lost_at))
+            self._valkey_lost_at = None
         if self._lost_at is not None:
             log.info("price_feed_works_again", market=self._market, lost_seconds=round(current_time() - self._lost_at))
             self._lost_at = None
+
+
+@dataclass(kw_only=True)
+class _FollowedCoin:
+    symbol: str
+    last_message_at: float
+    minutes: RecentMinutes = field(default_factory=RecentMinutes)
+    # Until then its older minutes are missing, which a chart would show as a hole.
+    is_loaded: bool = False
+    has_news: bool = False
+    sent_at: float = 0.0
+
+    def should_be_sent(self, now: float) -> bool:
+        is_silent = now - self.last_message_at > MAX_COIN_SILENCE_SECONDS
+        is_due = self.has_news or now - self.sent_at >= QUIET_COIN_SECONDS
+        return self.is_loaded and not is_silent and is_due
 
 
 def _first_error(error: BaseException) -> BaseException:
