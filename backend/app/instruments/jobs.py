@@ -197,8 +197,8 @@ class PriceFeed:
     """Sends the newest minutes of one market's active coins through Valkey, for whoever shows live prices. They are never
     saved: only `CandleWorker` saves.
 
-    With a new connection to Binance every coin starts empty, so an old price is never sent as a new one. And once Binance
-    was silent for too long, nothing is sent until a price arrives: the recent minutes we ask for don't show that it does.
+    With a new connection to Binance every coin starts empty, so an old price is never sent as a new one. And a coin that
+    was silent for too long stays so until its next price: the recent minutes we ask for don't show that prices arrive.
     """
 
     def __init__(
@@ -210,9 +210,9 @@ class PriceFeed:
         self._valkey_client = valkey_client
         self._active_symbols: frozenset[str] = frozenset()
         self._coins: dict[str, _FollowedCoin] = {}
-        self._last_price_at = 0.0
-        # As the one before, but also starts over with each connection.
-        self._silent_since = 0.0
+        # Of the coins from the connection before.
+        self._earlier_message_times: dict[str, float] = {}
+        self._last_message_at = 0.0
         self._has_news = Event()
         self._failed_tries = 0
         self._lost_at: float | None = None
@@ -220,7 +220,6 @@ class PriceFeed:
 
     async def run(self) -> None:
         """Until it is cancelled. Whatever goes wrong, it connects again."""
-        self._last_price_at = current_time()
         while True:
             retry_after_seconds = 0
             try:
@@ -240,6 +239,7 @@ class PriceFeed:
     async def _follow_until_it_breaks(self) -> None:
         """Ends only by raising."""
         async with open_minute_stream(self._market) as minute_stream:
+            self._earlier_message_times |= {coin.symbol: coin.last_message_at for coin in self._coins.values()}
             self._coins = {}
             async with create_task_group() as task_group:
                 task_group.start_soon(self._read_prices, minute_stream)
@@ -250,10 +250,10 @@ class PriceFeed:
         """Never waits for Valkey, which can take seconds to fail."""
         while True:
             symbol, minute = await minute_stream.read()
-            self._last_price_at = self._silent_since = current_time()
+            self._last_message_at = current_time()
             coin = self._coins.get(symbol)
             if coin is not None:
-                coin.last_message_at = self._last_price_at
+                coin.last_message_at = self._last_message_at
                 coin.minutes.add([minute])
                 self._note_news(coin)
 
@@ -288,10 +288,12 @@ class PriceFeed:
         """Returns the added ones."""
         now = current_time()
         if not self._coins:
-            self._silent_since = now
+            self._last_message_at = now
 
         added_symbols = sorted(self._active_symbols - self._coins.keys())
-        added_coins = [_FollowedCoin(symbol=symbol, last_message_at=now) for symbol in added_symbols]
+        added_coins = [
+            _FollowedCoin(symbol=symbol, last_message_at=self._earlier_message_times.pop(symbol, now)) for symbol in added_symbols
+        ]
         kept_coins = [coin for coin in self._coins.values() if coin.symbol in self._active_symbols]
         self._coins = {coin.symbol: coin for coin in [*kept_coins, *added_coins]}
         return added_coins
@@ -333,9 +335,6 @@ class PriceFeed:
             self._has_news = Event()
 
     async def _send_due_coins(self) -> None:
-        if current_time() - self._last_price_at > MAX_FEED_SILENCE_SECONDS:
-            return
-
         for coin in list(self._coins.values()):
             now = current_time()
             if not coin.should_be_sent(now):
@@ -349,7 +348,7 @@ class PriceFeed:
 
     def _check_silence(self) -> None:
         """A connection can stay open, and answer pings, without sending a single price."""
-        if self._coins and current_time() - self._silent_since > MAX_FEED_SILENCE_SECONDS:
+        if self._coins and current_time() - self._last_message_at > MAX_FEED_SILENCE_SECONDS:
             raise AppError(InstrumentError.EXCHANGE_UNAVAILABLE)
 
     def _note_news(self, coin: _FollowedCoin) -> None:

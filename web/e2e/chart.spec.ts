@@ -36,6 +36,8 @@ for (const { device, screen } of [
       await expect(page.getByRole("button", { name: COIN })).toBeVisible();
 
       await test.step("the price moves live, and says so when it can't", async () => {
+        // On the chart, the pointer would pick an older candle to describe.
+        await page.mouse.move(0, 0);
         await expect.poll(() => prices.send("50000.5")).toBe(true);
         await expect(page).toHaveTitle(/^50,000\.5/);
         await expect(chartOf(page)).toHaveAccessibleDescription(

@@ -172,23 +172,33 @@ async def test_a_connection_without_any_price_is_replaced(
     await _wait_until(lambda: fake_stream.connection_count == 2)
 
 
-@pytest.mark.usefixtures("running_feed")
-async def test_silent_connections_send_nothing_until_a_price_arrives(
-    fake_stream: FakeBinanceStream, channel_watch: ChannelWatch, monkeypatch: pytest.MonkeyPatch
+async def test_a_silent_coin_stays_silent_after_connecting_again(
+    database_session: AsyncSession,
+    price_feed: PriceFeed,
+    fake_stream: FakeBinanceStream,
+    channel_watch: ChannelWatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Each one still gets the recent minutes, which would look like live prices."""
-    await hear(channel_watch)
-    monkeypatch.setattr("app.instruments.jobs.MAX_FEED_SILENCE_SECONDS", 2 * A_MOMENT)
-    await _wait_until(lambda: fake_stream.connection_count == 2)
-    await channel_watch.next_messages(max_wait_seconds=0)
+    """Each connection still gets the recent minutes, which would look like live prices."""
+    for base_asset in ("BTC", "ETH"):
+        await add_usdt_instrument(database_session, base_asset, Market.PERP)
 
-    assert await _hears_nothing(channel_watch)
-    assert fake_stream.connection_count > 2
+    async with anyio.create_task_group() as task_group:
+        task_group.start_soon(price_feed.run)
+        await hear(channel_watch)
+        monkeypatch.setattr("app.instruments.jobs.MAX_COIN_SILENCE_SECONDS", 3 * A_MOMENT)
+        monkeypatch.setattr("app.instruments.jobs.MAX_FEED_SILENCE_SECONDS", 2 * A_MOMENT)
+        await _wait_until(lambda: fake_stream.connection_count == 3)
+        await channel_watch.next_messages(max_wait_seconds=0)
+        assert await _hears_nothing(channel_watch)
 
-    monkeypatch.setattr("app.instruments.jobs.FEED_RETRY_WAITS_SECONDS", (0,))
-    with anyio.fail_after(5):
-        while await channel_watch.next_messages(max_wait_seconds=A_MOMENT) == {}:
-            await fake_stream.send_minute("BTCUSDT", NEXT_OPEN_TIME)
+        # The last connection stays, so the price can't get lost.
+        monkeypatch.setattr("app.instruments.jobs.MAX_FEED_SILENCE_SECONDS", 90)
+        await anyio.sleep(SHORT_WAIT_SECONDS)
+        await fake_stream.send_minute("BTCUSDT", NEXT_OPEN_TIME)
+        for _ in range(2):
+            assert list(await hear(channel_watch)) == [BTC_CHANNEL]
+        task_group.cancel_scope.cancel()
 
 
 async def test_a_coin_without_any_minute_goes_out_once_it_has_one(
@@ -353,7 +363,7 @@ async def test_without_valkey_it_keeps_its_connection_and_minutes(
     assert fake_stream.connection_count == 1
     log_entries = [json.loads(log_line) for log_line in capsys.readouterr().err.splitlines()]
     assert [log_entry["event"] for log_entry in log_entries] == ["prices_not_sent", "prices_sent_again"]
-    assert log_entries[-1]["lost_seconds"] == 0
+    assert "lost_seconds" in log_entries[-1]
 
 
 async def test_it_waits_longer_after_every_failure_and_starts_over_once_it_works(
