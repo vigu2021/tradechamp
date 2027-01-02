@@ -405,12 +405,14 @@ export class CandleChart {
     return "done";
   }
 
-  /** Null while a key may not move the chart. During a drag, the library would count the step from where the drag began. */
+  /**
+   * Null while a key may not move the chart. During a drag, the library would count the step from where the drag began.
+   * On its way to where it belongs, the chart would remember the place it is about to leave.
+   */
   private get rangeToMoveByKey(): VisibleRange | null {
     const isReady = this.snapshot.status === "ready";
-    return isReady && !this.canvas.isPointerDown
-      ? this.canvas.visibleRange
-      : null;
+    const isMoving = this.canvas.isPointerDown || this.place.isOnItsWay;
+    return isReady && !isMoving ? this.canvas.visibleRange : null;
   }
 
   private get candlesOnScreen(): number {

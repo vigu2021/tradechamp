@@ -1,16 +1,21 @@
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import { Sheet } from "@/components/dialogs/sheet";
 import { HELP_KEY, MOUSE_MOVES, SHORTCUTS } from "@/features/chart/shortcuts";
 
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const closeOnHelpKey = useEffectEvent((event: KeyboardEvent) => {
+    const { key, repeat, ctrlKey, altKey, metaKey } = event;
+    const isBrowserShortcut = ctrlKey || altKey || metaKey;
     // The press that opened the window may still be held down.
-    if (event.key === HELP_KEY && !event.repeat) {
+    if (key === HELP_KEY && !repeat && !isBrowserShortcut) {
       onClose();
     }
   });
   useEffect(() => {
+    // The browser would start on the close button, and draw its bright outline.
+    titleRef.current?.focus();
     const listener = (event: KeyboardEvent) => closeOnHelpKey(event);
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
@@ -19,7 +24,13 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   return (
     <Sheet label="Keyboard shortcuts" onClose={onClose} className="md:mx-auto">
       <div className="flex items-center justify-between pt-2 pr-2 pl-4 md:pt-3 md:pr-3">
-        <h2 className="text-lg font-semibold">Keyboard shortcuts</h2>
+        <h2
+          ref={titleRef}
+          tabIndex={-1}
+          className="text-lg font-semibold outline-none"
+        >
+          Keyboard shortcuts
+        </h2>
         <button
           type="button"
           onClick={onClose}

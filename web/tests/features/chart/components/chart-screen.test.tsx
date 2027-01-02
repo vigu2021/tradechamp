@@ -1028,17 +1028,28 @@ describe("keyboard shortcuts", () => {
 
     await press("?");
     await press("?", { repeat: true });
+    await press("?", { ctrlKey: true });
+    await press("x");
     expect(
       screen.getByRole("dialog", { name: "Keyboard shortcuts" }),
     ).toBeTruthy();
 
-    await press("?");
+    await press("?", {}, screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
 
     await press("?");
     expect(
       screen.getByRole("dialog", { name: "Keyboard shortcuts" }),
     ).toBeTruthy();
+  });
+
+  it("start on the title of the help window, not on its close button", async () => {
+    await openPage("/chart");
+
+    await press("?");
+
+    const title = screen.getByRole("heading", { name: "Keyboard shortcuts" });
+    expect(document.activeElement).toBe(title);
   });
 
   it("close the help window with its button", async () => {

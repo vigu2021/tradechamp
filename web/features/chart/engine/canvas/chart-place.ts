@@ -70,6 +70,11 @@ export class ChartPlace {
     );
   }
 
+  /** The chart is about to leave where it is now, for where it belongs. */
+  get isOnItsWay(): boolean {
+    return !this.isMovedByHand && this.canCorrectPlace;
+  }
+
   isNewestVisible({ to }: VisibleRange): boolean {
     return this.loaded.hasNewest && to >= this.loaded.candles.length - 1;
   }
@@ -223,12 +228,19 @@ export class ChartPlace {
   /** The library's own limits and a wider price axis can shift the chart. */
   private correctPlace(): void {
     const { placement } = this;
-    if (placement && placement.fitsLeft > 0 && !this.isAt(placement)) {
+    if (placement && this.canCorrectPlace) {
       const { candleWidth, fitsLeft } = placement;
       this.canvas.moveTo(this.startPlacing(candleWidth, fitsLeft - 1));
     } else {
       this.landing = this.currentLanding;
     }
+  }
+
+  private get canCorrectPlace(): boolean {
+    const { placement } = this;
+    return (
+      placement !== null && placement.fitsLeft > 0 && !this.isAt(placement)
+    );
   }
 
   private isAt(placement: Placement): boolean {

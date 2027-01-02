@@ -604,10 +604,13 @@ describe("moved with keys", () => {
     const leftEdgeTime = chart.currentLeftEdgeTime;
     expect(leftEdgeTime).not.toBeNull();
 
+    useFrames(100);
     while (drawnCloses().length === 1000) {
       chart.move(screenShare);
       await vi.advanceTimersByTimeAsync(33);
     }
+    // The chart isn't drawn where it belongs yet.
+    chart.move(screenShare);
     await vi.advanceTimersByTimeAsync(SLOW_ANSWER_MS);
 
     expect(drawnCloses().length).toBeGreaterThan(1000);
