@@ -87,14 +87,77 @@ describe("the ends of the loaded candles", () => {
     expect(canvas.visibleRange?.from).toBeCloseTo(-0.5);
   });
 
-  it("stop the chart at the newest one at the smallest candle width too", async () => {
-    await show({ from: 1499.5, to: 1999.5 });
+  it.each([
+    ["near it", 1499.5, 50],
+    ["with one big scroll from the middle", 599.5, 5000],
+  ])("stop the chart at the newest one at the smallest candle width too, %s", async (_place, from, candleCount) => {
+    await show({ from, to: from + 500 });
     expect(canvas.candleWidth).toBeCloseTo(2);
 
-    canvas.scrollBy(50);
+    canvas.scrollBy(candleCount);
     await nextFrames();
 
     expect(canvas.visibleRange?.to).toBeCloseTo(candles.length - 0.5);
+  });
+
+  it.each([
+    ["wide", 100],
+    ["the thinnest", 500],
+  ])("stop a scroll at once, so a key pressed right after it starts from there, with %s candles", async (_width, candleCount) => {
+    await show({ from: 1999.5 - candleCount, to: 1999.5 });
+
+    canvas.scrollBy(50);
+    expect(canvas.visibleRange?.to).toBeCloseTo(candles.length - 0.5);
+    canvas.scrollBy(-20);
+    await nextFrames();
+
+    expect(canvas.visibleRange?.to).toBeCloseTo(candles.length - 20.5);
+  });
+
+  it("stop the chart again once newer candles filled the empty part after them", async () => {
+    await show({ from: -0.5, to: 399.5 }, candles.slice(0, 300));
+    expect(canvas.visibleRange?.from).toBeCloseTo(-0.5);
+    expect(canvas.visibleRange?.to).toBeCloseTo(399.5);
+
+    canvas.addCandles(candles.slice(0, 1000));
+    await nextFrames();
+    canvas.scrollBy(5000);
+    await nextFrames();
+
+    expect(canvas.visibleRange?.to).toBeCloseTo(999.5);
+  });
+});
+
+describe("the empty part after the last loaded candle", () => {
+  it.each([
+    ["before", candles.slice(500, 800)],
+    ["after", candles.slice(0, 800)],
+  ])("never gets wider by scrolling, %s older candles arrive", async (_moment, loadedCandles) => {
+    await show({ from: -0.5, to: 399.5 }, candles.slice(500, 800));
+    canvas.addCandles(loadedCandles);
+    await nextFrames();
+    const rightEdge = loadedCandles.length + 99.5;
+    expect(canvas.visibleRange?.to).toBeCloseTo(rightEdge);
+
+    canvas.scrollBy(50);
+    await nextFrames();
+    expect(canvas.visibleRange?.to).toBeCloseTo(rightEdge);
+
+    canvas.scrollBy(5000);
+    await nextFrames();
+    expect(canvas.visibleRange?.to).toBeCloseTo(rightEdge);
+  });
+
+  it("keeps only what newer candles leave of it", async () => {
+    await show({ from: -0.5, to: 399.5 }, candles.slice(0, 300));
+
+    canvas.addCandles(candles.slice(0, 340));
+    await nextFrames();
+    expect(canvas.visibleRange?.to).toBeCloseTo(399.5);
+    canvas.scrollBy(5000);
+    await nextFrames();
+
+    expect(canvas.visibleRange?.to).toBeCloseTo(399.5);
   });
 });
 

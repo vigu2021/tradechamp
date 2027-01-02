@@ -34,6 +34,7 @@ const pepe = instrument({ id: 2, lastPrice: "0.00000381" });
 const NEWEST = btc.history?.newestOpenTime ?? 0;
 const NEWEST_DAY = NEWEST - (NEWEST % DAY);
 const MARCH = Date.parse("2025-03-10T07:35Z");
+const OCTOBER = Date.parse("2025-10-19T00:00Z");
 
 let screen: Screen;
 let binance: FakeBinance;
@@ -612,6 +613,71 @@ describe("moved with keys", () => {
     expect(chart.currentLeftEdgeTime).toBe(leftEdgeTime);
   });
 
+  describe.each([
+    { width: 2560, timeframe: "1m", leftEdgeTime: MARCH },
+    { width: 430, timeframe: "1d", leftEdgeTime: OCTOBER },
+  ] as const)("with every loaded $timeframe candle on a screen $width wide, when older ones arrive first", ({
+    width,
+    timeframe,
+    leftEdgeTime,
+  }) => {
+    beforeEach(async () => {
+      await screen.resizeTo(width);
+      const shown = chart.show(viewOf({ timeframe, leftEdgeTime }));
+      await nextMicrotasks();
+      answerAfter(SLOW_ANSWER_MS, {
+        newerThan: leftEdgeTime,
+        newerMs: SLOW_ANSWER_MS * 2,
+      });
+      await drawn(shown);
+      await zoomWithKeys("out", 28);
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+
+    it("stays in place", async () => {
+      const { firstVisibleTime } = chart;
+
+      await olderCandlesArrive();
+      expect(chart.firstVisibleTime).toBe(firstVisibleTime);
+      await nextFrames();
+      expect(chart.firstVisibleTime).toBe(firstVisibleTime);
+
+      await vi.advanceTimersByTimeAsync(SLOW_ANSWER_MS * 2);
+      expect(chart.firstVisibleTime).toBe(firstVisibleTime);
+    });
+
+    it.each([
+      0, 20, 60, 1000,
+    ])("moves one step with a key pressed %i ms later, and stays there", async (delayMs) => {
+      const placeBefore = chart.firstVisibleTime ?? 0;
+      const { lengthMs } = TIMEFRAME_RULES[timeframe];
+      const stepMs = (canvas.width / canvas.candleWidth / 10) * lengthMs;
+
+      await olderCandlesArrive();
+      await vi.advanceTimersByTimeAsync(delayMs);
+      chart.move(-0.1);
+      expectOneStep(chart.firstVisibleTime);
+      await nextFrames();
+      expectOneStep(chart.firstVisibleTime);
+
+      await vi.advanceTimersByTimeAsync(SLOW_ANSWER_MS * 2);
+      expectOneStep(chart.firstVisibleTime);
+      expectOneStep(chart.currentLeftEdgeTime);
+
+      function expectOneStep(placeNow: number | null): void {
+        const movedMs = placeBefore - (placeNow ?? 0);
+        expect(Math.abs(movedMs - stepMs)).toBeLessThanOrEqual(2 * lengthMs);
+      }
+    });
+
+    async function olderCandlesArrive(): Promise<void> {
+      const candleCount = drawnCloses().length;
+      while (drawnCloses().length === candleCount) {
+        await vi.advanceTimersByTimeAsync(4);
+      }
+    }
+  });
+
   it("still listens after resting where the library can't show what was asked", async () => {
     await screen.resizeTo(WIDE);
     await open({
@@ -760,11 +826,15 @@ async function zoomWithKeys(
   }
 }
 
-/** From now on, candles take this long to load. */
-function answerAfter(milliseconds: number): void {
+/** From now on, candles take this long to load. Those after `newerThan` can take longer. */
+function answerAfter(
+  milliseconds: number,
+  { newerThan = Infinity, newerMs = milliseconds } = {},
+): void {
   const answerAtOnce = vi.mocked(listCandles).getMockImplementation();
   vi.mocked(listCandles).mockImplementation(async (query, signal) => {
-    await new Promise((resolve) => setTimeout(resolve, milliseconds));
+    const waitMs = query.until > newerThan ? newerMs : milliseconds;
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
     return (await answerAtOnce?.(query, signal)) ?? [];
   });
 }

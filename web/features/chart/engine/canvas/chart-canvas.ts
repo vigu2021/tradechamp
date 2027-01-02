@@ -84,6 +84,8 @@ export class ChartCanvas {
   private outerWidth: number | null = null;
   private paneHeight: number | null = null;
   private isHeld = false;
+  /** In candles: how much may be empty after the last loaded one, because too few were loaded to fill the screen. */
+  private maxGapOnRight = 0;
 
   constructor(
     container: HTMLElement,
@@ -365,13 +367,18 @@ export class ChartCanvas {
     const { minCandleWidth } = TIMEFRAME_RULES[timeframe];
     const isNearlySmallest =
       this.candleWidth < minCandleWidth * NEARLY_SMALLEST;
+    if (hasNewerCandles) {
+      this.limitGapOnRight(range);
+    }
+
+    const areAllOnScreen = range.to - range.from >= this.candles.length;
     let isLeftClosed = true;
-    let isRightClosed = hasNewerCandles;
-    if (hasNewerCandles && isNearlySmallest) {
-      // Only the nearer end. With all candles on screen, closing one would make the other one nearer, without end.
-      const areAllOnScreen = range.to - range.from >= this.candles.length;
-      const isRightNearer = this.candles.length - range.to < range.from;
-      isRightClosed = isRightNearer && !areAllOnScreen;
+    // Closed beside a gap, it would pull the whole chart back. With all candles on screen, nobody could zoom out.
+    let isRightClosed =
+      hasNewerCandles && !areAllOnScreen && this.maxGapOnRight === 0;
+    if (isRightClosed && isNearlySmallest) {
+      // Only the nearer end.
+      isRightClosed = this.candles.length - range.to < range.from;
       isLeftClosed = !isRightClosed;
     }
 
@@ -389,6 +396,20 @@ export class ChartCanvas {
         lastValueVisible: isNewestVisible,
         priceLineVisible: isNewestVisible,
       });
+    }
+  }
+
+  /** Older candles don't fill the gap, newer ones do. Nobody can make it wider by scrolling. */
+  private limitGapOnRight({ from, to }: VisibleRange): void {
+    const gap = Math.max(0, to - (this.candles.length - 0.5));
+    const candlesMissing = to - from - this.candles.length;
+    this.maxGapOnRight = Math.max(
+      candlesMissing,
+      Math.min(gap, this.maxGapOnRight),
+    );
+
+    if (gap > this.maxGapOnRight) {
+      this.chart.timeScale().applyOptions({ rightOffset: this.maxGapOnRight });
     }
   }
 
