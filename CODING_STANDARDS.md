@@ -128,3 +128,20 @@ for failed_tries in range(MAX_TRIES):
 
 raise AppError(...)
 ```
+
+A condition with a name that says what it decides, so nobody has to work out when it is true:
+
+```ts
+if (direction === "out" || !hasEmptyPart) {
+  this.canvas.zoomOneStep(direction, "right");
+  return;
+}
+```
+
+```ts
+const mustKeepLeftEdge = direction === "in" && hasExtraSpaceOnRight;
+if (!mustKeepLeftEdge) {
+  this.canvas.zoomOneStep(direction, "right");
+  return;
+}
+```
