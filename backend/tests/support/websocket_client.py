@@ -7,7 +7,8 @@ from typing import Any, Final
 
 import anyio
 import httpx2
-from anyio.abc import ObjectReceiveStream, ObjectSendStream
+from anyio.abc import ObjectSendStream
+from anyio.streams.memory import MemoryObjectReceiveStream
 from starlette.types import ASGIApp, Message
 
 from tests.support.helpers import ORIGIN_HEADERS
@@ -24,7 +25,7 @@ class WebsocketClosedError(Exception):
 class WebsocketConnection:
     """`refusal` is the answer of an app that didn't accept it, else None."""
 
-    def __init__(self, to_app: ObjectSendStream[Message], from_app: ObjectReceiveStream[Message]) -> None:
+    def __init__(self, to_app: ObjectSendStream[Message], from_app: MemoryObjectReceiveStream[Message]) -> None:
         self._to_app = to_app
         self._from_app = from_app
         self.refusal: httpx2.Response | None = None
@@ -51,6 +52,9 @@ class WebsocketConnection:
         if message["type"] == "websocket.close":
             raise WebsocketClosedError(message["code"])
         return message["text"]
+
+    def has_message(self) -> bool:
+        return self._from_app.statistics().current_buffer_used > 0
 
     async def _next_message(self) -> Message:
         with anyio.fail_after(MAX_WAIT_SECONDS):

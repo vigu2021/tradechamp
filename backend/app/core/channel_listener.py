@@ -104,9 +104,11 @@ class ChannelWatch:
     def set_channels(self, channels: frozenset[str]) -> None:
         self._channels = channels
         self._newest_messages = {channel: text for channel, text in self._newest_messages.items() if channel in channels}
+        # Whoever waits looks again at what it wants to hear.
+        self._has_news.set()
 
     async def next_messages(self, *, max_wait_seconds: float) -> dict[str, str]:
-        """By channel. Empty if nothing came in time. Raises Valkey's `ConnectionError` once the connection is lost."""
+        """By channel. Empty if nothing came in time, or the channels changed. Raises Valkey's `ConnectionError` once the connection is lost."""
         with anyio.move_on_after(max_wait_seconds):
             await self._has_news.wait()
         if self._is_lost:

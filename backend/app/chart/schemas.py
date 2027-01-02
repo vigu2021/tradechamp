@@ -66,3 +66,25 @@ class StillConnectedMessage(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     type: Literal["still_connected"] = "still_connected"
+
+
+class PriceUpdatedMessage(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    type: Literal["price_updated"] = "price_updated"
+    instrument_id: int
+    candles: list[CandleResponse]
+
+
+class PriceFeedStoppedMessage(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    type: Literal["price_feed_stopped"] = "price_feed_stopped"
+    instrument_id: int
+
+
+class FollowPriceMessage(BaseModel):
+    """The only thing a browser sends. None for no prices."""
+
+    type: Literal["follow_price"]
+    instrument_id: int | None

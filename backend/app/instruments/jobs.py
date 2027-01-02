@@ -1,30 +1,58 @@
-"""Long work on candles that runs on its own, not inside a request. A job opens and commits its own short sessions."""
+"""Long work on candles and live prices that runs on its own, not inside a request. A job opens and commits its own short
+sessions."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
 import httpx2
 import structlog
-from anyio import create_task_group, sleep
+from anyio import Event, create_task_group, current_time, move_on_after, sleep
+from anyio.abc import TaskGroup
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.candles.service import read_newest_open_time, save_candles
 from app.candles.types import MINUTE_LENGTH, MinuteCandle
+from app.core.channel_listener import publish
 from app.core.db import DatabaseSessionFactory
+from app.core.errors.codes import AppError
 from app.core.time import UtcDateTime, to_utc
 from app.instruments import crud, worker_signals
-from app.instruments.binance.client import MAX_CANDLES_PER_PAGE, create_binance_clients
+from app.instruments.binance.client import MAX_CANDLES_PER_PAGE, BinanceClient, BinanceClients, create_binance_clients
+from app.instruments.binance.stream import MinuteStream, open_minute_stream
 from app.instruments.coin_news import publish_coins_changed
+from app.instruments.errors import InstrumentError
+from app.instruments.live_minutes import RECENT_MINUTES, RecentMinutes, channel_name
 from app.instruments.models import Instrument, LoadProblem, Market
 
 FIRST_LOAD_LENGTH: Final = timedelta(days=5 * 365)
 # After the minute starts, so a clock that runs a little fast doesn't make every update a minute late.
 UPDATE_DELAY_SECONDS: Final = 2
 
+FEED_RETRY_WAITS_SECONDS: Final = (1, 2, 4, 8, 16, 30)
+SECONDS_BETWEEN_COIN_READS: Final = 60
+# A quiet coin goes out again after this, so a chart can tell it from a feed that stopped.
+QUIET_COIN_SECONDS: Final = 1
+SECONDS_BETWEEN_QUIET_COIN_CHECKS: Final = 0.25
+VALKEY_RETRY_SECONDS: Final = 1
+# Also a minute without any trade brings a message, about 3 seconds after it ended.
+MAX_COIN_SILENCE_SECONDS: Final = 120
+MAX_FEED_SILENCE_SECONDS: Final = 90
+
 log = structlog.get_logger()
+
+
+async def run_candle_jobs(database_session_factory: DatabaseSessionFactory, http_client: httpx2.AsyncClient, valkey_client: Redis) -> None:
+    """Saves candles and sends live prices, until it is cancelled. Both use the same Binance clients, so together they stay
+    within its limit. Only one may run per database."""
+    binance_clients = create_binance_clients(http_client)
+    async with create_task_group() as task_group:
+        task_group.start_soon(CandleWorker(database_session_factory, binance_clients, valkey_client).run)
+        for market, binance_client in binance_clients.items():
+            task_group.start_soon(PriceFeed(market, database_session_factory, binance_client, valkey_client).run)
 
 
 class CandleWorker:
@@ -35,10 +63,10 @@ class CandleWorker:
     stays hidden.
     """
 
-    def __init__(self, database_session_factory: DatabaseSessionFactory, http_client: httpx2.AsyncClient, valkey_client: Redis) -> None:
+    def __init__(self, database_session_factory: DatabaseSessionFactory, binance_clients: BinanceClients, valkey_client: Redis) -> None:
         self._database_session_factory = database_session_factory
         self._valkey_client = valkey_client
-        self._binance_clients = create_binance_clients(http_client)
+        self._binance_clients = binance_clients
         self._updating_instrument_ids: set[int] = set()
 
     async def run(self) -> None:
@@ -163,6 +191,194 @@ class CandleWorker:
             return
 
         await publish_coins_changed(self._valkey_client)
+
+
+@dataclass(kw_only=True)
+class _FollowedCoin:
+    symbol: str
+    last_message_at: float
+    minutes: RecentMinutes = field(default_factory=RecentMinutes)
+    # Until then its older minutes are missing, which a chart would show as a hole.
+    is_loaded: bool = False
+    has_news: bool = False
+    sent_at: float = 0.0
+
+    def should_be_sent(self, now: float) -> bool:
+        is_silent = now - self.last_message_at > MAX_COIN_SILENCE_SECONDS
+        is_due = self.has_news or now - self.sent_at >= QUIET_COIN_SECONDS
+        return self.is_loaded and not is_silent and is_due
+
+
+class PriceFeed:
+    """Sends the newest minutes of one market's active coins through Valkey, for whoever shows live prices. They are never
+    saved: only `CandleWorker` saves.
+
+    With a new connection to Binance every coin starts empty, so an old price is never sent as a new one.
+    """
+
+    def __init__(
+        self, market: Market, database_session_factory: DatabaseSessionFactory, binance_client: BinanceClient, valkey_client: Redis
+    ) -> None:
+        self._market = market
+        self._database_session_factory = database_session_factory
+        self._binance_client = binance_client
+        self._valkey_client = valkey_client
+        self._active_symbols: frozenset[str] = frozenset()
+        self._coins: dict[str, _FollowedCoin] = {}
+        self._last_message_at = 0.0
+        self._has_news = Event()
+        self._failed_tries = 0
+        self._lost_at: float | None = None
+        self._is_valkey_lost = False
+
+    async def run(self) -> None:
+        """Until it is cancelled. Whatever goes wrong, it connects again."""
+        while True:
+            retry_after_seconds = 0
+            try:
+                await self._follow_until_it_breaks()
+            except Exception as error:
+                first_error = _first_error(error)
+                # Only the first failure is logged, or a long outage would fill the log.
+                if self._lost_at is None:
+                    self._lost_at = current_time()
+                    log.warning("price_feed_lost", market=self._market, exc_info=first_error)
+                if isinstance(first_error, AppError):
+                    retry_after_seconds = first_error.retry_after_seconds or 0
+
+            await sleep(max(_retry_wait_seconds(self._failed_tries), retry_after_seconds))
+            self._failed_tries += 1
+
+    async def _follow_until_it_breaks(self) -> None:
+        """Ends only by raising."""
+        async with open_minute_stream(self._market) as minute_stream:
+            self._coins = {}
+            async with create_task_group() as task_group:
+                task_group.start_soon(self._read_prices, minute_stream)
+                task_group.start_soon(self._send_prices)
+                task_group.start_soon(self._follow_active_coins, minute_stream, task_group)
+
+    async def _read_prices(self, minute_stream: MinuteStream) -> None:
+        """Never waits for Valkey, which can take seconds to fail."""
+        while True:
+            symbol, minute = await minute_stream.read()
+            self._last_message_at = current_time()
+            coin = self._coins.get(symbol)
+            if coin is not None:
+                coin.last_message_at = self._last_message_at
+                coin.minutes.add([minute])
+                self._note_news(coin)
+
+    async def _follow_active_coins(self, minute_stream: MinuteStream, task_group: TaskGroup) -> None:
+        """Reads them again every minute: that is how an added coin is found."""
+        while True:
+            await self._read_active_symbols()
+            added_coins = self._update_coins()
+            await minute_stream.follow(self._active_symbols)
+
+            # Only now, so no trade can fall between this answer and the first message.
+            for coin in added_coins:
+                task_group.start_soon(self._load_recent_minutes, coin)
+            await sleep(SECONDS_BETWEEN_COIN_READS)
+
+    async def _read_active_symbols(self) -> None:
+        """Without Postgres it goes on with the coins it knows."""
+        try:
+            async with self._database_session_factory() as database_session:
+                instruments = await crud.select_active_instruments(database_session)
+        except Exception:
+            log.exception("feed_coins_not_read", market=self._market)
+            return
+
+        self._active_symbols = frozenset(
+            instrument.symbol
+            for instrument in instruments
+            if instrument.market is self._market and instrument.load_problem is not LoadProblem.NOT_TRADING
+        )
+
+    def _update_coins(self) -> list[_FollowedCoin]:
+        """Returns the added ones."""
+        now = current_time()
+        if not self._coins:
+            self._last_message_at = now
+
+        added_symbols = sorted(self._active_symbols - self._coins.keys())
+        added_coins = [_FollowedCoin(symbol=symbol, last_message_at=now) for symbol in added_symbols]
+        kept_coins = [coin for coin in self._coins.values() if coin.symbol in self._active_symbols]
+        self._coins = {coin.symbol: coin for coin in [*kept_coins, *added_coins]}
+        return added_coins
+
+    async def _load_recent_minutes(self, coin: _FollowedCoin) -> None:
+        """Tries until it works, or the coin is removed. The other coins don't wait for it."""
+        failed_tries = 0
+        while self._coins.get(coin.symbol) is coin:
+            try:
+                coin.minutes.add(await self._binance_client.fetch_recent_minutes(coin.symbol, RECENT_MINUTES))
+            except AppError:
+                await sleep(_retry_wait_seconds(failed_tries))
+                failed_tries += 1
+            else:
+                coin.is_loaded = True
+                self._note_news(coin)
+                return
+
+    async def _send_prices(self) -> None:
+        while True:
+            self._check_silence()
+            try:
+                await self._send_due_coins()
+            except RedisError as error:
+                # The minutes stay, and go out as soon as Valkey is back.
+                if not self._is_valkey_lost:
+                    self._is_valkey_lost = True
+                    log.warning("prices_not_sent", market=self._market, exc_info=error)
+                await sleep(VALKEY_RETRY_SECONDS)
+                continue
+
+            with move_on_after(SECONDS_BETWEEN_QUIET_COIN_CHECKS):
+                await self._has_news.wait()
+            self._has_news = Event()
+
+    async def _send_due_coins(self) -> None:
+        for coin in list(self._coins.values()):
+            now = current_time()
+            if not coin.should_be_sent(now):
+                continue
+
+            # Before sending, so a price that arrives meanwhile counts as news.
+            coin.has_news = False
+            coin.sent_at = now
+            await publish(self._valkey_client, channel_name(self._market, coin.symbol), coin.minutes.to_message())
+            self._note_sent()
+
+    def _check_silence(self) -> None:
+        """A connection can stay open, and answer pings, without sending a single price."""
+        if self._coins and current_time() - self._last_message_at > MAX_FEED_SILENCE_SECONDS:
+            raise AppError(InstrumentError.EXCHANGE_UNAVAILABLE)
+
+    def _note_news(self, coin: _FollowedCoin) -> None:
+        coin.has_news = True
+        self._has_news.set()
+
+    def _note_sent(self) -> None:
+        self._failed_tries = 0
+        if self._is_valkey_lost:
+            self._is_valkey_lost = False
+            log.info("prices_sent_again", market=self._market)
+        if self._lost_at is not None:
+            log.info("price_feed_works_again", market=self._market, lost_seconds=round(current_time() - self._lost_at))
+            self._lost_at = None
+
+
+def _first_error(error: BaseException) -> BaseException:
+    """A task group wraps what its tasks raise, also when it is only one."""
+    while isinstance(error, BaseExceptionGroup):
+        error = error.exceptions[0]
+    return error
+
+
+def _retry_wait_seconds(failed_tries: int) -> int:
+    return FEED_RETRY_WAITS_SECONDS[min(failed_tries, len(FEED_RETRY_WAITS_SECONDS) - 1)]
 
 
 def _seconds_until_next_update(now: UtcDateTime) -> float:

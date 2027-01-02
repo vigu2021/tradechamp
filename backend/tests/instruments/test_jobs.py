@@ -1,7 +1,8 @@
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from types import SimpleNamespace, TracebackType
-from typing import Final, override
+from http import HTTPStatus
+from types import SimpleNamespace
+from typing import Final
 
 import anyio
 import httpx2
@@ -18,13 +19,15 @@ from app.core.channel_listener import ChannelListener
 from app.core.db import create_database_session_factory, open_database_engine
 from app.core.time import UtcDateTime, to_utc
 from app.core.valkey import create_valkey_client
+from app.instruments.binance.client import BinanceClients, create_binance_clients
 from app.instruments.crud import insert_or_reactivate_instrument_unless_active, select_active_instrument_summaries, update_load_problem
-from app.instruments.jobs import CandleWorker, _seconds_until_next_update
+from app.instruments.jobs import CandleWorker, _seconds_until_next_update, run_candle_jobs
 from app.instruments.models import Instrument, LoadProblem, Market
 from app.instruments.types import COINS_CHANGED_CHANNEL
 from app.instruments.worker_signals import worker_is_running
 from tests.support.channels import hear
 from tests.support.fake_binance import FakeBinance, milliseconds
+from tests.support.fake_binance_stream import FakeBinanceStream
 from tests.support.helpers import UNREACHABLE_DATABASE_URL, UNREACHABLE_VALKEY_URL
 from tests.support.instruments import add_usdt_instrument
 from tests.support.minute_candles import minute_candle
@@ -51,34 +54,10 @@ def small_pages(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def turn_taking_session_factory(database_connection: AsyncConnection) -> async_sessionmaker[AsyncSession]:
-    """The worker updates several instruments at once, but a test's sessions share one connection. So each waits until the
-    one before it is closed."""
-    turn_lock = anyio.Lock()
-
-    class TurnTakingSession(AsyncSession):
-        @override
-        async def __aenter__(self) -> AsyncSession:
-            await turn_lock.acquire()
-            return await super().__aenter__()
-
-        @override
-        async def __aexit__(self, type_: type[BaseException] | None, value: BaseException | None, traceback: TracebackType | None) -> None:
-            try:
-                await super().__aexit__(type_, value, traceback)
-            finally:
-                turn_lock.release()
-
-    return async_sessionmaker(
-        bind=database_connection, class_=TurnTakingSession, join_transaction_mode="create_savepoint", expire_on_commit=False
-    )
-
-
-@pytest.fixture
 def worker(
     turn_taking_session_factory: async_sessionmaker[AsyncSession], binance_http_client: httpx2.AsyncClient, valkey_client: Redis
 ) -> CandleWorker:
-    return CandleWorker(turn_taking_session_factory, binance_http_client, valkey_client)
+    return CandleWorker(turn_taking_session_factory, create_binance_clients(binance_http_client), valkey_client)
 
 
 @pytest.fixture
@@ -625,7 +604,7 @@ async def test_it_goes_on_without_valkey(
         fake_binance.open_http_client() as http_client,
         anyio.create_task_group() as task_group,
     ):
-        worker = CandleWorker(turn_taking_session_factory, http_client, unreachable_client)
+        worker = CandleWorker(turn_taking_session_factory, create_binance_clients(http_client), unreachable_client)
         task_group.start_soon(worker.run)
         await _wait_until_caught_up(turn_taking_session_factory, new_instrument)
         task_group.cancel_scope.cancel()
@@ -644,10 +623,50 @@ async def test_it_goes_on_without_postgres(
         fake_binance.open_http_client() as http_client,
         anyio.create_task_group() as task_group,
     ):
-        worker = CandleWorker(create_database_session_factory(database_engine), http_client, valkey_client)
+        worker = CandleWorker(create_database_session_factory(database_engine), create_binance_clients(http_client), valkey_client)
         task_group.start_soon(worker.run)
         await _wait_until(lambda: caplog.text.count("update_failed") >= 2)
         task_group.cancel_scope.cancel()
+
+
+async def test_a_failing_feed_does_not_stop_the_worker(
+    binance_http_client: httpx2.AsyncClient,
+    fake_stream: FakeBinanceStream,
+    turn_taking_session_factory: async_sessionmaker[AsyncSession],
+    valkey_client: Redis,
+    new_instrument: Instrument,
+) -> None:
+    fake_stream.refusals = [(HTTPStatus.SERVICE_UNAVAILABLE, {})] * 100
+
+    async with anyio.create_task_group() as task_group:
+        task_group.start_soon(run_candle_jobs, turn_taking_session_factory, binance_http_client, valkey_client)
+        await _wait_until(lambda: len(fake_stream.refusals) < 100)
+        await _wait_until_caught_up(turn_taking_session_factory, new_instrument)
+        task_group.cancel_scope.cancel()
+
+
+@pytest.mark.usefixtures("fake_stream", "new_instrument")
+async def test_the_worker_and_the_feed_share_binances_limit(
+    fake_binance: FakeBinance,
+    turn_taking_session_factory: async_sessionmaker[AsyncSession],
+    valkey_client: Redis,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created_clients: list[BinanceClients] = []
+
+    def note_clients(http_client: httpx2.AsyncClient) -> BinanceClients:
+        created_clients.append(create_binance_clients(http_client))
+        return created_clients[-1]
+
+    monkeypatch.setattr("app.instruments.jobs.create_binance_clients", note_clients)
+
+    async with fake_binance.open_http_client() as http_client, anyio.create_task_group() as task_group:
+        task_group.start_soon(run_candle_jobs, turn_taking_session_factory, http_client, valkey_client)
+        # The feed's request is the one without a start.
+        await _wait_until(lambda: {"startTime" in request.url.params for request in fake_binance.candle_requests()} == {True, False})
+        task_group.cancel_scope.cancel()
+
+    assert len(created_clients) == 1
 
 
 def _at_candle_request(fake_binance: FakeBinance, number: int, action: Callable[[], Awaitable[None] | None]) -> BeforeAnswering:

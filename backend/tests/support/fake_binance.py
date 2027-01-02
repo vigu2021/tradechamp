@@ -63,6 +63,10 @@ class FakeBinance:
         query = request.url.params
         assert query["interval"] == "1m"
         limit = int(query["limit"])
+        if "startTime" not in query:
+            finished_and_current_rows = [row for row in self.rows if int(row[0]) <= milliseconds(self.now)]
+            return httpx2.Response(200, json=finished_and_current_rows[-limit:])
+
         start, end = int(query["startTime"]), int(query["endTime"])
         if start > end:
             return httpx2.Response(400, json=START_AFTER_END_REFUSAL)

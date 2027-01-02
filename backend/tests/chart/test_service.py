@@ -1,17 +1,39 @@
 from collections.abc import Sequence
+from dataclasses import replace
+from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Final, override
 
 import pytest
 
 from app.chart.service import LiveChart
-from app.chart.types import CoinListUpdated, StillConnected
+from app.chart.types import CoinListUpdated, PriceFeedStopped, PriceUpdated, StillConnected
 from app.core.channel_listener import ChannelWatch
-from app.instruments.types import COINS_CHANGED_CHANNEL, InstrumentSummary
+from app.core.time import to_utc
+from app.instruments.live_minutes import RecentMinutes
+from app.instruments.models import LoadProblem, Market
+from app.instruments.service import live_price_channel
+from app.instruments.types import COINS_CHANGED_CHANNEL, InstrumentSummary, LiveMinute
 from tests.support.fake_clock import FakeClock
 
 pytestmark = pytest.mark.anyio
 
 START: Final = FakeClock().now
+MIDNIGHT: Final = to_utc(datetime(2026, 12, 1, tzinfo=UTC))
+BITCOIN: Final = InstrumentSummary(
+    id=5,
+    symbol="BTCUSDT",
+    base_asset="BTC",
+    quote_asset="USDT",
+    market=Market.PERP,
+    is_ready=True,
+    load_problem=None,
+    oldest_open_time=MIDNIGHT,
+    newest_open_time=MIDNIGHT,
+    last_price=Decimal(1),
+    price_24h_ago=None,
+)
+ETHER: Final = replace(BITCOIN, id=7, symbol="ETHUSDT", base_asset="ETH")
 
 
 class ScriptedWatch(ChannelWatch):
@@ -100,6 +122,98 @@ async def test_the_coin_list_can_be_sent_again_without_a_change(live_chart: Live
     live_chart.send_coin_list_again()
 
     assert await live_chart.next_event() == CoinListUpdated([])
+
+
+async def test_prices_come_only_for_the_coin_last_asked_for(coin_chart: LiveChart, channel_watch: ScriptedWatch) -> None:
+    await coin_chart.next_event()
+    coin_chart.follow_price(BITCOIN.id)
+    coin_chart.follow_price(ETHER.id)
+    channel_watch.will_hear(live_price_channel(BITCOIN), _price_message("1"), after_seconds=0.5)
+    channel_watch.will_hear(live_price_channel(ETHER), _price_message("2"), after_seconds=1)
+
+    assert await coin_chart.next_event() == _price_event(ETHER, "2")
+
+    coin_chart.follow_price(None)
+    channel_watch.will_hear(live_price_channel(ETHER), _price_message("3"), after_seconds=1.5)
+    assert await coin_chart.next_event() == StillConnected()
+
+
+async def test_a_coin_asked_for_before_the_first_list_is_followed_too(coin_chart: LiveChart, channel_watch: ScriptedWatch) -> None:
+    coin_chart.follow_price(BITCOIN.id)
+    channel_watch.will_hear(live_price_channel(BITCOIN), _price_message("1"), after_seconds=1)
+
+    assert await coin_chart.next_event() == CoinListUpdated([BITCOIN, ETHER])
+    assert await coin_chart.next_event() == _price_event(BITCOIN, "1")
+
+
+async def test_five_seconds_without_a_price_is_said_once_until_prices_come_again(
+    coin_chart: LiveChart, channel_watch: ScriptedWatch, clock: FakeClock
+) -> None:
+    await coin_chart.next_event()
+    coin_chart.follow_price(BITCOIN.id)
+    channel_watch.will_hear(live_price_channel(BITCOIN), _price_message("1"), after_seconds=1)
+    channel_watch.will_hear(live_price_channel(BITCOIN), _price_message("2"), after_seconds=10)
+
+    events = [(await coin_chart.next_event(), clock.now - START) for _ in range(5)]
+
+    assert events == [
+        (_price_event(BITCOIN, "1"), 1),
+        (StillConnected(), 4),
+        (PriceFeedStopped(BITCOIN.id), 6),
+        (StillConnected(), 9),
+        (_price_event(BITCOIN, "2"), 10),
+    ]
+
+
+@pytest.mark.parametrize("has_stopped_trading", [True, False], ids=["stopped trading", "removed"])
+async def test_a_coin_without_prices_stops_at_once(channel_watch: ScriptedWatch, clock: FakeClock, *, has_stopped_trading: bool) -> None:
+    """Also if it only happens while the chart shows it, and prices can come again later."""
+    later_bitcoin = [replace(BITCOIN, load_problem=LoadProblem.NOT_TRADING)] if has_stopped_trading else []
+    coin_lists = iter([[BITCOIN], later_bitcoin, [BITCOIN]])
+
+    async def read_next_list() -> Sequence[InstrumentSummary]:
+        return next(coin_lists)
+
+    live_chart = LiveChart(channel_watch, read_next_list, current_time=clock.current_time)
+    await live_chart.next_event()
+    live_chart.follow_price(BITCOIN.id)
+    channel_watch.will_hear(live_price_channel(BITCOIN), _price_message("1"), after_seconds=1)
+    assert await live_chart.next_event() == _price_event(BITCOIN, "1")
+
+    live_chart.send_coin_list_again()
+    assert await live_chart.next_event() == CoinListUpdated(later_bitcoin)
+    assert await live_chart.next_event() == PriceFeedStopped(BITCOIN.id)
+    assert clock.now == START + 1
+
+    live_chart.send_coin_list_again()
+    channel_watch.will_hear(live_price_channel(BITCOIN), _price_message("2"), after_seconds=2)
+    assert await live_chart.next_event() == CoinListUpdated([BITCOIN])
+    assert await live_chart.next_event() == _price_event(BITCOIN, "2")
+
+
+@pytest.fixture
+def coin_chart(channel_watch: ScriptedWatch, clock: FakeClock) -> LiveChart:
+    """Its list has two coins."""
+
+    async def read_coins() -> Sequence[InstrumentSummary]:
+        return [BITCOIN, ETHER]
+
+    return LiveChart(channel_watch, read_coins, current_time=clock.current_time)
+
+
+def _price_message(close: str) -> str:
+    recent_minutes = RecentMinutes()
+    recent_minutes.add([_minute(close)])
+    return recent_minutes.to_message()
+
+
+def _price_event(instrument: InstrumentSummary, close: str) -> PriceUpdated:
+    return PriceUpdated(instrument.id, [_minute(close)])
+
+
+def _minute(close: str) -> LiveMinute:
+    price = Decimal(close)
+    return LiveMinute(open_time=MIDNIGHT, open=price, high=price, low=price, close=price, volume=Decimal(1), trade_count=1)
 
 
 async def _read_no_coins() -> Sequence[InstrumentSummary]:

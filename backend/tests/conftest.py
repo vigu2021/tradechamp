@@ -1,6 +1,9 @@
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
+from types import TracebackType
+from typing import override
 
+import anyio
 import httpx2
 import pytest
 from alembic import command
@@ -101,6 +104,30 @@ async def valkey_client(settings: Settings) -> AsyncIterator[Redis]:
         yield test_valkey_client
     finally:
         await test_valkey_client.aclose()
+
+
+@pytest.fixture
+def turn_taking_session_factory(database_connection: AsyncConnection) -> async_sessionmaker[AsyncSession]:
+    """For code that opens several sessions at once: a test's sessions share one connection, so each waits until the one
+    before it is closed."""
+    turn_lock = anyio.Lock()
+
+    class TurnTakingSession(AsyncSession):
+        @override
+        async def __aenter__(self) -> AsyncSession:
+            await turn_lock.acquire()
+            return await super().__aenter__()
+
+        @override
+        async def __aexit__(self, type_: type[BaseException] | None, value: BaseException | None, traceback: TracebackType | None) -> None:
+            try:
+                await super().__aexit__(type_, value, traceback)
+            finally:
+                turn_lock.release()
+
+    return async_sessionmaker(
+        bind=database_connection, class_=TurnTakingSession, join_transaction_mode="create_savepoint", expire_on_commit=False
+    )
 
 
 @pytest.fixture

@@ -10,7 +10,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionmaker
 from starlette.types import ASGIApp
 
-from app.core.channel_listener import ChannelListener
+from app.core.channel_listener import ChannelListener, publish
 from app.core.db import create_database_session_factory, open_database_engine
 from app.instruments.coin_news import publish_coins_changed
 from app.instruments.models import Instrument
@@ -23,6 +23,20 @@ pytestmark = pytest.mark.anyio
 
 LIVE_PATH: Final = "/chart/live"
 A_MOMENT: Final = 0.02
+PRICE_CHANNEL: Final = "live_minutes:perp:BTCUSDT"
+PRICE_MESSAGE: Final = json.dumps(
+    [
+        {
+            "open_time": "2026-12-01T00:00:00Z",
+            "open": "100.10",
+            "high": "101",
+            "low": "99",
+            "close": "100.50",
+            "volume": "0.0000001",
+            "trade_count": 7,
+        }
+    ]
+)
 
 
 @pytest.fixture(autouse=True)
@@ -31,9 +45,11 @@ def short_delay(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-async def app(api: FastAPI, client: httpx2.AsyncClient) -> ASGIApp:
+async def app(api: FastAPI, client: httpx2.AsyncClient, turn_taking_session_factory: async_sessionmaker[AsyncSession]) -> ASGIApp:
     """The app behind `client`, once it hears Valkey's channels."""
     del client
+    # It looks at the login while it reads the coin list.
+    api.state.database_session_factory = turn_taking_session_factory
     await wait_until_subscribed(api.state.channel_listener)
     return wrap_with_tracing(api)
 
@@ -92,12 +108,68 @@ async def test_the_list_comes_again_with_every_login_check(
     app: ASGIApp, logged_in_client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Even if the news about a change was lost."""
+    monkeypatch.setattr("app.chart.service.MAX_SILENCE_SECONDS", A_MOMENT)
     monkeypatch.setattr("app.chart.router.LOGIN_CHECK_SECONDS", A_MOMENT)
 
     async with open_websocket(app, LIVE_PATH, cookies=dict(logged_in_client.cookies)) as connection:
         await _receive(connection)
 
-        assert (await _receive(connection))["type"] == "coin_list_updated"
+        with anyio.fail_after(5):
+            while (await _receive(connection))["type"] != "coin_list_updated":
+                pass
+
+
+async def test_it_sends_the_prices_of_the_coin_it_is_asked_for(
+    app: ASGIApp, logged_in_client: httpx2.AsyncClient, instrument: Instrument, valkey_client: Redis
+) -> None:
+    async with open_websocket(app, LIVE_PATH, cookies=dict(logged_in_client.cookies)) as connection:
+        await _receive(connection)
+        await connection.send_text(json.dumps({"type": "follow_price", "instrument_id": instrument.id}))
+        await _publish_price_until_received(valkey_client, connection)
+
+        message = await _receive(connection)
+
+    assert message == {
+        "type": "price_updated",
+        "instrument_id": instrument.id,
+        "candles": [
+            {"open_time": "2026-12-01T00:00:00Z", "open": "100.1", "high": "101", "low": "99", "close": "100.5", "volume": "0.0000001"}
+        ],
+    }
+
+
+async def test_it_says_when_no_prices_come(
+    app: ASGIApp, logged_in_client: httpx2.AsyncClient, instrument: Instrument, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.chart.service.MAX_PRICE_SILENCE_SECONDS", A_MOMENT)
+
+    async with open_websocket(app, LIVE_PATH, cookies=dict(logged_in_client.cookies)) as connection:
+        await _receive(connection)
+        await connection.send_text(json.dumps({"type": "follow_price", "instrument_id": instrument.id}))
+
+        assert await _receive(connection) == {"type": "price_feed_stopped", "instrument_id": instrument.id}
+
+
+async def test_prices_do_not_keep_an_ended_login_open(
+    app: ASGIApp, logged_in_client: httpx2.AsyncClient, instrument: Instrument, valkey_client: Redis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.chart.router.LOGIN_CHECK_SECONDS", 5 * A_MOMENT)
+
+    async def send_prices_without_a_pause() -> None:
+        while True:
+            await publish(valkey_client, PRICE_CHANNEL, PRICE_MESSAGE)
+            await anyio.sleep(A_MOMENT / 10)
+
+    async with (
+        open_websocket(app, LIVE_PATH, cookies=dict(logged_in_client.cookies)) as connection,
+        anyio.create_task_group() as task_group,
+    ):
+        await connection.send_text(json.dumps({"type": "follow_price", "instrument_id": instrument.id}))
+        task_group.start_soon(send_prices_without_a_pause)
+        await logged_in_client.post("/auth/logout", headers=ORIGIN_HEADERS)
+
+        assert await _close_code(connection) == 4401
+        task_group.cancel_scope.cancel()
 
 
 async def test_it_closes_once_the_login_ended(app: ASGIApp, logged_in_client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -128,7 +200,11 @@ async def test_an_outage_is_not_a_logout(
             assert await _close_code(connection) == 1013
 
 
-@pytest.mark.parametrize("sent", ["hello", b"hello"], ids=["text", "bytes"])
+@pytest.mark.parametrize(
+    "sent",
+    ["hello", b"hello", '{"type": "unfollow", "instrument_id": 5}', '{"type": "follow_price", "instrument_id": "BTC"}'],
+    ids=["text", "bytes", "another type", "another ID"],
+)
 async def test_a_message_it_does_not_know_closes_it(app: ASGIApp, logged_in_client: httpx2.AsyncClient, sent: str | bytes) -> None:
     async with open_websocket(app, LIVE_PATH, cookies=dict(logged_in_client.cookies)) as connection:
         if isinstance(sent, str):
@@ -176,6 +252,14 @@ async def test_it_holds_no_database_session_while_it_is_open(
 
 async def _receive(connection: WebsocketConnection) -> dict[str, Any]:
     return json.loads(await connection.receive_text())
+
+
+async def _publish_price_until_received(valkey_client: Redis, connection: WebsocketConnection) -> None:
+    """The app reads the request in its own time, and a price sent before that is missed."""
+    with anyio.fail_after(5):
+        while not connection.has_message():
+            await publish(valkey_client, PRICE_CHANNEL, PRICE_MESSAGE)
+            await anyio.sleep(A_MOMENT)
 
 
 async def _close_code(connection: WebsocketConnection) -> int:

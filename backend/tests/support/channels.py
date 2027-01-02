@@ -35,7 +35,12 @@ async def wait_until_subscribed(channel_listener: ChannelListener) -> None:
 
 
 async def hear(channel_watch: ChannelWatch) -> dict[str, str]:
-    return await channel_watch.next_messages(max_wait_seconds=ENOUGH_SECONDS)
+    """Waits for the next message. Changing the channels ends a wait too, with nothing."""
+    with anyio.fail_after(ENOUGH_SECONDS):
+        while True:
+            messages = await channel_watch.next_messages(max_wait_seconds=ENOUGH_SECONDS)
+            if messages:
+                return messages
 
 
 async def cut_subscriptions(valkey_client: Redis) -> None:

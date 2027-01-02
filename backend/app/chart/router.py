@@ -6,13 +6,23 @@ from typing import Annotated, Final
 import anyio
 import structlog
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, status
+from pydantic import BaseModel, ValidationError
 
 from app.auth.dependencies import LoginCheck, SessionLoginCheck, get_current_user
 from app.auth.errors import AuthError
 from app.chart import service
-from app.chart.schemas import CandleResponse, CandlesRequest, CoinListUpdatedMessage, InstrumentResponse, StillConnectedMessage
+from app.chart.schemas import (
+    CandleResponse,
+    CandlesRequest,
+    CoinListUpdatedMessage,
+    FollowPriceMessage,
+    InstrumentResponse,
+    PriceFeedStoppedMessage,
+    PriceUpdatedMessage,
+    StillConnectedMessage,
+)
 from app.chart.service import LiveChart
-from app.chart.types import CoinListUpdated, LiveEvent, StillConnected
+from app.chart.types import CoinListUpdated, LiveEvent, PriceFeedStopped, PriceUpdated, StillConnected
 from app.core.channel_listener import AppChannelListener
 from app.core.db import DatabaseSession, DatabaseSessionFactory, is_postgres_unavailable
 from app.core.errors.codes import CoreError
@@ -85,7 +95,7 @@ async def send_live_chart(
         live_chart = LiveChart(channel_watch, read_coin_list)
         await websocket.accept()
         close_code = await _run_until_one_ends(
-            lambda: _listen_to_browser(websocket),
+            lambda: _listen_to_browser(websocket, live_chart),
             lambda: _send_events(websocket, live_chart),
             lambda: _check_login(login_check, live_chart),
         )
@@ -121,10 +131,18 @@ async def _run_loop(loop: Callable[[], Awaitable[int | None]]) -> int | None:
         raise
 
 
-async def _listen_to_browser(websocket: WebSocket) -> int | None:
-    """It has nothing to say, but this is how we notice that it left."""
-    message = await websocket.receive()
-    return None if message["type"] == "websocket.disconnect" else status.WS_1008_POLICY_VIOLATION
+async def _listen_to_browser(websocket: WebSocket, live_chart: LiveChart) -> int | None:
+    """Also how we notice that it left."""
+    while True:
+        message = await websocket.receive()
+        if message["type"] == "websocket.disconnect":
+            return None
+
+        try:
+            follow_request = FollowPriceMessage.model_validate_json(message.get("text") or "")
+        except ValidationError:
+            return status.WS_1008_POLICY_VIOLATION
+        live_chart.follow_price(follow_request.instrument_id)
 
 
 async def _send_events(websocket: WebSocket, live_chart: LiveChart) -> None:
@@ -142,9 +160,13 @@ async def _check_login(login_check: LoginCheck, live_chart: LiveChart) -> int:
         live_chart.send_coin_list_again()
 
 
-def _message_for(event: LiveEvent) -> CoinListUpdatedMessage | StillConnectedMessage:
+def _message_for(event: LiveEvent) -> BaseModel:
     match event:
         case CoinListUpdated():
             return CoinListUpdatedMessage.model_validate(event)
+        case PriceUpdated():
+            return PriceUpdatedMessage.model_validate(event)
+        case PriceFeedStopped():
+            return PriceFeedStoppedMessage.model_validate(event)
         case StillConnected():
             return StillConnectedMessage()

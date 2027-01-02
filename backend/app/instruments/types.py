@@ -44,6 +44,19 @@ class InstrumentSummary:
         return self.load_problem is not LoadProblem.NOT_TRADING
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class LiveMinute:
+    """A minute that can still change. It isn't a `MinuteCandle`, so ty refuses to save one."""
+
+    open_time: UtcDateTime
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume: Decimal
+    trade_count: int
+
+
 class WatchStatus(StrEnum):
     NOT_UPDATING = "not_updating"
     NOT_TRADING = "not_trading"
