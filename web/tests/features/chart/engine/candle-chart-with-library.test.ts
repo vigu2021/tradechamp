@@ -656,10 +656,18 @@ describe("moved with keys", () => {
       await olderCandlesArrive();
       await vi.advanceTimersByTimeAsync(delayMs);
       chart.move(-0.1);
-      await vi.advanceTimersByTimeAsync(SLOW_ANSWER_MS * 2);
+      expectOneStep(chart.firstVisibleTime);
+      await nextFrames();
+      expectOneStep(chart.firstVisibleTime);
 
-      const movedMs = placeBefore - (chart.currentLeftEdgeTime ?? 0);
-      expect(Math.abs(movedMs - stepMs)).toBeLessThanOrEqual(2 * lengthMs);
+      await vi.advanceTimersByTimeAsync(SLOW_ANSWER_MS * 2);
+      expectOneStep(chart.firstVisibleTime);
+      expectOneStep(chart.currentLeftEdgeTime);
+
+      function expectOneStep(placeNow: number | null): void {
+        const movedMs = placeBefore - (placeNow ?? 0);
+        expect(Math.abs(movedMs - stepMs)).toBeLessThanOrEqual(2 * lengthMs);
+      }
     });
 
     async function olderCandlesArrive(): Promise<void> {

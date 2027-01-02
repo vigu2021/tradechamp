@@ -29,8 +29,6 @@ const SECOND_MS = 1000;
 const MAX_CANDLE_WIDTH = 60;
 /** Adding this many one by one is quicker than drawing everything again. */
 const MAX_SINGLE_UPDATES = 10;
-/** The library ignores the smallest candle width while both ends are closed, so the farther one opens before that. */
-const NEARLY_SMALLEST = 1.3;
 /** The library's development build refuses values above 90 trillion, and PEPE trades more in a day. Only the bars' height uses it. */
 const VOLUME_UNIT = 1_000_000;
 const VOLUME_HEIGHT = 0.18;
@@ -84,8 +82,8 @@ export class ChartCanvas {
   private outerWidth: number | null = null;
   private paneHeight: number | null = null;
   private isHeld = false;
-  /** Too few candles were loaded to fill the screen, and the ones after them aren't there yet. */
-  private hasGapOnRight = false;
+  /** In candles: how much may be empty after the last loaded one, because too few were loaded to fill the screen. */
+  private maxGapOnRight = 0;
 
   constructor(
     container: HTMLElement,
@@ -180,7 +178,7 @@ export class ChartCanvas {
         shiftVisibleRangeOnNewBar: rules.isFollowingNewest,
       });
     }
-    this.updateEnds();
+    this.updateNewestEnd();
   }
 
   /** Draw something else: another coin, timeframe or time. */
@@ -354,40 +352,20 @@ export class ChartCanvas {
   }
 
   /**
-   * Close both ends, so nobody drags into an empty area, but the right one only while newer candles aren't loaded. The last price's line
-   * and label only show together with the newest candle: the label is always the price of the last candle on screen.
+   * Nobody can drag into an empty area while newer candles aren't loaded. The last price's line and label only show
+   * together with the newest candle: the label is always the price of the last candle on screen.
    */
-  private updateEnds(): void {
+  private updateNewestEnd(): void {
     const range = this.visibleRange;
     if (!this.rules || !range) {
       return;
     }
 
-    const { timeframe, hasNewerCandles } = this.rules;
-    const { minCandleWidth } = TIMEFRAME_RULES[timeframe];
-    const isNearlySmallest =
-      this.candleWidth < minCandleWidth * NEARLY_SMALLEST;
-    const areAllOnScreen = range.to - range.from >= this.candles.length;
-    const isPastLastLoaded = range.to > this.candles.length;
-    // Older candles don't fill it, and closing the right end before newer ones do would pull the whole chart back.
-    this.hasGapOnRight =
-      areAllOnScreen || (this.hasGapOnRight && isPastLastLoaded);
-
-    let isLeftClosed = true;
-    let isRightClosed = hasNewerCandles && !this.hasGapOnRight;
-    if (isRightClosed && isNearlySmallest) {
-      // Only the nearer end.
-      isRightClosed = this.candles.length - range.to < range.from;
-      isLeftClosed = !isRightClosed;
+    const { hasNewerCandles } = this.rules;
+    if (hasNewerCandles) {
+      this.limitGapOnRight(range);
     }
 
-    const { fixLeftEdge, fixRightEdge } = this.chart.timeScale().options();
-    if (fixLeftEdge !== isLeftClosed || fixRightEdge !== isRightClosed) {
-      this.chart.timeScale().applyOptions({
-        fixLeftEdge: isLeftClosed,
-        fixRightEdge: isRightClosed,
-      });
-    }
     const isNewestVisible =
       !hasNewerCandles && range.to >= this.candles.length - 1;
     if (this.candleSeries.options().lastValueVisible !== isNewestVisible) {
@@ -395,6 +373,23 @@ export class ChartCanvas {
         lastValueVisible: isNewestVisible,
         priceLineVisible: isNewestVisible,
       });
+    }
+  }
+
+  /**
+   * Older candles don't fill the gap, newer ones do, and nobody can make it wider by scrolling. The library can only
+   * close the right end completely, which would pull the whole chart back.
+   */
+  private limitGapOnRight({ from, to }: VisibleRange): void {
+    const gap = Math.max(0, to - (this.candles.length - 0.5));
+    const candlesMissing = to - from - this.candles.length;
+    this.maxGapOnRight = Math.max(
+      candlesMissing,
+      Math.min(gap, this.maxGapOnRight),
+    );
+
+    if (gap > this.maxGapOnRight) {
+      this.chart.timeScale().applyOptions({ rightOffset: this.maxGapOnRight });
     }
   }
 
@@ -453,7 +448,7 @@ export class ChartCanvas {
       .timeScale()
       .subscribeVisibleLogicalRangeChange((range: LogicalRange | null) => {
         if (range) {
-          this.updateEnds();
+          this.updateNewestEnd();
           this.reportViewAfterFrame();
         }
       });
@@ -474,7 +469,7 @@ export class ChartCanvas {
       for (const resolve of waiting) {
         resolve();
       }
-      this.updateEnds();
+      this.updateNewestEnd();
       this.leaveRoomForReadout();
       if (this.isResized()) {
         this.events.onResize();

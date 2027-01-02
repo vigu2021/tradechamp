@@ -101,11 +101,9 @@ describe("the ends of the loaded candles", () => {
   });
 
   it("stop the chart again once newer candles filled the empty part after them", async () => {
-    await show({ from: -0.5, to: 449.5 }, candles.slice(0, 300));
-    // The library only goes there once the right end is open.
-    canvas.moveTo({ from: -0.5, to: 449.5 });
-    await nextFrames();
-    expect(canvas.visibleRange?.to).toBeCloseTo(449.5);
+    await show({ from: -0.5, to: 399.5 }, candles.slice(0, 300));
+    expect(canvas.visibleRange?.from).toBeCloseTo(-0.5);
+    expect(canvas.visibleRange?.to).toBeCloseTo(399.5);
 
     canvas.addCandles(candles.slice(0, 1000));
     await nextFrames();
@@ -113,6 +111,27 @@ describe("the ends of the loaded candles", () => {
     await nextFrames();
 
     expect(canvas.visibleRange?.to).toBeCloseTo(999.5);
+  });
+});
+
+describe("the empty part after the last loaded candle", () => {
+  it.each([
+    ["before", candles.slice(500, 800)],
+    ["after", candles.slice(0, 800)],
+  ])("never gets wider by scrolling, %s older candles arrive", async (_moment, loadedCandles) => {
+    await show({ from: -0.5, to: 399.5 }, candles.slice(500, 800));
+    canvas.addCandles(loadedCandles);
+    await nextFrames();
+    const rightEdge = loadedCandles.length + 99.5;
+    expect(canvas.visibleRange?.to).toBeCloseTo(rightEdge);
+
+    canvas.scrollBy(50);
+    await nextFrames();
+    expect(canvas.visibleRange?.to).toBeCloseTo(rightEdge);
+
+    canvas.scrollBy(5000);
+    await nextFrames();
+    expect(canvas.visibleRange?.to).toBeCloseTo(rightEdge);
   });
 });
 
